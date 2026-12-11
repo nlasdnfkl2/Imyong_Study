@@ -190,9 +190,64 @@
     .nb-mute-btn.is-muted { background: #ff8787; }
     .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(17, 17, 17, 0.86); align-items: center; justify-content: center; padding: 20px; }
     .modal-card { background: #fff; border: 4px solid #111; box-shadow: 10px 10px 0 #111; width: 100%; }
+
+    /* 초기 로딩 블러 + 스피너 오버레이 */
+    .page-loading-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(248, 247, 242, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: opacity 0.22s ease, visibility 0.22s ease;
+    }
+    .page-loading-overlay.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .page-loading-card {
+      background: #fff;
+      border: var(--border-thick);
+      box-shadow: var(--shadow-lg);
+      padding: 24px 32px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      min-width: 240px;
+    }
+    .page-loading-spinner {
+      width: 40px;
+      height: 40px;
+      border: 4px solid var(--bg-subtle);
+      border-top: 4px solid var(--black);
+      border-right: 4px solid var(--yellow);
+      border-radius: 50%;
+      animation: libSpin 0.8s linear infinite;
+    }
+    .page-loading-text {
+      font-size: 0.92rem;
+      font-weight: 900;
+      color: var(--black);
+      letter-spacing: -0.01em;
+    }
+    @keyframes libSpin {
+      to { transform: rotate(360deg); }
+    }
   </style>
 </head>
 <body>
+  <div id="pageLoadingOverlay" class="page-loading-overlay" role="status" aria-live="polite" aria-label="스터디 피드 불러오는 중">
+    <div class="page-loading-card">
+      <div class="page-loading-spinner" aria-hidden="true"></div>
+      <div class="page-loading-text" id="pageLoadingText">피드를 불러오는 중...</div>
+    </div>
+  </div>
+
   <div class="lib-grid-bg" aria-hidden="true"></div>
 
   <div class="page-wrap">
