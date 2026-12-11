@@ -203,6 +203,9 @@
           btn.disabled = false;
           return;
         }
+        try {
+          sessionStorage.setItem('imyong_last_pw', password);
+        } catch (_) {}
         setFeedback(`${res.session.name}님 환영합니다! 작업실로 이동합니다...`, 'ok');
         setTimeout(() => { window.location.href = 'main.html'; }, 200);
       } catch (err) {
