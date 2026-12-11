@@ -119,6 +119,10 @@
       transform: translate(-1px, -1px);
     }
 
+    .member-chip-btn.is-selected {
+      background: var(--cyan);
+    }
+
     @media (max-width: 440px) {
       .member-quick-grid { grid-template-columns: 1fr; }
     }
@@ -170,11 +174,11 @@
 
         <div class="member-quick-box">
           <span style="font-size:0.75rem; font-weight:900;">스터디원 이름 선택</span>
-          <div class="member-quick-grid">
-            <button type="button" class="member-chip-btn" onclick="selectMemberName('양승민')">양승민</button>
-            <button type="button" class="member-chip-btn" onclick="selectMemberName('박은정')">박은정</button>
-            <button type="button" class="member-chip-btn" onclick="selectMemberName('이인혜')">이인혜</button>
-            <button type="button" class="member-chip-btn" onclick="selectMemberName('문태양')">문태양</button>
+          <div class="member-quick-grid" id="memberQuickGrid">
+            <button type="button" class="member-chip-btn" data-member="양승민" onclick="selectMemberName('양승민')">양승민</button>
+            <button type="button" class="member-chip-btn" data-member="박은정" onclick="selectMemberName('박은정')">박은정</button>
+            <button type="button" class="member-chip-btn" data-member="이인혜" onclick="selectMemberName('이인혜')">이인혜</button>
+            <button type="button" class="member-chip-btn" data-member="문태양" onclick="selectMemberName('문태양')">문태양</button>
           </div>
         </div>
 
@@ -183,7 +187,7 @@
         <form id="personalLoginForm" onsubmit="handlePersonalLogin(event)" style="display:flex; flex-direction:column; gap:11px;">
           <div class="field">
             <label for="personalUserId">이름 또는 아이디</label>
-            <input type="text" id="personalUserId" autocomplete="username" placeholder="이름 또는 아이디 입력" required>
+            <input type="text" id="personalUserId" autocomplete="username" placeholder="이름 또는 아이디 입력" oninput="syncMemberChipActive(this.value)" required>
           </div>
           <div class="field">
             <label for="personalPassword">비밀번호</label>
@@ -202,6 +206,15 @@
   <script src="common.js"></script>
   <script>
     const hub = window.ImyongHub;
+    const TARGET_HUB_PAGE = 'main.html';
+
+    (function checkExistingSession() {
+      if (!hub) return;
+      const existing = typeof hub.getSession === 'function' ? hub.getSession() : null;
+      if (existing && (existing.token || existing.userId)) {
+        window.location.replace(TARGET_HUB_PAGE);
+      }
+    })();
 
     function setBoxMessage(id, msg, type = 'ok') {
       const el = document.getElementById(id);
@@ -215,8 +228,17 @@
       el.textContent = msg;
     }
 
+    function syncMemberChipActive(val) {
+      const clean = String(val || '').trim();
+      document.querySelectorAll('#memberQuickGrid .member-chip-btn').forEach((btn) => {
+        btn.classList.toggle('is-selected', btn.dataset.member === clean);
+      });
+    }
+
     function selectMemberName(name) {
-      document.getElementById('personalUserId').value = name;
+      const input = document.getElementById('personalUserId');
+      input.value = name;
+      syncMemberChipActive(name);
       setBoxMessage('mainFeedback', `${name} 계정이 선택되었습니다. 비밀번호를 입력해 주세요.`, 'ok');
       setTimeout(() => document.getElementById('personalPassword').focus(), 30);
     }
@@ -227,19 +249,28 @@
       const password = document.getElementById('personalPassword').value;
       const btn = document.getElementById('personalLoginBtn');
 
+      if (!hub || typeof hub.loginStudyUser !== 'function') {
+        setBoxMessage('mainFeedback', 'common.js 로그인 모듈을 찾을 수 없습니다.', 'error');
+        return;
+      }
+
       btn.disabled = true;
       setBoxMessage('mainFeedback', '서버에서 계정과 세션을 확인하는 중입니다...', 'ok');
 
       try {
+        try { sessionStorage.setItem('imyong_last_pw', password); } catch (_) {}
         const res = await hub.loginStudyUser(userId, password);
-        btn.disabled = false;
-        if (!res.ok) {
-          setBoxMessage('mainFeedback', res.error || '아이디 또는 비밀번호를 확인해 주세요.', 'error');
+        if (!res || !res.ok) {
+          btn.disabled = false;
+          try { sessionStorage.removeItem('imyong_last_pw'); } catch (_) {}
+          setBoxMessage('mainFeedback', (res && res.error) || '아이디 또는 비밀번호를 확인해 주세요.', 'error');
           return;
         }
-        window.location.href = 'main.html';
+        setBoxMessage('mainFeedback', '로그인 성공! 스터디 워크스페이스로 이동합니다...', 'ok');
+        window.location.href = TARGET_HUB_PAGE;
       } catch (err) {
         btn.disabled = false;
+        try { sessionStorage.removeItem('imyong_last_pw'); } catch (_) {}
         setBoxMessage('mainFeedback', '서버 연결에 실패했습니다. GAS 웹앱 URL과 배포 상태를 확인해 주세요.', 'error');
       }
     }
