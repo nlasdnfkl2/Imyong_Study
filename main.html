@@ -2094,12 +2094,20 @@
     function findFileRecord(fileId, commentId = '') {
       for (const p of sheetPosts) {
         if (!commentId) {
-          const hit = (p.files || []).find((f) => String(f.id) === String(fileId));
+          const hit = (p.files || []).find((f) =>
+            String(f.id) === String(fileId) ||
+            (f.resourceId && String(f.resourceId) === String(fileId)) ||
+            (f.fileId && String(f.fileId) === String(fileId))
+          );
           if (hit) return hit;
         } else {
           for (const c of (p.comments || [])) {
             if (String(c.id) === String(commentId)) {
-              const hit = (c.files || []).find((f) => String(f.id) === String(fileId));
+              const hit = (c.files || []).find((f) =>
+                String(f.id) === String(fileId) ||
+                (f.resourceId && String(f.resourceId) === String(fileId)) ||
+                (f.fileId && String(f.fileId) === String(fileId))
+              );
               if (hit) return hit;
             }
           }
@@ -2159,6 +2167,46 @@
       }
     }
 
+    /* ==================== API 다운로드·미리보기 URL 조회 ==================== */
+    async function requestRemoteFileUrl(fileObj, fileId, fileName, fallbackUrl = '') {
+      const targetFileId = String(
+        (fileObj && (fileObj.fileId || fileObj.resourceId || fileObj.id)) || fileId || ''
+      ).trim();
+
+      if (typeof hub.getMyboxDownloadUrl === 'function') {
+        try {
+          const urlFromHub = await hub.getMyboxDownloadUrl(
+            Object.assign({}, fileObj || {}, {
+              id: targetFileId,
+              fileId: targetFileId,
+              name: fileName || (fileObj && fileObj.name) || '',
+              url: fallbackUrl || (fileObj && fileObj.url) || ''
+            })
+          );
+          if (urlFromHub) return String(urlFromHub).trim();
+        } catch (_) {}
+      }
+
+      if (targetFileId && hub.isGasConfigured()) {
+        try {
+          const apiRes = await hub.callGasApi('proxyMyboxDownloadUrl', {
+            fileId: targetFileId,
+            resourceId: targetFileId,
+            fileName: fileName || (fileObj && fileObj.name) || '',
+            path: (fileObj && fileObj.path) || ''
+          }, 'POST');
+          if (apiRes && apiRes.ok && apiRes.downloadUrl) {
+            return String(apiRes.downloadUrl).trim();
+          }
+        } catch (_) {}
+      }
+
+      if (fileObj && (fileObj.url || fileObj.downloadUrl || fileObj.webContentLink)) {
+        return String(fileObj.url || fileObj.downloadUrl || fileObj.webContentLink).trim();
+      }
+      return String(fallbackUrl || '').trim();
+    }
+
     async function resolveFileSource(fileObj, fileId, fileName, fallbackUrl = '') {
       const ext = getFileExt(fileName || (fileObj && fileObj.name) || '');
       const defaultMimeMap = {
@@ -2173,7 +2221,9 @@
       };
       const mime = (fileObj && (fileObj.mimeType || fileObj.type)) || defaultMimeMap[ext] || '';
 
-      const localFileObj = localFileStore.get(fileId) || null;
+      const localFileObj = localFileStore.get(fileId) ||
+        localFileStore.get((fileObj && (fileObj.id || fileObj.resourceId || fileObj.fileId)) || '') ||
+        null;
       if (localFileObj instanceof File || localFileObj instanceof Blob) {
         const objUrl = URL.createObjectURL(localFileObj);
         return { url: objUrl, isObjectUrl: true, blobOrFile: localFileObj };
@@ -2192,20 +2242,19 @@
         }
       }
 
-      let resolvedUrl = '';
-      if (typeof hub.getMyboxDownloadUrl === 'function') {
+      const resolvedUrl = await requestRemoteFileUrl(fileObj, fileId, fileName, fallbackUrl);
+      if (resolvedUrl) {
         try {
-          resolvedUrl = await hub.getMyboxDownloadUrl(
-            fileObj || { id: fileId, name: fileName, url: fallbackUrl }
-          ) || '';
+          const resp = await fetch(resolvedUrl, { mode: 'cors' });
+          if (resp.ok) {
+            const rawBlob = await resp.blob();
+            const typedBlob = mime && !rawBlob.type
+              ? new Blob([rawBlob], { type: mime })
+              : rawBlob;
+            const objUrl = URL.createObjectURL(typedBlob);
+            return { url: objUrl, isObjectUrl: true, blobOrFile: typedBlob };
+          }
         } catch (_) {}
-      }
-
-      if (!resolvedUrl && fileObj) {
-        resolvedUrl = fileObj.url || fileObj.downloadUrl || fileObj.webContentLink || '';
-      }
-      if (!resolvedUrl && fallbackUrl) {
-        resolvedUrl = fallbackUrl;
       }
 
       return { url: resolvedUrl, isObjectUrl: false, blobOrFile: null };
@@ -2225,6 +2274,9 @@
       a.href = resolved.url;
       a.download = targetName;
       a.rel = 'noopener';
+      if (!resolved.isObjectUrl) {
+        a.target = '_blank';
+      }
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2383,7 +2435,8 @@
           } catch (_) {}
         }
 
-        const fileId = (uploaded && uploaded.id) || `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const fileId = (uploaded && (uploaded.id || uploaded.resourceId || uploaded.fileId)) ||
+          `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         localFileStore.set(fileId, fileForUpload);
 
         uploadedList.push(Object.assign({
@@ -2396,7 +2449,7 @@
           uploadedById: session.userId,
           isAnonymous: Boolean(isAnonymous),
           createdAt: hub.formatNow()
-        }, uploaded || {}, { name: targetName }));
+        }, uploaded || {}, { id: fileId, name: targetName }));
       }
       return uploadedList;
     }
@@ -2433,6 +2486,7 @@
       if (sourceUrl) {
         dlLink.href = sourceUrl;
         dlLink.download = fileName || `preview.${ext}`;
+        dlLink.target = resolved.isObjectUrl ? '_self' : '_blank';
         dlLink.style.display = 'inline-flex';
       }
 
