@@ -1,0 +1,141 @@
+/* 임용 2차 대비 LibTEACHER+ 공통 스타일 */
+:root {
+  --bg: #fdfbf7;
+  --black: #111111;
+  --bg-card: #ffffff;
+  --bg-subtle: #f4f1ea;
+  --ink-muted: #4a4a4a;
+  --yellow: #ffd83b;
+  --pink: #ffa6c9;
+  --cyan: #7ce7ff;
+  --green: #9bf685;
+  --orange: #ffb36b;
+  --purple: #d4b3ff;
+  --red: #ff7b7b;
+  --border: 3px solid #111111;
+  --border-thick: 4px solid #111111;
+  --shadow-lg: 6px 6px 0px #111111;
+  --shadow-md: 4px 4px 0px #111111;
+  --shadow-sm: 2px 2px 0px #111111;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--black);
+  font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, sans-serif;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+.lib-grid-bg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, rgba(17, 17, 17, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 17, 17, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: var(--border);
+  box-shadow: var(--shadow-sm);
+  background: #ffffff;
+  color: var(--black);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.12s ease;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow-md);
+}
+
+.btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--black);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn.primary { background: var(--yellow); }
+.btn.cyan { background: var(--cyan); }
+.btn.green { background: var(--green); }
+.btn.pink { background: var(--pink); }
+.btn.orange { background: var(--orange); }
+.btn.purple { background: var(--purple); }
+.btn.red { background: var(--red); }
+.btn.sm { padding: 5px 10px; font-size: 0.78rem; box-shadow: var(--shadow-sm); }
+.btn.is-active { background: var(--yellow); }
+
+input[type="text"],
+input[type="password"],
+input[type="number"],
+select,
+textarea {
+  width: 100%;
+  border: var(--border);
+  background: #ffffff;
+  color: var(--black);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  padding: 9px 12px;
+  border-radius: 0;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  background: #fffdf5;
+  box-shadow: var(--shadow-sm);
+}
+
+.lib-toast-container {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 32px));
+}
+
+.lib-toast {
+  background: var(--yellow);
+  color: var(--black);
+  border: var(--border);
+  box-shadow: var(--shadow-md);
+  padding: 11px 14px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lib-toast.is-err { background: var(--red); }
+.lib-toast.is-ok { background: var(--green); }
+.lib-toast.is-info { background: var(--cyan); }
