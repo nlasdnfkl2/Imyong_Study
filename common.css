@@ -31,6 +31,7 @@ body {
   font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, sans-serif;
   line-height: 1.5;
   min-height: 100vh;
+  overflow-x: hidden;
 }
 
 .lib-grid-bg {
@@ -78,6 +79,7 @@ body {
 }
 
 .btn.primary { background: var(--yellow); }
+.btn.yellow { background: var(--yellow); }
 .btn.cyan { background: var(--cyan); }
 .btn.green { background: var(--green); }
 .btn.pink { background: var(--pink); }
@@ -93,6 +95,8 @@ input[type="number"],
 select,
 textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   border: var(--border);
   background: #ffffff;
   color: var(--black);
