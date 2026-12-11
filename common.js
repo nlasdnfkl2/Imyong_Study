@@ -70,23 +70,34 @@
       payload || {}
     );
 
-    if (method === 'GET') {
-      const qs = new URLSearchParams();
-      Object.keys(merged).forEach((k) => {
-        if (merged[k] !== undefined && merged[k] !== null) {
-          qs.append(k, typeof merged[k] === 'object' ? JSON.stringify(merged[k]) : String(merged[k]));
-        }
-      });
-      const res = await fetch(`${GAS_WEBAPP_URL}?${qs.toString()}`, { method: 'GET' });
-      return parseResponseJson(res);
-    }
+    try {
+      if (method === 'GET') {
+        const qs = new URLSearchParams();
+        Object.keys(merged).forEach((k) => {
+          if (merged[k] !== undefined && merged[k] !== null) {
+            qs.append(k, typeof merged[k] === 'object' ? JSON.stringify(merged[k]) : String(merged[k]));
+          }
+        });
+        const res = await fetch(`${GAS_WEBAPP_URL}?${qs.toString()}`, {
+          method: 'GET',
+          redirect: 'follow'
+        });
+        return await parseResponseJson(res);
+      }
 
-    const res = await fetch(GAS_WEBAPP_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(merged)
-    });
-    return parseResponseJson(res);
+      const res = await fetch(GAS_WEBAPP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(merged),
+        redirect: 'follow'
+      });
+      return await parseResponseJson(res);
+    } catch (err) {
+      return {
+        ok: false,
+        error: `네트워크 요청 실패: ${err && err.message ? err.message : String(err)}`
+      };
+    }
   }
 
   /* ==================== 1. 인증 · 계정 API ==================== */
@@ -282,11 +293,7 @@
     });
 
     try {
-      const existingList = (await loadUserDataKey(MYBOX_INDEX_DATA_KEY)) || [];
-      const nextList = [fileRecord].concat(
-        Array.isArray(existingList) ? existingList.filter((x) => x.resourceId !== resourceId) : []
-      );
-      await saveUserDataKey(MYBOX_INDEX_DATA_KEY, nextList);
+      localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`);
     } catch (_) {}
 
     return fileRecord;
@@ -358,18 +365,7 @@
     }
 
     try {
-      const existingList = (await loadUserDataKey(MYBOX_INDEX_DATA_KEY)) || [];
-      if (Array.isArray(existingList)) {
-        const updated = existingList.map((item) => {
-          if (item.resourceId !== resourceId) return item;
-          const folder = item.folderPath || MYBOX_FOLDER_PATH;
-          return Object.assign({}, item, {
-            name: cleanName,
-            path: `${folder.replace(/\/$/, '')}/${cleanName}`
-          });
-        });
-        await saveUserDataKey(MYBOX_INDEX_DATA_KEY, updated);
-      }
+      localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`);
     } catch (_) {}
 
     return { ok: true, name: cleanName };
@@ -392,11 +388,7 @@
     }
 
     try {
-      const existingList = (await loadUserDataKey(MYBOX_INDEX_DATA_KEY)) || [];
-      if (Array.isArray(existingList)) {
-        const filtered = existingList.filter((item) => item.resourceId !== resourceId);
-        await saveUserDataKey(MYBOX_INDEX_DATA_KEY, filtered);
-      }
+      localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`);
     } catch (_) {}
 
     return { ok: true };
