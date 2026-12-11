@@ -1490,10 +1490,10 @@ function renderTempMemos() {
 }
 
 /* ==================== 타이머 · 스톱워치 ==================== */
-const formatSec = (sec) => {
+function formatSec(sec) {
   const s = Math.max(0, Math.floor(sec));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-};
+}
 
 function updateClockDisplays() {
   const text = clockMode === 'timer' ? formatSec(remainingSec) : formatSec(stopwatchSec);
