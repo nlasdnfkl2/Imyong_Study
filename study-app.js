@@ -37,6 +37,14 @@ let activePreviewAudioEl = null;
 let activePreviewRafId = null;
 const PREVIEWABLE_EXTS = ['txt', 'jpg', 'jpeg', 'png', 'mp3', 'wav', 'm4a', 'mp4'];
 
+function setPageLoading(visible, message = '피드를 불러오는 중...') {
+  const overlay = document.getElementById('pageLoadingOverlay');
+  const textEl = document.getElementById('pageLoadingText');
+  if (textEl && message) textEl.textContent = message;
+  if (!overlay) return;
+  overlay.classList.toggle('is-hidden', !visible);
+}
+
 function createEmptyMemberSplitMap() {
   const map = {};
   MEMBER_SPLIT_SLOTS.forEach((s) => { map[s] = []; });
@@ -56,38 +64,43 @@ function ensureValidCalendarState() {
 
 (async function boot() {
   if (!session) return;
-  renderSessionHeader();
-  const schDateEl = document.getElementById('schDate');
-  if (schDateEl) schDateEl.value = selectedDateStr;
-  updateClockDisplays();
-  refreshRoundDropdowns();
-  renderCalendar();
-  setupPostDropzone();
-  renderMemberSplitComposerSlots();
-
+  setPageLoading(true, '피드를 불러오는 중...');
   try {
-    lastLoginPasswordUsed = sessionStorage.getItem('imyong_last_pw') || '';
-    sessionStorage.removeItem('imyong_last_pw');
-  } catch (_) {}
+    renderSessionHeader();
+    const schDateEl = document.getElementById('schDate');
+    if (schDateEl) schDateEl.value = selectedDateStr;
+    updateClockDisplays();
+    refreshRoundDropdowns();
+    renderCalendar();
+    setupPostDropzone();
+    renderMemberSplitComposerSlots();
 
-  if (session.token && hub.isGasConfigured()) {
     try {
-      const verify = await hub.callGasApi('verifySession', { token: session.token }, 'POST');
-      if (!verify.ok) {
-        hub.showNotice('세션이 만료되어 다시 로그인합니다.', 'err');
-        setTimeout(() => hub.logout(), 800);
-        return;
-      }
-      session = Object.assign({}, session, verify.user, { isBirthdayToday: Boolean(verify.isBirthdayToday) });
-      hub.saveSession(session);
-      renderSessionHeader();
+      lastLoginPasswordUsed = sessionStorage.getItem('imyong_last_pw') || '';
+      sessionStorage.removeItem('imyong_last_pw');
     } catch (_) {}
-  }
 
-  if (session.mustChangePassword || session.isBirthdayPassword || isBirthdayPasswordFormat(lastLoginPasswordUsed)) {
-    openPasswordModal(true, lastLoginPasswordUsed);
+    if (session.token && hub.isGasConfigured()) {
+      try {
+        const verify = await hub.callGasApi('verifySession', { token: session.token }, 'POST');
+        if (!verify.ok) {
+          hub.showNotice('세션이 만료되어 다시 로그인합니다.', 'err');
+          setTimeout(() => hub.logout(), 800);
+          return;
+        }
+        session = Object.assign({}, session, verify.user, { isBirthdayToday: Boolean(verify.isBirthdayToday) });
+        hub.saveSession(session);
+        renderSessionHeader();
+      } catch (_) {}
+    }
+
+    if (session.mustChangePassword || session.isBirthdayPassword || isBirthdayPasswordFormat(lastLoginPasswordUsed)) {
+      openPasswordModal(true, lastLoginPasswordUsed);
+    }
+    await refreshAllData();
+  } finally {
+    setPageLoading(false);
   }
-  await refreshAllData();
 })();
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -179,26 +192,42 @@ function getMaxRoundFromSchedule(sch) {
 
 function getLatestRoundNumber() {
   let maxN = 0;
-  schedules.forEach((s) => { maxN = Math.max(maxN, parseRoundNumber(s.roundLabel), getMaxRoundFromSchedule(s)); });
-  sheetPosts.forEach((p) => { maxN = Math.max(maxN, parseRoundNumber(p.sessionRound)); });
-  return maxN;
+  (Array.isArray(schedules) ? schedules : []).forEach((s) => {
+    maxN = Math.max(maxN, parseRoundNumber(s && s.roundLabel), getMaxRoundFromSchedule(s));
+  });
+  (Array.isArray(sheetPosts) ? sheetPosts : []).forEach((p) => {
+    maxN = Math.max(maxN, parseRoundNumber(p && p.sessionRound));
+  });
+  return Number.isFinite(maxN) && maxN >= 0 ? maxN : 0;
 }
 
 function populateRoundSelect(selectEl, { preserveValue = null, selectNextByDefault = true } = {}) {
   if (!selectEl) return;
-  const nextN = getLatestRoundNumber() + 1;
+  const nextN = Math.max(1, getLatestRoundNumber() + 1);
   const nextLabel = formatRoundLabel(nextN);
   const roundOptions = Array.from({ length: 20 }, (_, i) => `${nextN + i}회차`);
-  if (preserveValue && !roundOptions.includes(preserveValue)) roundOptions.unshift(preserveValue);
-  selectEl.innerHTML = ['<option value="">회차 없음</option>', ...roundOptions.map((r) => `<option value="${hub.escapeHtml(r)}">${hub.escapeHtml(r)}</option>`)].join('');
-  selectEl.value = preserveValue !== null ? preserveValue : (selectNextByDefault ? nextLabel : '');
+  if (preserveValue && !roundOptions.includes(preserveValue)) {
+    roundOptions.unshift(preserveValue);
+  }
+  selectEl.innerHTML = [
+    '<option value="">회차 없음</option>',
+    ...roundOptions.map((r) => `<option value="${hub.escapeHtml(r)}">${hub.escapeHtml(r)}</option>`)
+  ].join('');
+
+  if (preserveValue !== null && preserveValue !== '') {
+    selectEl.value = preserveValue;
+  } else if (selectNextByDefault) {
+    selectEl.value = nextLabel;
+  } else {
+    selectEl.value = '';
+  }
 }
 
 function refreshRoundDropdowns(keepValues = false) {
   const schSel = document.getElementById('schRound');
   const postSel = document.getElementById('postRound');
-  populateRoundSelect(schSel, keepValues ? { preserveValue: schSel?.value || '' } : { selectNextByDefault: true });
-  populateRoundSelect(postSel, keepValues ? { preserveValue: postSel?.value || '' } : { selectNextByDefault: true });
+  populateRoundSelect(schSel, keepValues ? { preserveValue: schSel ? schSel.value : '' } : { selectNextByDefault: true });
+  populateRoundSelect(postSel, keepValues ? { preserveValue: postSel ? postSel.value : '' } : { selectNextByDefault: true });
 }
 
 /* ==================== 비밀번호 변경 ==================== */
@@ -461,10 +490,10 @@ async function loadSchedulesFromSheet() {
       schedules = Array.isArray(res.schedules) ? res.schedules : [];
       refreshMentionMembers(); refreshRoundDropdowns(); renderCalendar(); populatePostScheduleSelect();
     } else {
-      renderCalendar();
+      refreshRoundDropdowns(); renderCalendar();
     }
   } catch (_) {
-    renderCalendar();
+    refreshRoundDropdowns(); renderCalendar();
   }
 }
 
