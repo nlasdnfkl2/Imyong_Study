@@ -400,7 +400,9 @@ function extractMentionedNames(text) {
   return names;
 }
 
-const getSchedulesForDate = (ymdStr) => schedules.filter((s) => getOccurrenceIndexOnDate(s, ymdStr) > 0);
+function getSchedulesForDate(ymdStr) {
+  return schedules.filter((s) => getOccurrenceIndexOnDate(s, ymdStr) > 0);
+}
 
 function shiftMonth(delta) {
   ensureValidCalendarState();
