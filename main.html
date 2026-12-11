@@ -298,6 +298,13 @@
       margin-top: 10px;
     }
 
+    .chk-group {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
     .chk-label {
       display: inline-flex;
       align-items: center;
@@ -340,6 +347,60 @@
       justify-content: space-between;
       gap: 8px;
       flex-wrap: wrap;
+    }
+
+    /* 멤버 구분 5칸 그리드 (각 멤버 4명 + 공통) */
+    .member-slots-grid {
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (max-width: 640px) {
+      .member-slots-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    .member-slot-box {
+      background: #ffffff;
+      border: 2px solid var(--black);
+      box-shadow: 2px 2px 0 var(--black);
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .member-slot-box.is-common {
+      grid-column: 1 / -1;
+      background: #fffbe0;
+    }
+
+    .member-slot-box.is-dragover {
+      background: #fff9c4;
+      outline: 2px dashed var(--black);
+    }
+
+    .member-slot-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .member-slot-badge {
+      display: inline-block;
+      border: 1.5px solid var(--black);
+      background: var(--cyan);
+      padding: 1px 7px;
+      font-size: 0.75rem;
+      font-weight: 900;
+    }
+
+    .member-slot-box.is-common .member-slot-badge {
+      background: var(--yellow);
     }
 
     .custom-file-btn {
@@ -448,6 +509,7 @@
     .pill.anon { background: #ffffff; }
     .pill.round { background: var(--cyan); }
     .pill.mention { background: var(--pink); }
+    .pill.split { background: var(--orange); }
 
     .schedule-link-badge {
       display: inline-flex;
@@ -981,7 +1043,7 @@
               <input type="date" id="postScheduleDate" title="스터디 일정 날짜">
             </div>
 
-            <!-- 커스텀 다중 파일 업로더 (피드 본문) -->
+            <!-- 일반 단일 첨부 영역 (멤버 구분 미체크 시) -->
             <div class="custom-dropzone" id="postDropzone">
               <div class="custom-dropzone-top">
                 <span style="font-size:0.8rem; font-weight:900;">
@@ -998,11 +1060,28 @@
               </div>
             </div>
 
+            <!-- 멤버 구분 5칸 첨부 영역 (멤버 구분 체크 시 표시: 각 멤버 4명 + 공통) -->
+            <div class="custom-dropzone" id="memberSplitDropzone" style="display:none; background:#eef7ff;">
+              <div class="custom-dropzone-top">
+                <span style="font-size:0.8rem; font-weight:900;">
+                  멤버 구분 첨부 (양승민 · 박은정 · 이인혜 · 문태양 · 공통 — 총 5개 칸으로 구분 저장)
+                </span>
+                <button type="button" class="btn sm" onclick="clearAllMemberSplitFiles()">5칸 전체 비우기</button>
+              </div>
+              <div class="member-slots-grid" id="memberSplitSlotsGrid"></div>
+            </div>
+
             <div class="composer-options">
-              <label class="chk-label">
-                <input type="checkbox" id="postAnon">
-                <span>익명으로 올리기</span>
-              </label>
+              <div class="chk-group">
+                <label class="chk-label">
+                  <input type="checkbox" id="postMemberSplit" onchange="onTogglePostMemberSplit(this.checked)">
+                  <span>멤버 구분</span>
+                </label>
+                <label class="chk-label">
+                  <input type="checkbox" id="postAnon">
+                  <span>익명으로 올리기</span>
+                </label>
+              </div>
               <button type="submit" class="btn primary" id="postSubmitBtn">게시물 올리기</button>
             </div>
           </form>
@@ -1202,11 +1281,14 @@
     let userMemos = [];
     let tempMemos = [];
     let studyMembers = ['양승민', '박은정', '이인혜', '문태양'];
+    const MEMBER_SPLIT_SLOTS = ['양승민', '박은정', '이인혜', '문태양', '공통'];
 
     // 방금 세션에서 선택한 File 객체 맵 (fileId -> File) -> 팝업 미리보기 및 다운로드 즉시 지원
     const localFileStore = new Map();
-    // 새 게시물 작성용 대기 파일: { id, file, customName }
+    // 새 게시물 작성용 대기 파일: { id, file, customName, slot? }
     let stagedPostFiles = [];
+    // 멤버 구분 체크 시 5개 슬롯별 대기 파일: { 양승민: [...], 박은정: [...], 이인혜: [...], 문태양: [...], 공통: [...] }
+    let stagedMemberSplitFiles = createEmptyMemberSplitMap();
     // 댓글별 대기 파일: postId -> [{ id, file, customName }]
     const stagedCommentFiles = new Map();
 
@@ -1236,6 +1318,12 @@
 
     const PREVIEWABLE_EXTS = ['txt', 'jpg', 'jpeg', 'png', 'mp3', 'wav', 'm4a', 'mp4'];
 
+    function createEmptyMemberSplitMap() {
+      const map = {};
+      MEMBER_SPLIT_SLOTS.forEach((s) => { map[s] = []; });
+      return map;
+    }
+
     (async function boot() {
       if (!session) return;
       renderSessionHeader();
@@ -1246,6 +1334,7 @@
       refreshRoundDropdowns();
       renderCalendar();
       setupPostDropzone();
+      renderMemberSplitComposerSlots();
 
       try {
         lastLoginPasswordUsed = sessionStorage.getItem('imyong_last_pw') || '';
@@ -1944,12 +2033,112 @@
     }
 
     /* 커스텀 파일 선택·드래그앤드롭 핸들러 (기본 파일명 유지 + 이름 지정 가능) */
-    function buildStagedEntry(file) {
+    function buildStagedEntry(file, slot = '') {
       return {
         id: `staged_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         file,
-        customName: file.name
+        customName: file.name,
+        slot: slot || ''
       };
+    }
+
+    function onTogglePostMemberSplit(checked) {
+      const singleDz = document.getElementById('postDropzone');
+      const splitDz = document.getElementById('memberSplitDropzone');
+      if (singleDz) singleDz.style.display = checked ? 'none' : 'flex';
+      if (splitDz) splitDz.style.display = checked ? 'flex' : 'none';
+      if (checked) renderMemberSplitComposerSlots();
+    }
+
+    function renderMemberSplitComposerSlots() {
+      const grid = document.getElementById('memberSplitSlotsGrid');
+      if (!grid) return;
+
+      grid.innerHTML = MEMBER_SPLIT_SLOTS.map((slotName, sIdx) => {
+        const isCommon = slotName === '공통';
+        const items = stagedMemberSplitFiles[slotName] || [];
+        const pillsHtml = items.length
+          ? items.map((entry, fIdx) =>
+              `<span class="staged-file-pill">
+                <span>${hub.escapeHtml(entry.customName)}</span>
+                <span style="color:#666;">(${formatFileSize(entry.file.size)})</span>
+                <button type="button" class="staged-file-rename" onclick="renameMemberSplitFile('${hub.escapeHtml(slotName)}', ${fIdx})">이름 지정</button>
+                <button type="button" class="staged-file-remove" onclick="removeMemberSplitFile('${hub.escapeHtml(slotName)}', ${fIdx})">✕</button>
+              </span>`
+            ).join('')
+          : '<span style="font-size:0.72rem; color:#555; font-weight:700;">첨부된 파일 없음</span>';
+
+        return `
+          <div class="member-slot-box ${isCommon ? 'is-common' : ''}" id="memberSlotBox_${sIdx}"
+               ondragenter="onMemberSlotDragOver(event, ${sIdx}, true)"
+               ondragover="onMemberSlotDragOver(event, ${sIdx}, true)"
+               ondragleave="onMemberSlotDragOver(event, ${sIdx}, false)"
+               ondrop="onMemberSlotDrop(event, '${hub.escapeHtml(slotName)}', ${sIdx})">
+            <div class="member-slot-head">
+              <span class="member-slot-badge">${hub.escapeHtml(slotName)}</span>
+              <button type="button" class="custom-file-btn" style="padding:3px 9px; font-size:0.73rem;" onclick="triggerMemberSlotPicker(${sIdx})">+ ${hub.escapeHtml(slotName)} 파일</button>
+              <input type="file" id="memberSlotInput_${sIdx}" class="sr-file-input" multiple onchange="onMemberSlotInputChange(this, '${hub.escapeHtml(slotName)}')">
+            </div>
+            <div class="staged-file-list">${pillsHtml}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function triggerMemberSlotPicker(sIdx) {
+      const el = document.getElementById(`memberSlotInput_${sIdx}`);
+      if (el) el.click();
+    }
+
+    function addMemberSplitFiles(slotName, fileList) {
+      if (!MEMBER_SPLIT_SLOTS.includes(slotName)) return;
+      const incoming = Array.from(fileList || []).map((f) => buildStagedEntry(f, slotName));
+      if (!incoming.length) return;
+      stagedMemberSplitFiles[slotName] = (stagedMemberSplitFiles[slotName] || []).concat(incoming);
+      renderMemberSplitComposerSlots();
+    }
+
+    function onMemberSlotInputChange(inputEl, slotName) {
+      addMemberSplitFiles(slotName, inputEl.files);
+      inputEl.value = '';
+    }
+
+    function onMemberSlotDragOver(e, sIdx, active) {
+      e.preventDefault();
+      e.stopPropagation();
+      const box = document.getElementById(`memberSlotBox_${sIdx}`);
+      if (box) box.classList.toggle('is-dragover', Boolean(active));
+    }
+
+    function onMemberSlotDrop(e, slotName, sIdx) {
+      e.preventDefault();
+      e.stopPropagation();
+      const box = document.getElementById(`memberSlotBox_${sIdx}`);
+      if (box) box.classList.remove('is-dragover');
+      if (e.dataTransfer && e.dataTransfer.files) {
+        addMemberSplitFiles(slotName, e.dataTransfer.files);
+      }
+    }
+
+    function renameMemberSplitFile(slotName, fIdx) {
+      const list = stagedMemberSplitFiles[slotName] || [];
+      const item = list[fIdx];
+      if (!item) return;
+      const next = prompt(`[${slotName}] 파일 이름을 입력하세요 (기본값 유지 가능):`, item.customName);
+      if (next === null) return;
+      item.customName = normalizeRenamedFileName(next, item.file.name);
+      renderMemberSplitComposerSlots();
+    }
+
+    function removeMemberSplitFile(slotName, fIdx) {
+      const list = stagedMemberSplitFiles[slotName] || [];
+      list.splice(fIdx, 1);
+      renderMemberSplitComposerSlots();
+    }
+
+    function clearAllMemberSplitFiles() {
+      stagedMemberSplitFiles = createEmptyMemberSplitMap();
+      renderMemberSplitComposerSlots();
     }
 
     function triggerPostFilePicker() {
@@ -1957,7 +2146,7 @@
     }
 
     function addPostFiles(fileList) {
-      const arr = Array.from(fileList || []).map(buildStagedEntry);
+      const arr = Array.from(fileList || []).map((f) => buildStagedEntry(f, ''));
       if (!arr.length) return;
       stagedPostFiles = stagedPostFiles.concat(arr);
       renderStagedPostFiles();
@@ -2032,7 +2221,7 @@
     }
 
     function onCommentFilesChange(inputEl, postId) {
-      const incoming = Array.from(inputEl.files || []).map(buildStagedEntry);
+      const incoming = Array.from(inputEl.files || []).map((f) => buildStagedEntry(f, ''));
       if (!incoming.length) return;
       const cur = stagedCommentFiles.get(postId) || [];
       stagedCommentFiles.set(postId, cur.concat(incoming));
@@ -2419,6 +2608,7 @@
         const isStaged = raw && raw.file instanceof File;
         const originalFile = isStaged ? raw.file : raw;
         const targetName = isStaged ? (raw.customName || originalFile.name) : originalFile.name;
+        const slotName = isStaged && raw.slot ? raw.slot : '';
 
         const fileForUpload = targetName !== originalFile.name
           ? new File([originalFile], targetName, { type: originalFile.type, lastModified: originalFile.lastModified })
@@ -2430,7 +2620,8 @@
             uploaded = await hub.uploadFileToMyboxStudy(fileForUpload, {
               author: session.name,
               isAnonymous,
-              category: categoryLabel
+              category: categoryLabel,
+              slot: slotName
             });
           } catch (_) {}
         }
@@ -2448,10 +2639,20 @@
           uploadedBy: session.name,
           uploadedById: session.userId,
           isAnonymous: Boolean(isAnonymous),
+          slot: slotName,
           createdAt: hub.formatNow()
-        }, uploaded || {}, { id: fileId, name: targetName }));
+        }, uploaded || {}, { id: fileId, name: targetName, slot: slotName }));
       }
       return uploadedList;
+    }
+
+    function buildFilesBySlotMap(files) {
+      const map = createEmptyMemberSplitMap();
+      (Array.isArray(files) ? files : []).forEach((f) => {
+        const key = MEMBER_SPLIT_SLOTS.includes(f.slot) ? f.slot : '공통';
+        map[key].push(f);
+      });
+      return map;
     }
 
     /* 웹 내장 팝업 미리보기 (txt, jpg, png, mp3, wav, m4a, mp4) */
@@ -2570,6 +2771,13 @@
       return false;
     }
 
+    function syncPostFilesBySlot(post) {
+      if (!post) return;
+      if (post.memberSplit) {
+        post.filesBySlot = buildFilesBySlotMap(post.files || []);
+      }
+    }
+
     async function handleRenameAttachedFile(postId, commentId, fileId) {
       const post = sheetPosts.find((p) => p.id === postId);
       if (!post) return;
@@ -2601,13 +2809,15 @@
       }
 
       targetFile.name = nextName;
+      if (!commentId) syncPostFilesBySlot(post);
 
       if (hub.isGasConfigured()) {
         try {
           await hub.callGasApi('updatePostFiles', {
             postId,
             commentId: commentId || '',
-            files: targetFiles
+            files: targetFiles,
+            filesBySlot: !commentId && post.memberSplit ? post.filesBySlot : undefined
           }, 'POST');
         } catch (_) {}
       }
@@ -2647,6 +2857,7 @@
         if (cmt) cmt.files = (cmt.files || []).filter((f) => f.id !== fileId);
       } else {
         post.files = (post.files || []).filter((f) => f.id !== fileId);
+        syncPostFilesBySlot(post);
       }
 
       if (hub.isGasConfigured()) {
@@ -2656,7 +2867,8 @@
             commentId: commentId || '',
             files: commentId
               ? ((post.comments || []).find((c) => c.id === commentId)?.files || [])
-              : (post.files || [])
+              : (post.files || []),
+            filesBySlot: !commentId && post.memberSplit ? post.filesBySlot : undefined
           }, 'POST');
         } catch (_) {}
       }
@@ -2666,13 +2878,14 @@
       renderFeedOnly();
     }
 
-    /* 기존 게시물 본문에 누구나 파일 추가 (기본 이름 유지 + 추가 직후 이름 수정 가능) */
-    function triggerAppendPostFilePicker(postId) {
-      const input = document.getElementById(`appendPostFileInput_${postId}`);
+    /* 기존 게시물 본문에 누구나 파일 추가 (단일 또는 멤버 구분 5칸) */
+    function triggerAppendPostFilePicker(postId, slotIdx = '') {
+      const suffix = slotIdx !== '' ? `_${slotIdx}` : '';
+      const input = document.getElementById(`appendPostFileInput_${postId}${suffix}`);
       if (input) input.click();
     }
 
-    async function onAppendPostFilesChange(inputEl, postId) {
+    async function onAppendPostFilesChange(inputEl, postId, slotName = '') {
       const files = Array.from(inputEl.files || []);
       inputEl.value = '';
       if (!files.length) return;
@@ -2680,20 +2893,29 @@
       const post = sheetPosts.find((p) => p.id === postId);
       if (!post) return;
 
-      const uploaded = await uploadFileListToStudy(files, false, post.category || '본문추가');
+      const targetSlot = slotName || (post.memberSplit ? '공통' : '');
+      const entries = files.map((f) => buildStagedEntry(f, targetSlot));
+      const uploaded = await uploadFileListToStudy(entries, false, post.category || '본문추가');
       post.files = (post.files || []).concat(uploaded);
+      syncPostFilesBySlot(post);
 
       if (hub.isGasConfigured()) {
         try {
           await hub.callGasApi('updatePostFiles', {
             postId,
             commentId: '',
-            files: post.files
+            files: post.files,
+            filesBySlot: post.memberSplit ? post.filesBySlot : undefined
           }, 'POST');
         } catch (_) {}
       }
 
-      hub.showNotice(`본문에 파일 ${uploaded.length}건이 추가되었습니다. (이름 수정 가능)`, 'ok');
+      hub.showNotice(
+        targetSlot
+          ? `[${targetSlot}] 칸에 파일 ${uploaded.length}건이 추가되었습니다.`
+          : `본문에 파일 ${uploaded.length}건이 추가되었습니다. (이름 수정 가능)`,
+        'ok'
+      );
       renderFeed();
       renderFeedOnly();
     }
@@ -2713,7 +2935,14 @@
           viewerId: session.userId
         }, 'GET');
         if (res && res.ok) {
-          sheetPosts = Array.isArray(res.posts) ? res.posts : [];
+          sheetPosts = (Array.isArray(res.posts) ? res.posts : []).map((p) => {
+            const hasSlotFiles = Array.isArray(p.files) && p.files.some((f) => Boolean(f.slot));
+            const isSplit = Boolean(p.memberSplit || hasSlotFiles);
+            return Object.assign({}, p, {
+              memberSplit: isSplit,
+              filesBySlot: isSplit ? buildFilesBySlotMap(p.files || []) : undefined
+            });
+          });
           refreshMentionMembers();
           refreshRoundDropdowns();
           renderFeed();
@@ -2735,13 +2964,27 @@
       const content = document.getElementById('postContent').value.trim();
       const scheduleId = document.getElementById('postScheduleSelect').value.trim();
       const scheduleDate = document.getElementById('postScheduleDate').value.trim();
+      const memberSplit = document.getElementById('postMemberSplit').checked;
       const isAnonymous = document.getElementById('postAnon').checked;
       const submitBtn = document.getElementById('postSubmitBtn');
 
       if (!title || !content) return;
       submitBtn.disabled = true;
 
-      const attachedFiles = await uploadFileListToStudy(stagedPostFiles, isAnonymous, category);
+      let attachedFiles = [];
+      let filesBySlot = undefined;
+
+      if (memberSplit) {
+        filesBySlot = createEmptyMemberSplitMap();
+        for (const slotName of MEMBER_SPLIT_SLOTS) {
+          const slotEntries = stagedMemberSplitFiles[slotName] || [];
+          const uploadedSlotFiles = await uploadFileListToStudy(slotEntries, isAnonymous, `${category}:${slotName}`);
+          filesBySlot[slotName] = uploadedSlotFiles;
+          attachedFiles = attachedFiles.concat(uploadedSlotFiles);
+        }
+      } else {
+        attachedFiles = await uploadFileListToStudy(stagedPostFiles, isAnonymous, category);
+      }
 
       const payload = {
         category,
@@ -2750,6 +2993,8 @@
         content,
         scheduleId,
         scheduleDate,
+        memberSplit,
+        filesBySlot,
         isAnonymous,
         files: attachedFiles
       };
@@ -2773,6 +3018,9 @@
       }
 
       clearStagedPostFiles();
+      clearAllMemberSplitFiles();
+      document.getElementById('postMemberSplit').checked = false;
+      onTogglePostMemberSplit(false);
       document.getElementById('postTitle').value = '';
       document.getElementById('postContent').value = '';
       document.getElementById('postScheduleSelect').value = '';
@@ -2908,6 +3156,46 @@
       }).join('')}</div>`;
     }
 
+    function renderPostFilesSection(post, showAppendControls = true) {
+      const hasSlotData = Boolean(post.memberSplit || (Array.isArray(post.files) && post.files.some((f) => Boolean(f.slot))));
+      if (!hasSlotData) {
+        const filesHtml = renderFileChips(post.files, post.id, '', post.authorId);
+        const appendFileControlsHtml = showAppendControls ? `
+          <div class="post-append-box">
+            <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="triggerAppendPostFilePicker('${post.id}')">+ 본문에 파일 추가</button>
+            <input type="file" id="appendPostFileInput_${post.id}" class="sr-file-input" multiple onchange="onAppendPostFilesChange(this, '${post.id}')">
+            <span style="font-size:0.71rem; color:#444; font-weight:700;">스터디원 누구나 본문 파일 추가 가능 · 본인 업로드 파일 이름 수정·삭제 가능</span>
+          </div>
+        ` : '';
+        return `${filesHtml}${appendFileControlsHtml}`;
+      }
+
+      const slotMap = post.filesBySlot || buildFilesBySlotMap(post.files || []);
+      const slotBoxesHtml = MEMBER_SPLIT_SLOTS.map((slotName, sIdx) => {
+        const isCommon = slotName === '공통';
+        const slotFiles = slotMap[slotName] || [];
+        const chipsHtml = slotFiles.length
+          ? renderFileChips(slotFiles, post.id, '', post.authorId)
+          : '<div style="font-size:0.72rem; color:#666; font-weight:700;">파일 없음</div>';
+        const addBtnHtml = showAppendControls ? `
+          <button type="button" class="custom-file-btn" style="padding:2px 7px; font-size:0.7rem;" onclick="triggerAppendPostFilePicker('${post.id}', ${sIdx})">+ 추가</button>
+          <input type="file" id="appendPostFileInput_${post.id}_${sIdx}" class="sr-file-input" multiple onchange="onAppendPostFilesChange(this, '${post.id}', '${hub.escapeHtml(slotName)}')">
+        ` : '';
+
+        return `
+          <div class="member-slot-box ${isCommon ? 'is-common' : ''}">
+            <div class="member-slot-head">
+              <span class="member-slot-badge">${hub.escapeHtml(slotName)}</span>
+              ${addBtnHtml}
+            </div>
+            ${chipsHtml}
+          </div>
+        `;
+      }).join('');
+
+      return `<div class="member-slots-grid">${slotBoxesHtml}</div>`;
+    }
+
     function buildPostCardHtml(post, showCommentForm = true) {
       const displayAuthor = post.isAnonymous ? '익명' : (post.author || post.authorId);
       const canDelete = session && (session.role === 'admin' || session.userId === post.authorId);
@@ -2922,15 +3210,8 @@
         ? `<button type="button" class="schedule-link-badge" onclick="jumpToScheduleLink('${hub.escapeHtml(post.scheduleId || '')}', '${hub.escapeHtml(linkDate)}')">${hub.escapeHtml(linkLabel || '연결 일정 보기')}</button>`
         : '';
 
-      const filesHtml = renderFileChips(post.files, post.id, '', post.authorId);
-
-      const appendFileControlsHtml = showCommentForm ? `
-        <div class="post-append-box">
-          <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="triggerAppendPostFilePicker('${post.id}')">+ 본문에 파일 추가</button>
-          <input type="file" id="appendPostFileInput_${post.id}" class="sr-file-input" multiple onchange="onAppendPostFilesChange(this, '${post.id}')">
-          <span style="font-size:0.71rem; color:#444; font-weight:700;">스터디원 누구나 본문 파일 추가 가능 · 본인 업로드 파일 이름 수정·삭제 가능</span>
-        </div>
-      ` : '';
+      const isSplitPost = Boolean(post.memberSplit || (Array.isArray(post.files) && post.files.some((f) => Boolean(f.slot))));
+      const filesSectionHtml = renderPostFilesSection(post, showCommentForm);
 
       const commentsHtml = (post.comments || []).map((c) => {
         const cAuthor = c.isAnonymous ? '익명' : (c.author || c.authorId);
@@ -2971,6 +3252,7 @@
             <div class="row-actions">
               <span class="pill ${post.category === '스터디' ? 'study' : ''}">${hub.escapeHtml(post.category)}</span>
               ${post.sessionRound ? `<span class="pill round">${hub.escapeHtml(post.sessionRound)}</span>` : ''}
+              ${isSplitPost ? '<span class="pill split">멤버 구분(5칸)</span>' : ''}
               ${scheduleLinkBtn}
               ${post.isAnonymous ? '<span class="pill anon">익명</span>' : ''}
               <strong style="font-size:0.86rem;">${hub.escapeHtml(displayAuthor)}</strong>
@@ -2982,8 +3264,7 @@
           </div>
           <div class="post-title">${hub.escapeHtml(post.title)}</div>
           <div class="post-body">${formatTextWithMentions(post.content)}</div>
-          ${filesHtml}
-          ${appendFileControlsHtml}
+          ${filesSectionHtml}
 
           <div class="comments-box">
             <div style="font-size:0.78rem; font-weight:900;">댓글 (${(post.comments || []).length})</div>
