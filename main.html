@@ -15,6 +15,35 @@
       z-index: 1;
     }
 
+    /* 날짜 선택 칸 네오-브루탈리즘 스타일 */
+    input[type="date"] {
+      appearance: none;
+      -webkit-appearance: none;
+      background: #ffffff;
+      color: var(--black);
+      border: 2px solid var(--black);
+      box-shadow: 2px 2px 0 var(--black);
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    input[type="date"]:focus {
+      outline: none;
+      background: #fffbe0;
+      box-shadow: 3px 3px 0 var(--black);
+    }
+
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      cursor: pointer;
+      background-color: var(--yellow);
+      border: 1.5px solid var(--black);
+      padding: 2px;
+      border-radius: 2px;
+    }
+
     .topbar {
       background: var(--yellow);
       border: var(--border-thick);
@@ -151,12 +180,16 @@
 
     .nav-strip {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 12px;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
       margin-bottom: 20px;
     }
 
-    @media (max-width: 820px) {
+    @media (max-width: 980px) {
+      .nav-strip { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    @media (max-width: 620px) {
       .nav-strip { grid-template-columns: repeat(2, 1fr); }
     }
 
@@ -164,7 +197,7 @@
       background: #ffffff;
       border: var(--border);
       box-shadow: var(--shadow-md);
-      padding: 13px 14px;
+      padding: 12px 13px;
       font-family: inherit;
       text-align: left;
       cursor: pointer;
@@ -176,12 +209,13 @@
 
     .nav-card-btn:hover { transform: translate(-2px, -2px); box-shadow: var(--shadow-lg); }
     .nav-card-btn.is-active { background: var(--cyan); }
+    .nav-card-btn[data-view="feedonly"].is-active { background: var(--yellow); }
     .nav-card-btn[data-view="files"].is-active { background: var(--green); }
     .nav-card-btn[data-view="myfeedback"].is-active { background: var(--pink); }
     .nav-card-btn[data-view="timer"].is-active { background: var(--orange); }
 
-    .nav-card-title { font-size: 1rem; font-weight: 900; }
-    .nav-card-desc { font-size: 0.76rem; font-weight: 700; color: #333; }
+    .nav-card-title { font-size: 0.96rem; font-weight: 900; }
+    .nav-card-desc { font-size: 0.73rem; font-weight: 700; color: #333; }
 
     .workspace-grid {
       display: grid;
@@ -271,6 +305,12 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+      transition: background 0.2s ease;
+    }
+
+    .post-card.is-jump-target {
+      background: #fff9c4;
+      box-shadow: var(--shadow-md);
     }
 
     .post-top {
@@ -294,6 +334,7 @@
     .pill.secret { background: var(--purple); }
     .pill.anon { background: #ffffff; }
     .pill.round { background: var(--cyan); }
+    .pill.mention { background: var(--pink); }
 
     .schedule-link-badge {
       display: inline-flex;
@@ -312,6 +353,13 @@
 
     .post-title { font-size: 1.04rem; font-weight: 900; }
     .post-body { font-size: 0.9rem; font-weight: 600; white-space: pre-line; }
+
+    .mention-tag {
+      background: var(--yellow);
+      border: 1.5px solid var(--black);
+      padding: 0 4px;
+      font-weight: 900;
+    }
 
     .attached-file-chip {
       display: inline-flex;
@@ -332,6 +380,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
+      position: relative;
     }
 
     .comment-item {
@@ -345,10 +394,45 @@
 
     .comment-form { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 
+    .mention-suggest-bar {
+      display: none;
+      gap: 5px;
+      flex-wrap: wrap;
+      align-items: center;
+      background: var(--bg-subtle);
+      border: 2px solid var(--black);
+      padding: 6px 8px;
+      margin-top: 4px;
+    }
+
+    .mention-suggest-bar.is-show { display: flex; }
+
+    .mention-pick-btn {
+      background: #ffffff;
+      border: 1.5px solid var(--black);
+      padding: 2px 8px;
+      font-family: inherit;
+      font-size: 0.75rem;
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    .mention-pick-btn:hover { background: var(--cyan); }
+
     .file-row, .fb-item, .memo-item {
       background: var(--bg-subtle);
       border: 2px solid var(--black);
       padding: 11px 12px;
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .temp-memo-box {
+      background: #fffbe0;
+      border: 2px solid var(--black);
+      padding: 10px 12px;
       margin-bottom: 10px;
       display: flex;
       flex-direction: column;
@@ -398,23 +482,11 @@
       </div>
       <div class="row-actions">
         <button type="button" class="btn sm" onclick="refreshAllData()">전체 새로고침</button>
+        <button type="button" class="btn green sm" onclick="openPasswordModal(false)">비밀번호 변경</button>
         <button type="button" class="btn cyan sm" onclick="openBigClockModal()">큰 화면 타이머/스톱워치</button>
         <button type="button" class="btn sm" onclick="window.ImyongHub.logout()">로그아웃</button>
       </div>
     </header>
-
-    <!-- 최초 로그인 시 생일/전화번호 미등록 계정 안내 배너 -->
-    <section class="panel" id="completeProfileBanner" style="display:none; background:#fff7cc;">
-      <div class="panel-head">
-        <h2>아이디 찾기용 복구 정보(생일·전화번호) 등록</h2>
-        <span class="pill">최초 1회</span>
-      </div>
-      <form onsubmit="handleCompleteProfile(event)" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <input type="text" id="cpBirthdate" placeholder="생일 (YYYY-MM-DD)" style="max-width:190px;" required>
-        <input type="text" id="cpPhone" placeholder="전화번호 (숫자만)" style="max-width:210px;" required>
-        <button type="submit" class="btn green sm">등록 완료</button>
-      </form>
-    </section>
 
     <!-- 메인화면 캘린더 + 일정 저장/편집/요일반복 -->
     <section class="calendar-panel" id="mainCalendarSection">
@@ -501,26 +573,30 @@
 
     <nav class="nav-strip" aria-label="주요 메뉴">
       <button type="button" class="nav-card-btn is-active" data-view="feed" onclick="switchView('feed', this)">
-        <span class="nav-card-title">1. 피드</span>
-        <span class="nav-card-desc">회차·일정 링크 공유 및 댓글</span>
+        <span class="nav-card-title">1. 피드 작성·목록</span>
+        <span class="nav-card-desc">회차·일정 공유 및 @멘션 댓글</span>
+      </button>
+      <button type="button" class="nav-card-btn" data-view="feedonly" onclick="switchView('feedonly', this)">
+        <span class="nav-card-title">2. 피드 모아보기</span>
+        <span class="nav-card-desc">피드 게시글·댓글만 집중 열람</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="files" onclick="switchView('files', this)">
-        <span class="nav-card-title">2. 업로드 파일 모음</span>
+        <span class="nav-card-title">3. 업로드 파일 모음</span>
         <span class="nav-card-desc">MYBOX (/study) 파일 관리</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="myfeedback" onclick="switchView('myfeedback', this)">
-        <span class="nav-card-title">3. 내 피드백 모음</span>
-        <span class="nav-card-desc">받은·남긴 댓글 피드백 모아보기</span>
+        <span class="nav-card-title">4. 내 피드백 모음</span>
+        <span class="nav-card-desc">받은·남긴·@멘션 피드백 링크</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="timer" onclick="switchView('timer', this)">
-        <span class="nav-card-title">4. 타이머·스톱워치</span>
+        <span class="nav-card-title">5. 타이머·스톱워치</span>
         <span class="nav-card-desc">답변/실연 시간 측정</span>
       </button>
     </nav>
 
     <div class="workspace-grid">
       <div>
-        <!-- 뷰 1: 피드 -->
+        <!-- 뷰 1: 피드 작성·목록 -->
         <section class="panel" id="view-feed">
           <div class="panel-head">
             <h2>스터디 피드</h2>
@@ -574,7 +650,22 @@
           </div>
         </section>
 
-        <!-- 뷰 2: 업로드 파일 모음 -->
+        <!-- 뷰 2: 피드 모아보기 전용 탭 -->
+        <section class="panel hidden-view" id="view-feedonly">
+          <div class="panel-head">
+            <h2>피드 모아보기</h2>
+            <div class="row-actions">
+              <button type="button" class="btn sm is-active" data-feedonly-cat="ALL" onclick="filterFeedOnly('ALL', this)">전체</button>
+              <button type="button" class="btn sm" data-feedonly-cat="면접" onclick="filterFeedOnly('면접', this)">면접</button>
+              <button type="button" class="btn sm" data-feedonly-cat="수업실연" onclick="filterFeedOnly('수업실연', this)">수업실연</button>
+              <button type="button" class="btn sm" data-feedonly-cat="스터디" onclick="filterFeedOnly('스터디', this)">스터디</button>
+              <button type="button" class="btn sm cyan" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=\"feed\"]'))">글쓰기 열기</button>
+            </div>
+          </div>
+          <div class="feed-list" id="feedOnlyList"></div>
+        </section>
+
+        <!-- 뷰 3: 업로드 파일 모음 -->
         <section class="panel hidden-view" id="view-files">
           <div class="panel-head">
             <h2>업로드 파일 모음 (/study)</h2>
@@ -593,19 +684,20 @@
           <div id="fileCollectionList"></div>
         </section>
 
-        <!-- 뷰 3: 내 피드백 모음 -->
+        <!-- 뷰 4: 내 피드백 모음 -->
         <section class="panel hidden-view" id="view-myfeedback">
           <div class="panel-head">
             <h2>내 피드백 모음</h2>
             <div class="row-actions">
               <button type="button" class="btn sm is-active" id="fbTabReceived" onclick="switchFeedbackTab('received')">내가 받은 피드백</button>
               <button type="button" class="btn sm" id="fbTabGiven" onclick="switchFeedbackTab('given')">내가 남긴 피드백</button>
+              <button type="button" class="btn sm" id="fbTabMentioned" onclick="switchFeedbackTab('mentioned')">@멘션된 피드백</button>
             </div>
           </div>
           <div id="myFeedbackList"></div>
         </section>
 
-        <!-- 뷰 4: 타이머 · 스톱워치 -->
+        <!-- 뷰 5: 타이머 · 스톱워치 -->
         <section class="panel hidden-view" id="view-timer">
           <div class="panel-head">
             <h2>타이머 · 스톱워치</h2>
@@ -640,7 +732,7 @@
         </section>
       </div>
 
-      <!-- 우측 고정 보조 패널: 개인 피드백 메모 -->
+      <!-- 우측 고정 보조 패널: 피드백 메모 + 개인별 임시 메모 -->
       <div>
         <section class="panel">
           <div class="panel-head">
@@ -656,7 +748,52 @@
 
           <div id="memoList"></div>
         </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>개인별 임시 메모</h2>
+            <span style="font-size:0.75rem; font-weight:800;">빠른 초안·아이디어</span>
+          </div>
+
+          <form onsubmit="handleAddTempMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
+            <textarea id="tempMemoInput" rows="2" placeholder="임시로 적어둘 키워드나 답변 초안..." required></textarea>
+            <div class="row-actions">
+              <button type="submit" class="btn yellow sm">임시 메모 추가</button>
+              <button type="button" class="btn sm" onclick="clearAllTempMemos()">전체 비우기</button>
+            </div>
+          </form>
+
+          <div id="tempMemoList"></div>
+        </section>
       </div>
+    </div>
+  </div>
+
+  <!-- 비밀번호 변경 모달 (생일 로그인 시 필수 변경 모드 지원) -->
+  <div id="passwordModal" style="display:none; position:fixed; inset:0; background:rgba(17,17,17,0.86); z-index:9999; align-items:center; justify-content:center; padding:20px;">
+    <div style="width:100%; max-width:430px; background:#fff; border:4px solid #111; box-shadow:10px 10px 0 #111; padding:22px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #111; padding-bottom:10px; margin-bottom:14px;">
+        <strong style="font-size:1.05rem;" id="pwModalTitle">비밀번호 변경</strong>
+        <button type="button" class="btn sm red" id="pwModalCloseBtn" onclick="closePasswordModal()">닫기</button>
+      </div>
+      <div id="pwForceNotice" style="display:none; background:#fff3cd; border:2px solid #111; padding:9px 11px; font-size:0.8rem; font-weight:800; margin-bottom:12px;">
+        생일(초기 비밀번호)로 로그인하셨습니다. 보안을 위해 새 비밀번호를 설정해야 합니다. (생일은 새 비밀번호로 사용할 수 없습니다.)
+      </div>
+      <form onsubmit="handleChangePassword(event)" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; flex-direction:column; gap:4px;">
+          <label for="curPwInput" style="font-size:0.8rem; font-weight:900;">현재 비밀번호</label>
+          <input type="password" id="curPwInput" required>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:4px;">
+          <label for="newPwInput" style="font-size:0.8rem; font-weight:900;">새 비밀번호 (4자 이상 · 생일 불가)</label>
+          <input type="password" id="newPwInput" minlength="4" required>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:4px;">
+          <label for="newPwConfirmInput" style="font-size:0.8rem; font-weight:900;">새 비밀번호 확인</label>
+          <input type="password" id="newPwConfirmInput" minlength="4" required>
+        </div>
+        <button type="submit" class="btn green" id="pwChangeSubmitBtn">변경 저장</button>
+      </form>
     </div>
   </div>
 
@@ -699,12 +836,18 @@
     let sheetPosts = [];
     let schedules = [];
     let userMemos = [];
+    let tempMemos = [];
+    let studyMembers = ['양승민', '박은정', '이인혜', '문태양'];
+
     let currentFeedFilter = 'ALL';
+    let currentFeedOnlyFilter = 'ALL';
     let currentFeedbackTab = 'received';
+    let isForcedPasswordChange = false;
+    let lastLoginPasswordUsed = '';
 
     const nowObj = new Date();
     let calYear = nowObj.getFullYear();
-    let calMonth = nowObj.getMonth(); // 0~11
+    let calMonth = nowObj.getMonth();
     let selectedDateStr = hub.toDateYmd(nowObj);
     let highlightedScheduleId = '';
 
@@ -721,7 +864,13 @@
       renderSessionHeader();
       document.getElementById('schDate').value = selectedDateStr;
 
-      if (session.token && session.role !== 'guest' && hub.isGasConfigured()) {
+      // 로그인 직후 세션 스토리지에 임시 저장된 로그인 비밀번호 확인 (생일 일치 여부 판별용)
+      try {
+        lastLoginPasswordUsed = sessionStorage.getItem('imyong_last_pw') || '';
+        sessionStorage.removeItem('imyong_last_pw');
+      } catch (_) {}
+
+      if (session.token && hub.isGasConfigured()) {
         try {
           const verify = await hub.callGasApi('verifySession', { token: session.token }, 'POST');
           if (!verify.ok) {
@@ -730,7 +879,6 @@
             return;
           }
           session = Object.assign({}, session, verify.user, {
-            needsProfileCompletion: Boolean(verify.needsProfileCompletion),
             isBirthdayToday: Boolean(verify.isBirthdayToday)
           });
           hub.saveSession(session);
@@ -738,8 +886,10 @@
         } catch (_) {}
       }
 
-      if (session.needsProfileCompletion && session.role !== 'guest') {
-        document.getElementById('completeProfileBanner').style.display = 'block';
+      // 생일로 로그인했거나 서버에서 비밀번호 변경 필요 플래그가 온 경우 필수 변경 창 표시
+      const looksLikeBirthday = isBirthdayPasswordFormat(lastLoginPasswordUsed);
+      if (session.mustChangePassword || session.isBirthdayPassword || looksLikeBirthday) {
+        openPasswordModal(true, lastLoginPasswordUsed);
       }
 
       toggleStudyAttachmentBox();
@@ -749,29 +899,161 @@
     })();
 
     async function refreshAllData() {
-      await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet(), loadMemosFromSheet()]);
+      await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet(), loadMemosFromSheet(), loadTempMemosFromSheet()]);
     }
 
     function renderSessionHeader() {
       const bdayBadge = session.isBirthdayToday ? ' · 오늘 생일 축하합니다!' : '';
       document.getElementById('sessionInfoText').textContent =
-        `${session.name} (${session.userId}) · ${session.role === 'guest' ? '공용 모드(읽기 전용)' : '시트 연동 활성'}${bdayBadge}`;
+        `${session.name} · ${session.role === 'admin' ? '관리자' : '스터디원'}${bdayBadge}`;
     }
 
-    async function handleCompleteProfile(e) {
-      e.preventDefault();
-      const res = await hub.callGasApi('completeProfile', {
-        birthdate: document.getElementById('cpBirthdate').value.trim(),
-        phone: document.getElementById('cpPhone').value.trim()
-      }, 'POST');
-      if (!res.ok) {
-        hub.showNotice(res.error || '등록 실패', 'err');
+    /* 생일 비밀번호 판별 및 필수 변경 */
+    function isBirthdayPasswordFormat(pw) {
+      const s = String(pw || '').trim();
+      if (/^(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$/.test(s)) return true;
+      if (/^(19|20)\d{2}[-./]?(0[1-9]|1[0-2])[-./]?(0[1-9]|[12][0-9]|3[01])$/.test(s)) return true;
+      return false;
+    }
+
+    function isSameAsBirthday(pw, currentPw) {
+      const clean = String(pw || '').trim().replace(/[^0-9]/g, '');
+      const cleanCur = String(currentPw || '').trim().replace(/[^0-9]/g, '');
+      if (isBirthdayPasswordFormat(pw)) return true;
+      if (cleanCur && clean && clean === cleanCur && isBirthdayPasswordFormat(currentPw)) return true;
+      if (clean.length === 8 && isBirthdayPasswordFormat(clean.slice(4))) return true;
+      return false;
+    }
+
+    function openPasswordModal(forced = false, presetCurPw = '') {
+      isForcedPasswordChange = Boolean(forced);
+      document.getElementById('pwModalTitle').textContent =
+        isForcedPasswordChange ? '비밀번호 필수 변경 (생일 로그인)' : '비밀번호 변경';
+      document.getElementById('pwForceNotice').style.display = isForcedPasswordChange ? 'block' : 'none';
+      document.getElementById('pwModalCloseBtn').style.display = isForcedPasswordChange ? 'none' : 'inline-flex';
+      document.getElementById('curPwInput').value = presetCurPw || '';
+      document.getElementById('newPwInput').value = '';
+      document.getElementById('newPwConfirmInput').value = '';
+      document.getElementById('passwordModal').style.display = 'flex';
+      document.getElementById(presetCurPw ? 'newPwInput' : 'curPwInput').focus();
+    }
+
+    function closePasswordModal() {
+      if (isForcedPasswordChange) {
+        hub.showNotice('생일 비밀번호를 변경한 뒤 이용해 주세요.', 'err');
         return;
       }
-      session.needsProfileCompletion = false;
+      document.getElementById('passwordModal').style.display = 'none';
+    }
+
+    async function handleChangePassword(e) {
+      e.preventDefault();
+      const currentPassword = document.getElementById('curPwInput').value.trim();
+      const newPassword = document.getElementById('newPwInput').value.trim();
+      const confirmPassword = document.getElementById('newPwConfirmInput').value.trim();
+
+      if (newPassword !== confirmPassword) {
+        hub.showNotice('새 비밀번호 확인이 일치하지 않습니다.', 'err');
+        return;
+      }
+      if (isSameAsBirthday(newPassword, currentPassword)) {
+        hub.showNotice('생일은 새 비밀번호로 등록할 수 없습니다. 다른 비밀번호를 입력해 주세요.', 'err');
+        return;
+      }
+
+      const btn = document.getElementById('pwChangeSubmitBtn');
+      btn.disabled = true;
+      const res = await hub.callGasApi('changeMyPassword', {
+        currentPassword,
+        newPassword
+      }, 'POST');
+      btn.disabled = false;
+
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '비밀번호 변경에 실패했습니다.', 'err');
+        return;
+      }
+
+      isForcedPasswordChange = false;
+      session.mustChangePassword = false;
+      session.isBirthdayPassword = false;
       hub.saveSession(session);
-      document.getElementById('completeProfileBanner').style.display = 'none';
-      hub.showNotice('복구 정보가 등록되었습니다.', 'ok');
+      document.getElementById('passwordModal').style.display = 'none';
+      hub.showNotice('비밀번호가 변경되었습니다.', 'ok');
+    }
+
+    /* 멤버 자동 수집 및 @멘션 기능 */
+    function refreshMentionMembers() {
+      const set = new Set(['양승민', '박은정', '이인혜', '문태양']);
+      if (session && session.name) set.add(String(session.name).trim());
+      schedules.forEach((s) => {
+        if (s.authorName) set.add(String(s.authorName).trim());
+      });
+      sheetPosts.forEach((p) => {
+        if (p.author && !p.isAnonymous) set.add(String(p.author).trim());
+        (p.comments || []).forEach((c) => {
+          if (c.author && !c.isAnonymous) set.add(String(c.author).trim());
+        });
+      });
+      studyMembers = Array.from(set).filter(Boolean);
+    }
+
+    function onCommentInput(inputEl, postId) {
+      const val = inputEl.value;
+      const bar = document.getElementById(`mentionBar_${postId}`);
+      if (!bar) return;
+
+      const match = val.match(/(?:^|\s)@([가-힣a-zA-Z0-9_-]*)$/);
+      if (!match) {
+        bar.classList.remove('is-show');
+        return;
+      }
+
+      const query = match[1].toLowerCase();
+      const candidates = studyMembers.filter((m) => m.toLowerCase().includes(query));
+      if (!candidates.length) {
+        bar.classList.remove('is-show');
+        return;
+      }
+
+      bar.innerHTML = `<span style="font-size:0.72rem; font-weight:900;">멘션:</span>` +
+        candidates.map((name) =>
+          `<button type="button" class="mention-pick-btn" onclick="insertMention('${postId}', '${hub.escapeHtml(name)}')">@${hub.escapeHtml(name)}</button>`
+        ).join('');
+      bar.classList.add('is-show');
+    }
+
+    function insertMention(postId, memberName) {
+      const form = document.getElementById(`commentForm_${postId}`);
+      if (!form) return;
+      const input = form.querySelector('input[type="text"]');
+      if (!input) return;
+
+      const updated = input.value.replace(/(?:^|\s)@[가-힣a-zA-Z0-9_-]*$/, (full) => {
+        const prefix = full.startsWith(' ') ? ' ' : '';
+        return `${prefix}@${memberName} `;
+      });
+      input.value = updated === input.value ? `${input.value}@${memberName} ` : updated;
+      const bar = document.getElementById(`mentionBar_${postId}`);
+      if (bar) bar.classList.remove('is-show');
+      input.focus();
+    }
+
+    function formatTextWithMentions(rawText) {
+      const escaped = hub.escapeHtml(rawText || '');
+      return escaped.replace(/(^|\s)@([가-힣a-zA-Z0-9_-]{2,20})/g, (_, space, name) =>
+        `${space}<span class="mention-tag">@${name}</span>`
+      );
+    }
+
+    function extractMentionedNames(text) {
+      const names = [];
+      const regex = /(?:^|\s)@([가-힣a-zA-Z0-9_-]{2,20})/g;
+      let m;
+      while ((m = regex.exec(String(text || ''))) !== null) {
+        names.push(m[1]);
+      }
+      return names;
     }
 
     /* 캘린더 & 특정 요일 반복 일정 */
@@ -938,11 +1220,6 @@
 
     async function handleSaveSchedule(e) {
       e.preventDefault();
-      if (!session || session.role === 'guest') {
-        hub.showNotice('공용 모드에서는 일정을 저장할 수 없습니다.', 'err');
-        return;
-      }
-
       const repeatDays = Array.from(document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]:checked'))
         .map((c) => Number(c.value));
 
@@ -989,6 +1266,7 @@
         const res = await hub.callGasApi('listSchedules', {}, 'GET');
         if (res && res.ok) {
           schedules = Array.isArray(res.schedules) ? res.schedules : [];
+          refreshMentionMembers();
           renderCalendar();
           populatePostScheduleSelect();
         }
@@ -1022,6 +1300,7 @@
     function applyScheduleToPost(schId, ymdStr) {
       const s = schedules.find((x) => x.id === schId);
       if (!s) return;
+      switchView('feed', document.querySelector('.nav-card-btn[data-view="feed"]'));
       document.getElementById('postScheduleSelect').value = s.id;
       document.getElementById('postScheduleDate').value = ymdStr || s.date;
       if (s.roundLabel) document.getElementById('postRound').value = s.roundLabel;
@@ -1035,14 +1314,33 @@
       document.getElementById('mainCalendarSection').scrollIntoView({ behavior: 'smooth' });
     }
 
+    function jumpToPost(postId) {
+      const feedBtn = document.querySelector('.nav-card-btn[data-view="feed"]');
+      switchView('feed', feedBtn);
+      currentFeedFilter = 'ALL';
+      document.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-cat') === 'ALL'));
+      renderFeed();
+
+      setTimeout(() => {
+        const card = document.getElementById(`post_card_${postId}`);
+        if (!card) return;
+        document.querySelectorAll('.post-card.is-jump-target').forEach((el) => el.classList.remove('is-jump-target'));
+        card.classList.add('is-jump-target');
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => card.classList.remove('is-jump-target'), 2200);
+      }, 60);
+    }
+
     /* 네비게이션 & 피드 */
     function switchView(viewName, btnEl) {
-      ['feed', 'files', 'myfeedback', 'timer'].forEach((v) => {
+      ['feed', 'feedonly', 'files', 'myfeedback', 'timer'].forEach((v) => {
         document.getElementById(`view-${v}`).classList.toggle('hidden-view', v !== viewName);
       });
       document.querySelectorAll('.nav-card-btn').forEach((b) => b.classList.remove('is-active'));
       if (btnEl) btnEl.classList.add('is-active');
 
+      if (viewName === 'feed') renderFeed();
+      if (viewName === 'feedonly') renderFeedOnly();
       if (viewName === 'files') renderFileCollection();
       if (viewName === 'myfeedback') renderMyFeedback();
     }
@@ -1059,6 +1357,13 @@
       renderFeed();
     }
 
+    function filterFeedOnly(cat, btnEl) {
+      currentFeedOnlyFilter = cat;
+      document.querySelectorAll('[data-feedonly-cat]').forEach((b) => b.classList.remove('is-active'));
+      if (btnEl) btnEl.classList.add('is-active');
+      renderFeedOnly();
+    }
+
     async function loadPostsFromSheet() {
       const container = document.getElementById('feedList');
       if (!hub.isGasConfigured()) {
@@ -1072,7 +1377,9 @@
         }, 'GET');
         if (res && res.ok) {
           sheetPosts = Array.isArray(res.posts) ? res.posts : [];
+          refreshMentionMembers();
           renderFeed();
+          renderFeedOnly();
           renderMyFeedback();
           renderFileCollection();
         } else {
@@ -1085,11 +1392,6 @@
 
     async function handleCreatePost(e) {
       e.preventDefault();
-      if (!session || session.role === 'guest') {
-        hub.showNotice('공용 모드에서는 게시물을 작성할 수 없습니다.', 'err');
-        return;
-      }
-
       const category = document.getElementById('postCategory').value;
       const sessionRound = document.getElementById('postRound').value.trim();
       const title = document.getElementById('postTitle').value.trim();
@@ -1157,11 +1459,6 @@
 
     async function handleAddComment(e, postId) {
       e.preventDefault();
-      if (!session || session.role === 'guest') {
-        hub.showNotice('공용 모드에서는 댓글을 작성할 수 없습니다.', 'err');
-        return;
-      }
-
       const form = e.target;
       const textInput = form.querySelector('input[type="text"]');
       const anonChk = form.querySelector('.chk-anon');
@@ -1186,8 +1483,84 @@
       }
 
       textInput.value = '';
+      const bar = document.getElementById(`mentionBar_${postId}`);
+      if (bar) bar.classList.remove('is-show');
       hub.showNotice('댓글이 저장되었습니다.', 'ok');
       await loadPostsFromSheet();
+    }
+
+    function buildPostCardHtml(post, showCommentForm = true) {
+      const displayAuthor = post.isAnonymous ? '익명' : (post.author || post.authorId);
+      const canDelete = session && (session.role === 'admin' || session.userId === post.authorId);
+
+      const matchedSch = schedules.find((s) => s.id === post.scheduleId);
+      const linkDate = post.scheduleDate || (matchedSch ? matchedSch.date : '');
+      const linkLabel = matchedSch
+        ? `일정: ${linkDate} · ${matchedSch.title}`
+        : (linkDate ? `일정: ${linkDate}` : '');
+
+      const scheduleLinkBtn = (post.scheduleId || linkDate)
+        ? `<button type="button" class="schedule-link-badge" onclick="jumpToScheduleLink('${hub.escapeHtml(post.scheduleId || '')}', '${hub.escapeHtml(linkDate)}')">${hub.escapeHtml(linkLabel || '연결 일정 보기')}</button>`
+        : '';
+
+      const filesHtml = Array.isArray(post.files) && post.files.length
+        ? `<div style="margin-top:4px;">${post.files.map((f) =>
+            `<span class="attached-file-chip">파일: ${hub.escapeHtml(f.name)} (${hub.escapeHtml(f.folderPath || '/study')})</span>`
+          ).join(' ')}</div>`
+        : '';
+
+      const commentsHtml = (post.comments || []).map((c) => {
+        const cAuthor = c.isAnonymous ? '익명' : (c.author || c.authorId);
+        return `
+          <div class="comment-item">
+            <div>
+              ${c.isSecret ? '<span class="pill secret">비밀댓글</span> ' : ''}
+              ${c.isAnonymous ? '<span class="pill anon">익명</span> ' : ''}
+              <strong>${hub.escapeHtml(cAuthor)}</strong> · <span style="color:#666;">${hub.escapeHtml(c.createdAt)}</span>
+            </div>
+            <div style="margin-top:3px;">
+              ${c.canView !== false ? formatTextWithMentions(c.text) : `<em style="color:#666;">${hub.escapeHtml(c.text)}</em>`}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const formHtml = showCommentForm ? `
+        <form class="comment-form" id="commentForm_${post.id}" onsubmit="handleAddComment(event, '${post.id}')">
+          <input type="text" placeholder="@이름 멘션 · 댓글 또는 비밀 피드백 입력..." oninput="onCommentInput(this, '${post.id}')" style="flex:1; min-width:190px; padding:6px 9px; font-size:0.82rem;" required>
+          <label class="chk-label"><input type="checkbox" class="chk-anon"><span>익명</span></label>
+          <label class="chk-label"><input type="checkbox" class="chk-secret"><span>비밀댓글</span></label>
+          <button type="submit" class="btn sm cyan">등록</button>
+        </form>
+        <div class="mention-suggest-bar" id="mentionBar_${post.id}"></div>
+      ` : '';
+
+      return `
+        <article class="post-card" id="post_card_${post.id}">
+          <div class="post-top">
+            <div class="row-actions">
+              <span class="pill ${post.category === '스터디' ? 'study' : ''}">${hub.escapeHtml(post.category)}</span>
+              ${post.sessionRound ? `<span class="pill round">${hub.escapeHtml(post.sessionRound)}</span>` : ''}
+              ${scheduleLinkBtn}
+              ${post.isAnonymous ? '<span class="pill anon">익명</span>' : ''}
+              <strong style="font-size:0.86rem;">${hub.escapeHtml(displayAuthor)}</strong>
+            </div>
+            <div class="row-actions">
+              <span style="font-size:0.76rem; font-weight:700; color:#555;">${hub.escapeHtml(post.createdAt)}</span>
+              ${canDelete ? `<button type="button" class="btn sm red" onclick="handleDeletePost('${post.id}')">삭제</button>` : ''}
+            </div>
+          </div>
+          <div class="post-title">${hub.escapeHtml(post.title)}</div>
+          <div class="post-body">${formatTextWithMentions(post.content)}</div>
+          ${filesHtml}
+
+          <div class="comments-box">
+            <div style="font-size:0.78rem; font-weight:900;">댓글 (${(post.comments || []).length})</div>
+            ${commentsHtml || '<div style="font-size:0.78rem; color:#666;">@이름 으로 멘션하거나 피드백을 남겨보세요.</div>'}
+            ${formHtml}
+          </div>
+        </article>
+      `;
     }
 
     function renderFeed() {
@@ -1200,75 +1573,20 @@
         container.innerHTML = '<div class="post-card">표시할 게시물이 없습니다.</div>';
         return;
       }
+      container.innerHTML = list.map((post) => buildPostCardHtml(post, true)).join('');
+    }
 
-      container.innerHTML = list.map((post) => {
-        const displayAuthor = post.isAnonymous ? '익명' : (post.author || post.authorId);
-        const canDelete = session && (session.role === 'admin' || session.userId === post.authorId);
+    function renderFeedOnly() {
+      const container = document.getElementById('feedOnlyList');
+      const list = sheetPosts.filter(
+        (p) => currentFeedOnlyFilter === 'ALL' || p.category === currentFeedOnlyFilter
+      );
 
-        const matchedSch = schedules.find((s) => s.id === post.scheduleId);
-        const linkDate = post.scheduleDate || (matchedSch ? matchedSch.date : '');
-        const linkLabel = matchedSch
-          ? `일정: ${linkDate} · ${matchedSch.title}`
-          : (linkDate ? `일정: ${linkDate}` : '');
-
-        const scheduleLinkBtn = (post.scheduleId || linkDate)
-          ? `<button type="button" class="schedule-link-badge" onclick="jumpToScheduleLink('${hub.escapeHtml(post.scheduleId || '')}', '${hub.escapeHtml(linkDate)}')">${hub.escapeHtml(linkLabel || '연결 일정 보기')}</button>`
-          : '';
-
-        const filesHtml = Array.isArray(post.files) && post.files.length
-          ? `<div style="margin-top:4px;">${post.files.map((f) =>
-              `<span class="attached-file-chip">파일: ${hub.escapeHtml(f.name)} (${hub.escapeHtml(f.folderPath || '/study')})</span>`
-            ).join(' ')}</div>`
-          : '';
-
-        const commentsHtml = (post.comments || []).map((c) => {
-          const cAuthor = c.isAnonymous ? '익명' : (c.author || c.authorId);
-          return `
-            <div class="comment-item">
-              <div>
-                ${c.isSecret ? '<span class="pill secret">비밀댓글</span> ' : ''}
-                ${c.isAnonymous ? '<span class="pill anon">익명</span> ' : ''}
-                <strong>${hub.escapeHtml(cAuthor)}</strong> · <span style="color:#666;">${hub.escapeHtml(c.createdAt)}</span>
-              </div>
-              <div style="margin-top:3px;">
-                ${c.canView !== false ? hub.escapeHtml(c.text) : `<em style="color:#666;">${hub.escapeHtml(c.text)}</em>`}
-              </div>
-            </div>
-          `;
-        }).join('');
-
-        return `
-          <article class="post-card">
-            <div class="post-top">
-              <div class="row-actions">
-                <span class="pill ${post.category === '스터디' ? 'study' : ''}">${hub.escapeHtml(post.category)}</span>
-                ${post.sessionRound ? `<span class="pill round">${hub.escapeHtml(post.sessionRound)}</span>` : ''}
-                ${scheduleLinkBtn}
-                ${post.isAnonymous ? '<span class="pill anon">익명</span>' : ''}
-                <strong style="font-size:0.86rem;">${hub.escapeHtml(displayAuthor)}</strong>
-              </div>
-              <div class="row-actions">
-                <span style="font-size:0.76rem; font-weight:700; color:#555;">${hub.escapeHtml(post.createdAt)}</span>
-                ${canDelete ? `<button type="button" class="btn sm red" onclick="handleDeletePost('${post.id}')">삭제</button>` : ''}
-              </div>
-            </div>
-            <div class="post-title">${hub.escapeHtml(post.title)}</div>
-            <div class="post-body">${hub.escapeHtml(post.content)}</div>
-            ${filesHtml}
-
-            <div class="comments-box">
-              <div style="font-size:0.78rem; font-weight:900;">댓글 (${(post.comments || []).length})</div>
-              ${commentsHtml || '<div style="font-size:0.78rem; color:#666;">첫 댓글 또는 비밀 댓글을 남겨보세요.</div>'}
-              <form class="comment-form" onsubmit="handleAddComment(event, '${post.id}')">
-                <input type="text" placeholder="댓글 또는 비밀 피드백 입력..." style="flex:1; min-width:180px; padding:6px 9px; font-size:0.82rem;" required>
-                <label class="chk-label"><input type="checkbox" class="chk-anon"><span>익명</span></label>
-                <label class="chk-label"><input type="checkbox" class="chk-secret"><span>비밀댓글</span></label>
-                <button type="submit" class="btn sm cyan">등록</button>
-              </form>
-            </div>
-          </article>
-        `;
-      }).join('');
+      if (!list.length) {
+        container.innerHTML = '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
+        return;
+      }
+      container.innerHTML = list.map((post) => buildPostCardHtml(post, false)).join('');
     }
 
     /* 업로드 파일 모음 */
@@ -1375,50 +1693,71 @@
       renderFileCollection();
     }
 
-    /* 내 피드백 모음 */
+    /* 내 피드백 모음 (받은 / 남긴 / @멘션 + 해당 게시물 링크) */
     function switchFeedbackTab(tab) {
       currentFeedbackTab = tab;
       document.getElementById('fbTabReceived').classList.toggle('is-active', tab === 'received');
       document.getElementById('fbTabGiven').classList.toggle('is-active', tab === 'given');
+      document.getElementById('fbTabMentioned').classList.toggle('is-active', tab === 'mentioned');
       renderMyFeedback();
     }
 
     function renderMyFeedback() {
       const container = document.getElementById('myFeedbackList');
       const items = [];
+      const myNameLower = String(session.name || '').trim().toLowerCase();
+      const myIdLower = String(session.userId || '').trim().toLowerCase();
 
       sheetPosts.forEach((p) => {
         (p.comments || []).forEach((c) => {
-          if (currentFeedbackTab === 'received' && p.authorId === session.userId) {
+          const mentioned = extractMentionedNames(c.text).map((n) => n.toLowerCase());
+          const isMentionedMe = mentioned.includes(myNameLower) || mentioned.includes(myIdLower);
+          const isMyPost = String(p.authorId || '').toLowerCase() === myIdLower;
+          const isMyComment = String(c.authorId || '').toLowerCase() === myIdLower;
+
+          if (
+            (currentFeedbackTab === 'received' && isMyPost && !isMyComment) ||
+            (currentFeedbackTab === 'given' && isMyComment) ||
+            (currentFeedbackTab === 'mentioned' && isMentionedMe)
+          ) {
             items.push({
+              postId: p.id,
+              postTitle: p.title,
               who: c.isAnonymous ? '익명 작성자' : c.author,
-              category: `${p.category} · ${p.title}`,
-              text: c.text,
-              createdAt: c.createdAt
-            });
-          } else if (currentFeedbackTab === 'given' && c.authorId === session.userId) {
-            items.push({
-              who: `대상 글: ${p.title}`,
               category: p.category,
               text: c.text,
-              createdAt: c.createdAt
+              createdAt: c.createdAt,
+              isMentionedMe
             });
           }
         });
       });
 
       if (!items.length) {
-        container.innerHTML = `<div class="fb-item">${currentFeedbackTab === 'received' ? '받은 피드백이 아직 없습니다.' : '남긴 피드백이 아직 없습니다.'}</div>`;
+        const emptyMsg = {
+          received: '받은 피드백이 아직 없습니다.',
+          given: '남긴 피드백이 아직 없습니다.',
+          mentioned: '@멘션된 피드백이 아직 없습니다.'
+        }[currentFeedbackTab];
+        container.innerHTML = `<div class="fb-item">${emptyMsg}</div>`;
         return;
       }
 
       container.innerHTML = items.map((f) => `
         <div class="fb-item">
-          <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-            <strong>${hub.escapeHtml(f.who)} · <span class="pill">${hub.escapeHtml(f.category)}</span></strong>
+          <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;">
+            <div class="row-actions">
+              <span class="pill">${hub.escapeHtml(f.category)}</span>
+              ${f.isMentionedMe ? '<span class="pill mention">@멘션</span>' : ''}
+              <strong>${hub.escapeHtml(f.who)}</strong>
+            </div>
             <span style="font-size:0.75rem; color:#555;">${hub.escapeHtml(f.createdAt)}</span>
           </div>
-          <div style="font-size:0.88rem; font-weight:700;">${hub.escapeHtml(f.text)}</div>
+          <div style="font-size:0.88rem; font-weight:700;">${formatTextWithMentions(f.text)}</div>
+          <div class="row-actions" style="justify-content:space-between; margin-top:2px;">
+            <span style="font-size:0.76rem; font-weight:800; color:#444;">게시물: ${hub.escapeHtml(f.postTitle)}</span>
+            <button type="button" class="btn sm cyan" onclick="jumpToPost('${f.postId}')">해당 게시물 보기</button>
+          </div>
         </div>
       `).join('');
     }
@@ -1470,6 +1809,62 @@
           </div>
           <div style="font-size:0.82rem; font-weight:600; white-space:pre-line;">${hub.escapeHtml(m.body)}</div>
           <div style="font-size:0.72rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</div>
+        </div>
+      `).join('');
+    }
+
+    /* 개인별 임시 메모 */
+    async function loadTempMemosFromSheet() {
+      const loaded = await hub.loadUserDataKey('imyong2_temp_memos');
+      tempMemos = Array.isArray(loaded) ? loaded : [];
+      renderTempMemos();
+    }
+
+    async function handleAddTempMemo(e) {
+      e.preventDefault();
+      const input = document.getElementById('tempMemoInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      tempMemos.unshift({
+        id: `tmemo_${Date.now()}`,
+        text,
+        updatedAt: hub.formatNow()
+      });
+
+      await hub.saveUserDataKey('imyong2_temp_memos', tempMemos);
+      input.value = '';
+      hub.showNotice('임시 메모가 저장되었습니다.', 'ok');
+      renderTempMemos();
+    }
+
+    async function deleteTempMemo(id) {
+      tempMemos = tempMemos.filter((m) => m.id !== id);
+      await hub.saveUserDataKey('imyong2_temp_memos', tempMemos);
+      renderTempMemos();
+    }
+
+    async function clearAllTempMemos() {
+      if (!tempMemos.length) return;
+      tempMemos = [];
+      await hub.saveUserDataKey('imyong2_temp_memos', tempMemos);
+      hub.showNotice('임시 메모를 모두 비웠습니다.', 'ok');
+      renderTempMemos();
+    }
+
+    function renderTempMemos() {
+      const container = document.getElementById('tempMemoList');
+      if (!tempMemos.length) {
+        container.innerHTML = '<div class="temp-memo-box" style="font-size:0.8rem; color:#555;">작성된 임시 메모가 없습니다.</div>';
+        return;
+      }
+      container.innerHTML = tempMemos.map((m) => `
+        <div class="temp-memo-box">
+          <div style="font-size:0.84rem; font-weight:700; white-space:pre-line;">${hub.escapeHtml(m.text)}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span style="font-size:0.7rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</span>
+            <button type="button" class="btn sm red" onclick="deleteTempMemo('${m.id}')">삭제</button>
+          </div>
         </div>
       `).join('');
     }
