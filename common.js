@@ -114,7 +114,7 @@
   function requireSessionOrRedirect() {
     const s = getSession();
     if (!s) {
-      window.location.replace('login.html');
+      window.location.replace('index.html');
       return null;
     }
     return s;
