@@ -6,6 +6,8 @@
   const LOCAL_CACHE_PREFIX = 'libteacher_cache_v2_';
   const MYBOX_FOLDER_PATH = '/study';
 
+  let activeLoadingToast = null;
+
   function getSession() {
     try {
       const raw = localStorage.getItem(AUTH_STORAGE_KEY);
@@ -251,52 +253,63 @@
 
     const s = getSession();
     const folderPath = meta.folderPath || MYBOX_FOLDER_PATH;
-    const base64Data = await fileToBase64(file);
-
-    const res = await callGasApi('proxyMyboxUpload', {
-      fileName: file.name,
-      mimeType: file.type || 'application/octet-stream',
-      base64Data: base64Data,
-      folderPath: folderPath,
-      isOverwrite: true,
-      isAnonymous: Boolean(meta.isAnonymous),
-      category: meta.category || '스터디',
-      slot: meta.slot || ''
-    }, 'POST');
-
-    if (!res || !res.ok || !res.resourceId) {
-      throw new Error((res && res.error) || '네이버 마이박스 파일 업로드에 실패했습니다.');
-    }
-
-    const resourceId = String(res.resourceId || res.fileId || res.id).trim();
-    const fileRecord = Object.assign({
-      id: resourceId,
-      resourceId: resourceId,
-      fileId: resourceId,
-      name: file.name,
-      size: Number(file.size || 0),
-      mimeType: file.type || 'application/octet-stream',
-      folderPath: folderPath,
-      path: res.path || `${folderPath.replace(/\/$/, '')}/${file.name}`,
-      storage: 'naver_mybox',
-      uploadedBy: (s && s.name) || meta.author || '스터디원',
-      uploadedById: (s && s.userId) || '',
-      authorId: (s && s.userId) || '',
-      isAnonymous: Boolean(meta.isAnonymous),
-      category: meta.category || '스터디',
-      slot: meta.slot || '',
-      createdAt: formatNow()
-    }, res, {
-      id: resourceId,
-      resourceId: resourceId,
-      fileId: resourceId
-    });
+    showLoadingNotice(`${folderPath} 폴더로 "${file.name}" 업로드 중...`);
 
     try {
-      localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`);
-    } catch (_) {}
+      const base64Data = await fileToBase64(file);
 
-    return fileRecord;
+      const res = await callGasApi('proxyMyboxUpload', {
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        base64Data: base64Data,
+        folderPath: folderPath,
+        parentId: meta.parentId || '',
+        isOverwrite: true,
+        isAnonymous: Boolean(meta.isAnonymous),
+        category: meta.category || '스터디',
+        slot: meta.slot || ''
+      }, 'POST');
+
+      if (!res || !res.ok || !res.resourceId) {
+        throw new Error((res && res.error) || '네이버 마이박스 파일 업로드에 실패했습니다.');
+      }
+
+      const resourceId = String(res.resourceId || res.fileId || res.id).trim();
+      const fileRecord = Object.assign({
+        id: resourceId,
+        resourceId: resourceId,
+        fileId: resourceId,
+        name: file.name,
+        size: Number(file.size || 0),
+        mimeType: file.type || 'application/octet-stream',
+        folderPath: folderPath,
+        path: res.path || `${folderPath.replace(/\/$/, '')}/${file.name}`,
+        storage: 'naver_mybox',
+        uploadedBy: (s && s.name) || meta.author || '스터디원',
+        uploadedById: (s && s.userId) || '',
+        authorId: (s && s.userId) || '',
+        isAnonymous: Boolean(meta.isAnonymous),
+        category: meta.category || '스터디',
+        slot: meta.slot || '',
+        createdAt: formatNow()
+      }, res, {
+        id: resourceId,
+        resourceId: resourceId,
+        fileId: resourceId
+      });
+
+      try {
+        localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`);
+      } catch (_) {}
+
+      hideLoadingNotice();
+      showNotice(`"${file.name}" 업로드 완료 (${folderPath})`, 'success');
+      return fileRecord;
+    } catch (err) {
+      hideLoadingNotice();
+      showNotice(`업로드 실패: ${err && err.message ? err.message : String(err)}`, 'error');
+      throw err;
+    }
   }
 
   async function getMyboxDownloadUrl(fileObj) {
@@ -429,14 +442,56 @@
     return `${ymd} ${hh}:${mm}`;
   }
 
-  function showNotice(message, type = 'info', duration = 2600) {
+  function ensureToastHost() {
     let host = document.getElementById('libToastHost');
     if (!host) {
       host = document.createElement('div');
       host.id = 'libToastHost';
       host.className = 'lib-toast-host';
+      host.style.position = 'fixed';
+      host.style.right = '20px';
+      host.style.bottom = '20px';
+      host.style.zIndex = '9999';
+      host.style.display = 'flex';
+      host.style.flexDirection = 'column';
+      host.style.gap = '8px';
       document.body.appendChild(host);
     }
+    return host;
+  }
+
+  function showLoadingNotice(message = '업로드 중입니다...') {
+    const host = ensureToastHost();
+    if (activeLoadingToast) {
+      activeLoadingToast.textContent = message;
+      return activeLoadingToast;
+    }
+    const el = document.createElement('div');
+    el.id = 'libUploadLoadingToast';
+    el.className = 'lib-toast loading';
+    el.textContent = message;
+    el.style.padding = '10px 14px';
+    el.style.borderRadius = '8px';
+    el.style.background = '#18181b';
+    el.style.color = '#ffffff';
+    el.style.fontSize = '13px';
+    el.style.boxShadow = '0 6px 20px rgba(0,0,0,0.22)';
+    host.appendChild(el);
+    activeLoadingToast = el;
+    return el;
+  }
+
+  function hideLoadingNotice() {
+    if (activeLoadingToast) {
+      activeLoadingToast.remove();
+      activeLoadingToast = null;
+    }
+    const legacy = document.getElementById('libUploadLoadingToast');
+    if (legacy) legacy.remove();
+  }
+
+  function showNotice(message, type = 'info', duration = 2600) {
+    const host = ensureToastHost();
     const toast = document.createElement('div');
     toast.className = `lib-toast ${type}`;
     toast.textContent = message;
@@ -479,6 +534,8 @@
     escapeHtml,
     toDateYmd,
     formatNow,
+    showLoadingNotice,
+    hideLoadingNotice,
     showNotice
   };
 })();
