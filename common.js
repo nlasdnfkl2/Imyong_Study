@@ -17,7 +17,7 @@
 
   function saveSession(sessionObj) {
     try {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionObj));
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionObj || {}));
     } catch (_) {}
   }
 
@@ -44,6 +44,21 @@
     );
   }
 
+  async function parseResponseJson(res) {
+    const rawText = await res.text();
+    if (!rawText) {
+      return { ok: false, error: `빈 응답이 반환되었습니다. (HTTP ${res.status})` };
+    }
+    try {
+      return JSON.parse(rawText);
+    } catch (_) {
+      return {
+        ok: false,
+        error: `서버 응답(JSON) 파싱에 실패했습니다. (HTTP ${res.status})`
+      };
+    }
+  }
+
   async function callGasApi(action, payload = {}, method = 'POST') {
     if (!isGasConfigured()) {
       return { ok: false, error: 'common.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
@@ -52,7 +67,7 @@
     const s = getSession();
     const merged = Object.assign(
       { action, token: (s && s.token) || '' },
-      payload
+      payload || {}
     );
 
     if (method === 'GET') {
@@ -63,7 +78,7 @@
         }
       });
       const res = await fetch(`${GAS_WEBAPP_URL}?${qs.toString()}`, { method: 'GET' });
-      return res.json();
+      return parseResponseJson(res);
     }
 
     const res = await fetch(GAS_WEBAPP_URL, {
@@ -71,28 +86,34 @@
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(merged)
     });
-    return res.json();
+    return parseResponseJson(res);
   }
 
   /* ==================== 1. 인증 · 계정 API ==================== */
   async function loginStudyUser(userId, password) {
+    const cleanUserId = String(userId || '').trim();
+    const cleanPassword = String(password || '');
+
     const res = await callGasApi('login', {
-      userId: String(userId || '').trim(),
-      password: String(password || '').trim()
+      userId: cleanUserId,
+      password: cleanPassword.trim()
     }, 'POST');
 
     if (!res || !res.ok) {
       return { ok: false, error: (res && res.error) || '로그인에 실패했습니다.' };
     }
 
+    const userInfo = res.user || {};
     const sessionObj = {
       token: res.token,
-      mode: res.mode || (res.user && res.user.role) || 'user',
-      role: (res.user && res.user.role) || res.mode || 'user',
-      userId: (res.user && res.user.userId) || String(userId).trim(),
-      name: (res.user && res.user.name) || String(userId).trim(),
+      mode: res.mode || userInfo.role || 'user',
+      role: userInfo.role || res.mode || 'user',
+      userId: userInfo.userId || cleanUserId,
+      name: userInfo.name || cleanUserId,
       isBirthdayToday: Boolean(res.isBirthdayToday),
-      canSave: Boolean(res.canSave)
+      canSave: res.canSave !== undefined ? Boolean(res.canSave) : true,
+      mustChangePassword: Boolean(res.mustChangePassword || userInfo.mustChangePassword),
+      isBirthdayPassword: Boolean(res.isBirthdayPassword || userInfo.isBirthdayPassword)
     };
     saveSession(sessionObj);
     return { ok: true, user: sessionObj };
@@ -106,11 +127,18 @@
       clearSession();
       return { ok: false, error: res && res.error };
     }
+    const userInfo = res.user || {};
     const updated = Object.assign({}, s, {
-      name: res.user.name,
-      role: res.user.role,
-      userId: res.user.userId,
-      isBirthdayToday: Boolean(res.isBirthdayToday)
+      name: userInfo.name || s.name,
+      role: userInfo.role || s.role,
+      userId: userInfo.userId || s.userId,
+      isBirthdayToday: Boolean(res.isBirthdayToday),
+      mustChangePassword: Boolean(
+        res.mustChangePassword !== undefined ? res.mustChangePassword : (userInfo.mustChangePassword || s.mustChangePassword)
+      ),
+      isBirthdayPassword: Boolean(
+        res.isBirthdayPassword !== undefined ? res.isBirthdayPassword : (userInfo.isBirthdayPassword || s.isBirthdayPassword)
+      )
     });
     saveSession(updated);
     return { ok: true, user: updated };
@@ -133,13 +161,16 @@
 
   /* ==================== 2. 개인 데이터(user_data 시트) ==================== */
   async function loadUserDataKey(dataKey) {
-    const res = await callGasApi('loadUserData', { dataKey }, 'POST');
-    if (res && res.ok && res.items && res.items[dataKey]) {
-      try {
-        localStorage.setItem(`${LOCAL_CACHE_PREFIX}${dataKey}`, JSON.stringify(res.items[dataKey].data));
-      } catch (_) {}
-      return res.items[dataKey].data;
-    }
+    try {
+      const res = await callGasApi('loadUserData', { dataKey }, 'POST');
+      if (res && res.ok && res.items && res.items[dataKey]) {
+        try {
+          localStorage.setItem(`${LOCAL_CACHE_PREFIX}${dataKey}`, JSON.stringify(res.items[dataKey].data));
+        } catch (_) {}
+        return res.items[dataKey].data;
+      }
+    } catch (_) {}
+
     try {
       const fallback = localStorage.getItem(`${LOCAL_CACHE_PREFIX}${dataKey}`);
       return fallback ? JSON.parse(fallback) : null;
@@ -162,6 +193,10 @@
 
   async function createPost(postPayload) {
     return callGasApi('createPost', postPayload, 'POST');
+  }
+
+  async function updatePostFiles(fileUpdatePayload) {
+    return callGasApi('updatePostFiles', fileUpdatePayload, 'POST');
   }
 
   async function addComment(commentPayload) {
@@ -265,7 +300,9 @@
 
     const res = await callGasApi('proxyMyboxDownloadUrl', {
       fileId: fileId,
-      resourceId: fileId
+      resourceId: fileId,
+      fileName: (fileObj && fileObj.name) || '',
+      path: (fileObj && fileObj.path) || ''
     }, 'POST');
 
     if (res && res.ok && res.downloadUrl) {
@@ -282,11 +319,16 @@
 
     const res = await callGasApi('proxyMyboxFileContent', {
       fileId: fileId,
-      resourceId: fileId
+      resourceId: fileId,
+      fileName: (fileObj && fileObj.name) || '',
+      path: (fileObj && fileObj.path) || ''
     }, 'POST');
 
     if (!res || !res.ok || !res.base64Data) return null;
-    const bin = atob(res.base64Data);
+    const cleanBase64 = String(res.base64Data).replace(/^data:[^;]+;base64,/, '').trim();
+    if (!cleanBase64) return null;
+
+    const bin = atob(cleanBase64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) {
       bytes[i] = bin.charCodeAt(i);
@@ -377,6 +419,10 @@
 
   function toDateYmd(dt) {
     const d = dt instanceof Date ? dt : new Date(dt);
+    if (Number.isNaN(d.getTime())) {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
@@ -414,6 +460,7 @@
   window.ImyongHub = {
     getSession,
     saveSession,
+    clearSession,
     requireSessionOrRedirect,
     isGasConfigured,
     callGasApi,
@@ -425,6 +472,7 @@
     saveUserDataKey,
     listPosts,
     createPost,
+    updatePostFiles,
     addComment,
     deletePost,
     listSchedules,
