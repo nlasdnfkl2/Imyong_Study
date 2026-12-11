@@ -19,7 +19,7 @@
 
     .login-shell {
       width: 100%;
-      max-width: 470px;
+      max-width: 450px;
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -64,12 +64,6 @@
       display: flex;
       flex-direction: column;
       gap: 13px;
-    }
-
-    .tab-strip {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
     }
 
     .member-chips {
@@ -120,8 +114,6 @@
     .feedback-box.is-show { display: block; }
     .feedback-box.is-err { background: #fff0f3; color: #7a0019; }
     .feedback-box.is-ok { background: #e8fbe4; color: #114718; }
-
-    .hidden-pane { display: none; }
   </style>
 </head>
 <body>
@@ -133,88 +125,37 @@
         <span class="brand-pill">LibTEACHER+ · 스터디 워크스페이스</span>
         <h1 class="brand-title">임용 2차 대비 스터디 작업실</h1>
       </div>
-      <span style="font-size:0.75rem; font-weight:800;">실시간 시트 동기화</span>
+      <span style="font-size:0.75rem; font-weight:800;">회원 전용</span>
     </header>
 
     <section class="login-card">
-      <div class="tab-strip">
-        <button type="button" class="btn sm is-active" id="tabLoginBtn" onclick="switchAuthTab('login')">로그인</button>
-        <button type="button" class="btn sm" id="tabRegisterBtn" onclick="switchAuthTab('register')">회원가입</button>
-        <button type="button" class="btn sm" id="tabFindBtn" onclick="switchAuthTab('find')">아이디 찾기</button>
-      </div>
-
       <div class="feedback-box" id="loginFeedback"></div>
 
-      <div id="pane-login" style="display:flex; flex-direction:column; gap:11px;">
-        <div class="member-chips">
-          <button type="button" class="member-chip" onclick="selectMember('양승민', this)">
-            <span>양승민</span><span>스터디원</span>
-          </button>
-          <button type="button" class="member-chip" onclick="selectMember('박은정', this)">
-            <span>박은정</span><span>스터디원</span>
-          </button>
-          <button type="button" class="member-chip" onclick="selectMember('이인혜', this)">
-            <span>이인혜</span><span>스터디원</span>
-          </button>
-          <button type="button" class="member-chip" onclick="selectMember('문태양', this)">
-            <span>문태양</span><span>스터디원</span>
-          </button>
-        </div>
-
-        <form onsubmit="handleLogin(event)" style="display:flex; flex-direction:column; gap:10px;">
-          <div class="field">
-            <label for="loginUserId">아이디</label>
-            <input type="text" id="loginUserId" placeholder="스터디원 이름 또는 아이디 입력" required>
-          </div>
-          <div class="field">
-            <label for="loginPassword">비밀번호</label>
-            <input type="password" id="loginPassword" placeholder="비밀번호 입력" required>
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button type="submit" class="btn primary" id="loginSubmitBtn" style="flex:1;">로그인</button>
-            <button type="button" class="btn" onclick="handleGuestLogin()">공용 모드 (읽기)</button>
-          </div>
-        </form>
+      <div class="member-chips">
+        <button type="button" class="member-chip" onclick="selectMember('양승민', this)">
+          <span>양승민</span><span>스터디원</span>
+        </button>
+        <button type="button" class="member-chip" onclick="selectMember('박은정', this)">
+          <span>박은정</span><span>스터디원</span>
+        </button>
+        <button type="button" class="member-chip" onclick="selectMember('이인혜', this)">
+          <span>이인혜</span><span>스터디원</span>
+        </button>
+        <button type="button" class="member-chip" onclick="selectMember('문태양', this)">
+          <span>문태양</span><span>관리자</span>
+        </button>
       </div>
 
-      <form id="pane-register" class="hidden-pane" onsubmit="handleRegister(event)" style="flex-direction:column; gap:9px;">
+      <form onsubmit="handleLogin(event)" style="display:flex; flex-direction:column; gap:10px;">
         <div class="field">
-          <label for="regUserId">아이디</label>
-          <input type="text" id="regUserId" placeholder="2~30자 (한글/영문/숫자)" required>
+          <label for="loginUserId">아이디 (이름)</label>
+          <input type="text" id="loginUserId" placeholder="본인 이름 입력 (예: 문태양)" required>
         </div>
         <div class="field">
-          <label for="regName">이름 / 소속</label>
-          <input type="text" id="regName" placeholder="표시될 이름" required>
+          <label for="loginPassword">비밀번호 (초기값: 생일 4자리)</label>
+          <input type="password" id="loginPassword" placeholder="생일 4자리 (예: 0419) 또는 변경한 암호" required>
         </div>
-        <div class="field">
-          <label for="regPassword">비밀번호 (4자 이상)</label>
-          <input type="password" id="regPassword" minlength="4" placeholder="비밀번호 4자 이상" required>
-        </div>
-        <div class="field">
-          <label for="regBirthdate">생일 (YYYY-MM-DD)</label>
-          <input type="text" id="regBirthdate" placeholder="예: 2004-04-19" required>
-        </div>
-        <div class="field">
-          <label for="regPhone">전화번호 (숫자만)</label>
-          <input type="text" id="regPhone" placeholder="예: 01012345678" required>
-        </div>
-        <button type="submit" class="btn green">가입하고 시작하기</button>
-      </form>
-
-      <form id="pane-find" class="hidden-pane" onsubmit="handleFindId(event)" style="flex-direction:column; gap:9px;">
-        <div class="field">
-          <label for="findName">이름</label>
-          <input type="text" id="findName" placeholder="가입 시 입력한 이름" required>
-        </div>
-        <div class="field">
-          <label for="findBirthdate">생일 (YYYY-MM-DD)</label>
-          <input type="text" id="findBirthdate" placeholder="예: 2004-04-19" required>
-        </div>
-        <div class="field">
-          <label for="findPhone">전화번호</label>
-          <input type="text" id="findPhone" placeholder="예: 01012345678" required>
-        </div>
-        <button type="submit" class="btn cyan">아이디 조회</button>
+        <button type="submit" class="btn primary" id="loginSubmitBtn">로그인</button>
       </form>
     </section>
   </main>
@@ -240,17 +181,6 @@
       box.textContent = msg;
     }
 
-    function switchAuthTab(tab) {
-      ['login', 'register', 'find'].forEach((t) => {
-        const el = document.getElementById(`pane-${t}`);
-        el.style.display = t === tab ? 'flex' : 'none';
-      });
-      document.getElementById('tabLoginBtn').classList.toggle('is-active', tab === 'login');
-      document.getElementById('tabRegisterBtn').classList.toggle('is-active', tab === 'register');
-      document.getElementById('tabFindBtn').classList.toggle('is-active', tab === 'find');
-      setFeedback('');
-    }
-
     function selectMember(name, btnEl) {
       document.getElementById('loginUserId').value = name;
       document.querySelectorAll('.member-chip').forEach((c) => c.classList.remove('is-selected'));
@@ -261,11 +191,11 @@
     async function handleLogin(e) {
       e.preventDefault();
       const userId = document.getElementById('loginUserId').value.trim();
-      const password = document.getElementById('loginPassword').value;
+      const password = document.getElementById('loginPassword').value.trim();
       const btn = document.getElementById('loginSubmitBtn');
 
       btn.disabled = true;
-      setFeedback('계정 인증 중...', 'ok');
+      setFeedback('인증 확인 중...', 'ok');
       try {
         const res = await hub.loginWithGas(userId, password, 'user');
         if (!res.ok) {
@@ -273,55 +203,12 @@
           btn.disabled = false;
           return;
         }
-        setFeedback(`${res.session.name}님 인증 완료! 작업실로 이동합니다...`, 'ok');
+        setFeedback(`${res.session.name}님 환영합니다! 작업실로 이동합니다...`, 'ok');
         setTimeout(() => { window.location.href = 'main.html'; }, 200);
       } catch (err) {
         setFeedback('로그인 처리 중 오류가 발생했습니다.', 'err');
         btn.disabled = false;
       }
-    }
-
-    async function handleGuestLogin() {
-      hub.saveSession({
-        userId: 'guest',
-        name: '공용 모드 (저장 불가)',
-        role: 'guest',
-        canSave: false,
-        token: '',
-        loginAt: hub.formatNow()
-      });
-      window.location.href = 'main.html';
-    }
-
-    async function handleRegister(e) {
-      e.preventDefault();
-      const res = await hub.registerWithGas({
-        userId: document.getElementById('regUserId').value.trim(),
-        name: document.getElementById('regName').value.trim(),
-        password: document.getElementById('regPassword').value,
-        birthdate: document.getElementById('regBirthdate').value.trim(),
-        phone: document.getElementById('regPhone').value.trim()
-      });
-      if (!res.ok) {
-        setFeedback(res.error, 'err');
-        return;
-      }
-      setFeedback('가입이 완료되었습니다. 이동합니다...', 'ok');
-      setTimeout(() => { window.location.href = 'main.html'; }, 200);
-    }
-
-    async function handleFindId(e) {
-      e.preventDefault();
-      const res = await hub.callGasApi('findUserId', {
-        name: document.getElementById('findName').value.trim(),
-        birthdate: document.getElementById('findBirthdate').value.trim(),
-        phone: document.getElementById('findPhone').value.trim()
-      }, 'POST');
-      if (!res.ok) {
-        setFeedback(res.error, 'err');
-        return;
-      }
-      setFeedback(`조회된 아이디: ${res.userIds.join(', ')}`, 'ok');
     }
   </script>
 </body>
