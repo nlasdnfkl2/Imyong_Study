@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="common.css">
   <style>
     .page-wrap {
-      max-width: 1240px;
+      max-width: 1260px;
       margin: 0 auto;
       padding: 20px;
       position: relative;
@@ -28,17 +28,125 @@
       margin-bottom: 18px;
     }
 
-    .topbar-title {
-      font-size: 1.35rem;
-      font-weight: 900;
-      letter-spacing: -0.02em;
+    .topbar-title { font-size: 1.35rem; font-weight: 900; letter-spacing: -0.02em; }
+    .topbar-sub { font-size: 0.8rem; font-weight: 800; color: #222; margin-top: 2px; }
+
+    /* 메인화면 상단 캘린더 섹션 */
+    .calendar-panel {
+      background: #ffffff;
+      border: var(--border-thick);
+      box-shadow: var(--shadow-lg);
+      padding: 18px 20px;
+      margin-bottom: 18px;
     }
 
-    .topbar-sub {
-      font-size: 0.8rem;
+    .cal-layout {
+      display: grid;
+      grid-template-columns: 1.2fr 0.9fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .cal-layout { grid-template-columns: 1fr; }
+    }
+
+    .cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .cal-month-label { font-size: 1.05rem; font-weight: 900; }
+
+    .cal-weekdays, .cal-days {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 5px;
+    }
+
+    .cal-wd {
+      text-align: center;
+      font-size: 0.75rem;
+      font-weight: 900;
+      padding: 4px 0;
+      background: var(--bg-subtle);
+      border: 2px solid var(--black);
+    }
+
+    .cal-day-btn {
+      min-height: 64px;
+      background: #ffffff;
+      border: 2px solid var(--black);
+      padding: 5px 6px;
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      vertical-align: top;
+    }
+
+    .cal-day-btn.is-muted { background: #f3f3f3; color: #888; }
+    .cal-day-btn.is-today { background: #fff8c4; }
+    .cal-day-btn.is-selected { background: var(--cyan); box-shadow: var(--shadow-sm); }
+
+    .cal-day-num { font-size: 0.78rem; font-weight: 900; }
+
+    .cal-dot-item {
+      font-size: 0.68rem;
       font-weight: 800;
-      color: #222;
-      margin-top: 2px;
+      background: var(--green);
+      border: 1.5px solid var(--black);
+      padding: 1px 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cal-side-box {
+      background: var(--bg-subtle);
+      border: 2px solid var(--black);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .weekday-checks {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .wd-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      background: #ffffff;
+      border: 2px solid var(--black);
+      padding: 3px 7px;
+      font-size: 0.76rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .sch-card {
+      background: #ffffff;
+      border: 2px solid var(--black);
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .sch-card.is-highlight {
+      background: #e9fbe7;
+      box-shadow: var(--shadow-sm);
     }
 
     .nav-strip {
@@ -66,29 +174,14 @@
       transition: transform 0.12s ease, box-shadow 0.12s ease;
     }
 
-    .nav-card-btn:hover {
-      transform: translate(-2px, -2px);
-      box-shadow: var(--shadow-lg);
-    }
-
-    .nav-card-btn.is-active {
-      background: var(--cyan);
-    }
-
+    .nav-card-btn:hover { transform: translate(-2px, -2px); box-shadow: var(--shadow-lg); }
+    .nav-card-btn.is-active { background: var(--cyan); }
     .nav-card-btn[data-view="files"].is-active { background: var(--green); }
     .nav-card-btn[data-view="myfeedback"].is-active { background: var(--pink); }
     .nav-card-btn[data-view="timer"].is-active { background: var(--orange); }
 
-    .nav-card-title {
-      font-size: 1rem;
-      font-weight: 900;
-    }
-
-    .nav-card-desc {
-      font-size: 0.76rem;
-      font-weight: 700;
-      color: #333;
-    }
+    .nav-card-title { font-size: 1rem; font-weight: 900; }
+    .nav-card-desc { font-size: 0.76rem; font-weight: 700; color: #333; }
 
     .workspace-grid {
       display: grid;
@@ -120,20 +213,24 @@
       margin-bottom: 14px;
     }
 
-    .panel-head h2 {
-      font-size: 1.05rem;
-      font-weight: 900;
-    }
+    .panel-head h2 { font-size: 1.05rem; font-weight: 900; }
 
     .composer-row {
       display: grid;
-      grid-template-columns: 150px 1fr;
+      grid-template-columns: 140px 150px 1fr;
       gap: 10px;
       margin-bottom: 10px;
     }
 
-    @media (max-width: 560px) {
-      .composer-row { grid-template-columns: 1fr; }
+    .composer-link-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    @media (max-width: 680px) {
+      .composer-row, .composer-link-row { grid-template-columns: 1fr; }
     }
 
     .composer-options {
@@ -162,15 +259,9 @@
       border: 2px solid var(--black);
     }
 
-    .study-attach-box.is-show {
-      display: block;
-    }
+    .study-attach-box.is-show { display: block; }
 
-    .feed-list {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
+    .feed-list { display: flex; flex-direction: column; gap: 14px; }
 
     .post-card {
       background: var(--bg-subtle);
@@ -202,17 +293,25 @@
     .pill.study { background: var(--green); }
     .pill.secret { background: var(--purple); }
     .pill.anon { background: #ffffff; }
+    .pill.round { background: var(--cyan); }
 
-    .post-title {
-      font-size: 1.04rem;
+    .schedule-link-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #ffffff;
+      border: 2px solid var(--black);
+      padding: 2px 9px;
+      font-family: inherit;
+      font-size: 0.74rem;
       font-weight: 900;
+      cursor: pointer;
     }
 
-    .post-body {
-      font-size: 0.9rem;
-      font-weight: 600;
-      white-space: pre-line;
-    }
+    .schedule-link-badge:hover { background: var(--yellow); }
+
+    .post-title { font-size: 1.04rem; font-weight: 900; }
+    .post-body { font-size: 0.9rem; font-weight: 600; white-space: pre-line; }
 
     .attached-file-chip {
       display: inline-flex;
@@ -242,17 +341,9 @@
       font-weight: 700;
     }
 
-    .comment-item:last-of-type {
-      border-bottom: none;
-      padding-bottom: 0;
-    }
+    .comment-item:last-of-type { border-bottom: none; padding-bottom: 0; }
 
-    .comment-form {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-      margin-top: 4px;
-    }
+    .comment-form { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 
     .file-row, .fb-item, .memo-item {
       background: var(--bg-subtle);
@@ -264,14 +355,8 @@
       gap: 6px;
     }
 
-    .row-actions {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
+    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 
-    /* 큰 화면 타이머 / 스톱워치 영역 */
     .big-clock-box {
       background: var(--black);
       color: var(--yellow);
@@ -298,16 +383,8 @@
       letter-spacing: 0.03em;
     }
 
-    .timer-presets {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-      margin-bottom: 10px;
-    }
-
-    .hidden-view {
-      display: none;
-    }
+    .timer-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .hidden-view { display: none; }
   </style>
 </head>
 <body>
@@ -317,19 +394,115 @@
     <header class="topbar">
       <div>
         <div class="topbar-title">임용 2차 대비 스터디 // LibTEACHER+</div>
-        <div class="topbar-sub" id="sessionInfoText">접속 중...</div>
+        <div class="topbar-sub" id="sessionInfoText">세션 확인 중...</div>
       </div>
       <div class="row-actions">
+        <button type="button" class="btn sm" onclick="refreshAllData()">전체 새로고침</button>
         <button type="button" class="btn cyan sm" onclick="openBigClockModal()">큰 화면 타이머/스톱워치</button>
         <button type="button" class="btn sm" onclick="window.ImyongHub.logout()">로그아웃</button>
       </div>
     </header>
 
-    <!-- 메인 화면 버튼 몇 개 -->
+    <!-- 최초 로그인 시 생일/전화번호 미등록 계정 안내 배너 -->
+    <section class="panel" id="completeProfileBanner" style="display:none; background:#fff7cc;">
+      <div class="panel-head">
+        <h2>아이디 찾기용 복구 정보(생일·전화번호) 등록</h2>
+        <span class="pill">최초 1회</span>
+      </div>
+      <form onsubmit="handleCompleteProfile(event)" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input type="text" id="cpBirthdate" placeholder="생일 (YYYY-MM-DD)" style="max-width:190px;" required>
+        <input type="text" id="cpPhone" placeholder="전화번호 (숫자만)" style="max-width:210px;" required>
+        <button type="submit" class="btn green sm">등록 완료</button>
+      </form>
+    </section>
+
+    <!-- 메인화면 캘린더 + 일정 저장/편집/요일반복 -->
+    <section class="calendar-panel" id="mainCalendarSection">
+      <div class="panel-head">
+        <h2>스터디 캘린더 (일정 저장·편집 · 특정 요일 반복)</h2>
+        <span style="font-size:0.78rem; font-weight:800;" id="selectedDateLabel">선택일: -</span>
+      </div>
+
+      <div class="cal-layout">
+        <div>
+          <div class="cal-header">
+            <button type="button" class="btn sm" onclick="shiftMonth(-1)">◀ 이전 달</button>
+            <span class="cal-month-label" id="calMonthTitle">2026년 12월</span>
+            <div class="row-actions">
+              <button type="button" class="btn sm yellow" onclick="goToday()">오늘</button>
+              <button type="button" class="btn sm" onclick="shiftMonth(1)">다음 달 ▶</button>
+            </div>
+          </div>
+
+          <div class="cal-weekdays">
+            <div class="cal-wd">일</div>
+            <div class="cal-wd">월</div>
+            <div class="cal-wd">화</div>
+            <div class="cal-wd">수</div>
+            <div class="cal-wd">목</div>
+            <div class="cal-wd">금</div>
+            <div class="cal-wd">토</div>
+          </div>
+          <div class="cal-days" id="calDaysGrid"></div>
+        </div>
+
+        <div class="cal-side-box">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong style="font-size:0.9rem;" id="dayScheduleHeading">선택 날짜 일정</strong>
+            <button type="button" class="btn sm" onclick="startNewSchedule()">+ 새 일정</button>
+          </div>
+
+          <div id="dayScheduleList" style="display:flex; flex-direction:column; gap:7px;"></div>
+
+          <form id="scheduleForm" onsubmit="handleSaveSchedule(event)" style="border-top:2px solid var(--black); padding-top:10px; display:flex; flex-direction:column; gap:8px;">
+            <input type="hidden" id="schId">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <input type="date" id="schDate" required>
+              <input type="text" id="schTime" placeholder="시간 (예: 19:30)">
+            </div>
+            <div style="display:grid; grid-template-columns:120px 1fr 1fr; gap:8px;">
+              <select id="schCategory">
+                <option value="스터디">스터디</option>
+                <option value="면접">면접</option>
+                <option value="수업실연">수업실연</option>
+              </select>
+              <input type="text" id="schRound" placeholder="회차 (예: 3회차)">
+              <input type="text" id="schTitle" placeholder="일정 제목" required>
+            </div>
+
+            <div>
+              <div style="font-size:0.75rem; font-weight:900; margin-bottom:4px;">특정 요일 반복 (선택 시 매주 해당 요일에 표시)</div>
+              <div class="weekday-checks" id="repeatWeekdayChecks">
+                <label class="wd-chip"><input type="checkbox" value="0"><span>일</span></label>
+                <label class="wd-chip"><input type="checkbox" value="1"><span>월</span></label>
+                <label class="wd-chip"><input type="checkbox" value="2"><span>화</span></label>
+                <label class="wd-chip"><input type="checkbox" value="3"><span>수</span></label>
+                <label class="wd-chip"><input type="checkbox" value="4"><span>목</span></label>
+                <label class="wd-chip"><input type="checkbox" value="5"><span>금</span></label>
+                <label class="wd-chip"><input type="checkbox" value="6"><span>토</span></label>
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:140px 1fr; gap:8px; align-items:center;">
+              <span style="font-size:0.75rem; font-weight:800;">반복 종료일(선택)</span>
+              <input type="date" id="schRepeatEnd">
+            </div>
+
+            <input type="text" id="schMemo" placeholder="메모 / 준비물 / 링크">
+
+            <div class="row-actions">
+              <button type="submit" class="btn green sm" id="schSaveBtn">일정 저장</button>
+              <button type="button" class="btn sm" onclick="startNewSchedule()">입력 초기화</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
     <nav class="nav-strip" aria-label="주요 메뉴">
       <button type="button" class="nav-card-btn is-active" data-view="feed" onclick="switchView('feed', this)">
-        <span class="nav-card-title">1. 피드 (댓글·비밀댓글)</span>
-        <span class="nav-card-desc">면접·수업실연·스터디 공유</span>
+        <span class="nav-card-title">1. 피드</span>
+        <span class="nav-card-desc">회차·일정 링크 공유 및 댓글</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="files" onclick="switchView('files', this)">
         <span class="nav-card-title">2. 업로드 파일 모음</span>
@@ -337,7 +510,7 @@
       </button>
       <button type="button" class="nav-card-btn" data-view="myfeedback" onclick="switchView('myfeedback', this)">
         <span class="nav-card-title">3. 내 피드백 모음</span>
-        <span class="nav-card-desc">받은·남긴 피드백 모아보기</span>
+        <span class="nav-card-desc">받은·남긴 댓글 피드백 모아보기</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="timer" onclick="switchView('timer', this)">
         <span class="nav-card-title">4. 타이머·스톱워치</span>
@@ -346,7 +519,6 @@
     </nav>
 
     <div class="workspace-grid">
-      <!-- 좌측 메인 영역 -->
       <div>
         <!-- 뷰 1: 피드 -->
         <section class="panel" id="view-feed">
@@ -368,12 +540,19 @@
                 <option value="스터디">스터디</option>
                 <option value="잡담">잡담</option>
               </select>
-              <input type="text" id="postTitle" placeholder="게시물 제목 (예: 2차 구상형 답변 피드백 요청)" required>
+              <input type="text" id="postRound" placeholder="회차 (예: 1회차, 2회차)">
+              <input type="text" id="postTitle" placeholder="게시물 제목" required>
             </div>
 
             <textarea id="postContent" rows="3" placeholder="연습 내용, 질문, 공유할 생각을 입력하세요." required></textarea>
 
-            <!-- "스터디" 게시물일 때만 별도 표시되는 파일 첨부 칸 -->
+            <div class="composer-link-row">
+              <select id="postScheduleSelect" onchange="syncScheduleDateFromSelect()">
+                <option value="">연결할 스터디 일정 선택 (선택)</option>
+              </select>
+              <input type="date" id="postScheduleDate" title="스터디 일정 날짜">
+            </div>
+
             <div class="study-attach-box" id="studyAttachBox">
               <div style="font-size:0.82rem; font-weight:900; margin-bottom:6px;">
                 스터디 전용 파일 첨부 (MYBOX /study 폴더 연동)
@@ -390,7 +569,9 @@
             </div>
           </form>
 
-          <div class="feed-list" id="feedList"></div>
+          <div class="feed-list" id="feedList">
+            <div class="post-card">게시물을 불러오는 중입니다...</div>
+          </div>
         </section>
 
         <!-- 뷰 2: 업로드 파일 모음 -->
@@ -440,7 +621,7 @@
             <div class="big-clock-digits" id="clockDisplay">02:30</div>
           </div>
 
-          <div class="timer-presets" id="timerPresetBar">
+          <div class="timer-presets">
             <button type="button" class="btn sm" onclick="setTimerMinutes(1)">1분</button>
             <button type="button" class="btn sm" onclick="setTimerMinutes(2)">2분</button>
             <button type="button" class="btn sm" onclick="setTimerMinutes(2.5)">2분 30초</button>
@@ -452,23 +633,23 @@
           <div class="row-actions">
             <button type="button" class="btn green" id="clockStartBtn" onclick="toggleClockRun()">시작</button>
             <button type="button" class="btn yellow" onclick="resetClock()">초기화</button>
-            <button type="button" class="btn" id="clockLapBtn" onclick="recordLap()">랩 기록</button>
+            <button type="button" class="btn" onclick="recordLap()">랩 기록</button>
           </div>
 
           <div id="lapList" style="margin-top:12px; font-size:0.82rem; font-weight:800;"></div>
         </section>
       </div>
 
-      <!-- 우측 고정 보조 패널: 피드백 메모 + 미니 타이머 -->
+      <!-- 우측 고정 보조 패널: 개인 피드백 메모 -->
       <div>
         <section class="panel">
           <div class="panel-head">
             <h2>피드백 메모</h2>
-            <span style="font-size:0.75rem; font-weight:800;">개인/스터디 메모</span>
+            <span style="font-size:0.75rem; font-weight:800;">개인 시트 동기화</span>
           </div>
 
           <form onsubmit="handleAddMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
-            <input type="text" id="memoTitle" placeholder="메모 제목 (예: 수업실연 도입 멘트 수정)" required>
+            <input type="text" id="memoTitle" placeholder="메모 제목" required>
             <textarea id="memoBody" rows="3" placeholder="피드백 메모를 적으세요..." required></textarea>
             <button type="submit" class="btn orange">메모 저장</button>
           </form>
@@ -514,13 +695,20 @@
   <script src="common.js"></script>
   <script>
     const hub = window.ImyongHub;
-    const session = hub.requireSessionOrRedirect();
-    let store = hub.loadStore();
+    let session = hub.requireSessionOrRedirect();
+    let sheetPosts = [];
+    let schedules = [];
+    let userMemos = [];
     let currentFeedFilter = 'ALL';
     let currentFeedbackTab = 'received';
 
-    // 타이머 / 스톱워치 상태
-    let clockMode = 'timer'; // 'timer' | 'stopwatch'
+    const nowObj = new Date();
+    let calYear = nowObj.getFullYear();
+    let calMonth = nowObj.getMonth(); // 0~11
+    let selectedDateStr = hub.toDateYmd(nowObj);
+    let highlightedScheduleId = '';
+
+    let clockMode = 'timer';
     let timerInitialSec = 150;
     let remainingSec = 150;
     let stopwatchSec = 0;
@@ -528,11 +716,326 @@
     let clockInterval = null;
     let laps = [];
 
-    if (session) {
-      document.getElementById('sessionInfoText').textContent =
-        `${session.name} (${session.role}) · 로그인 ${session.loginAt}`;
+    (async function boot() {
+      if (!session) return;
+      renderSessionHeader();
+      document.getElementById('schDate').value = selectedDateStr;
+
+      if (session.token && session.role !== 'guest' && hub.isGasConfigured()) {
+        try {
+          const verify = await hub.callGasApi('verifySession', { token: session.token }, 'POST');
+          if (!verify.ok) {
+            hub.showNotice('세션이 만료되어 다시 로그인합니다.', 'err');
+            setTimeout(() => hub.logout(), 800);
+            return;
+          }
+          session = Object.assign({}, session, verify.user, {
+            needsProfileCompletion: Boolean(verify.needsProfileCompletion),
+            isBirthdayToday: Boolean(verify.isBirthdayToday)
+          });
+          hub.saveSession(session);
+          renderSessionHeader();
+        } catch (_) {}
+      }
+
+      if (session.needsProfileCompletion && session.role !== 'guest') {
+        document.getElementById('completeProfileBanner').style.display = 'block';
+      }
+
+      toggleStudyAttachmentBox();
+      updateClockDisplays();
+      renderCalendar();
+      await refreshAllData();
+    })();
+
+    async function refreshAllData() {
+      await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet(), loadMemosFromSheet()]);
     }
 
+    function renderSessionHeader() {
+      const bdayBadge = session.isBirthdayToday ? ' · 오늘 생일 축하합니다!' : '';
+      document.getElementById('sessionInfoText').textContent =
+        `${session.name} (${session.userId}) · ${session.role === 'guest' ? '공용 모드(읽기 전용)' : '시트 연동 활성'}${bdayBadge}`;
+    }
+
+    async function handleCompleteProfile(e) {
+      e.preventDefault();
+      const res = await hub.callGasApi('completeProfile', {
+        birthdate: document.getElementById('cpBirthdate').value.trim(),
+        phone: document.getElementById('cpPhone').value.trim()
+      }, 'POST');
+      if (!res.ok) {
+        hub.showNotice(res.error || '등록 실패', 'err');
+        return;
+      }
+      session.needsProfileCompletion = false;
+      hub.saveSession(session);
+      document.getElementById('completeProfileBanner').style.display = 'none';
+      hub.showNotice('복구 정보가 등록되었습니다.', 'ok');
+    }
+
+    /* 캘린더 & 특정 요일 반복 일정 */
+    function doesScheduleOccurOnDate(sch, ymdStr) {
+      if (!sch || !sch.date || !ymdStr) return false;
+      const repeatDays = Array.isArray(sch.repeatDays) ? sch.repeatDays : [];
+
+      if (repeatDays.length === 0) {
+        return sch.date === ymdStr;
+      }
+
+      if (ymdStr < sch.date) return false;
+      if (sch.repeatEndDate && ymdStr > sch.repeatEndDate) return false;
+
+      const [y, m, d] = ymdStr.split('-').map(Number);
+      const dayOfWeek = new Date(y, m - 1, d).getDay();
+      return repeatDays.indexOf(dayOfWeek) !== -1;
+    }
+
+    function getSchedulesForDate(ymdStr) {
+      return schedules.filter((s) => doesScheduleOccurOnDate(s, ymdStr));
+    }
+
+    function shiftMonth(delta) {
+      calMonth += delta;
+      if (calMonth < 0) { calMonth = 11; calYear -= 1; }
+      if (calMonth > 11) { calMonth = 0; calYear += 1; }
+      renderCalendar();
+    }
+
+    function goToday() {
+      const d = new Date();
+      calYear = d.getFullYear();
+      calMonth = d.getMonth();
+      selectCalendarDate(hub.toDateYmd(d));
+    }
+
+    function selectCalendarDate(ymdStr, focusScheduleId = '') {
+      selectedDateStr = ymdStr;
+      highlightedScheduleId = focusScheduleId || '';
+      const [y, m] = ymdStr.split('-').map(Number);
+      calYear = y;
+      calMonth = m - 1;
+      document.getElementById('schDate').value = ymdStr;
+      renderCalendar();
+      renderDaySchedules();
+    }
+
+    function renderCalendar() {
+      const monthNames = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'];
+      document.getElementById('calMonthTitle').textContent = `${calYear}년 ${monthNames[calMonth]}`;
+      document.getElementById('selectedDateLabel').textContent = `선택일: ${selectedDateStr}`;
+
+      const todayStr = hub.toDateYmd(new Date());
+      const firstDay = new Date(calYear, calMonth, 1);
+      const startOffset = firstDay.getDay();
+      const gridStart = new Date(calYear, calMonth, 1 - startOffset);
+
+      const grid = document.getElementById('calDaysGrid');
+      const cells = [];
+
+      for (let i = 0; i < 42; i++) {
+        const cur = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+        const ymd = hub.toDateYmd(cur);
+        const isMuted = cur.getMonth() !== calMonth;
+        const isToday = ymd === todayStr;
+        const isSelected = ymd === selectedDateStr;
+        const dayItems = getSchedulesForDate(ymd);
+
+        const cls = ['cal-day-btn'];
+        if (isMuted) cls.push('is-muted');
+        if (isToday) cls.push('is-today');
+        if (isSelected) cls.push('is-selected');
+
+        const badges = dayItems.slice(0, 2).map((item) =>
+          `<div class="cal-dot-item">${item.roundLabel ? `[${hub.escapeHtml(item.roundLabel)}] ` : ''}${hub.escapeHtml(item.title)}</div>`
+        ).join('');
+        const extraBadge = dayItems.length > 2
+          ? `<div style="font-size:0.66rem; font-weight:900;">+${dayItems.length - 2}건</div>`
+          : '';
+
+        cells.push(`
+          <button type="button" class="${cls.join(' ')}" onclick="selectCalendarDate('${ymd}')">
+            <span class="cal-day-num">${cur.getDate()}</span>
+            ${badges}
+            ${extraBadge}
+          </button>
+        `);
+      }
+
+      grid.innerHTML = cells.join('');
+      renderDaySchedules();
+    }
+
+    function renderDaySchedules() {
+      const wdNames = ['일', '월', '화', '수', '목', '금', '토'];
+      const [y, m, d] = selectedDateStr.split('-').map(Number);
+      const wd = wdNames[new Date(y, m - 1, d).getDay()];
+      document.getElementById('dayScheduleHeading').textContent = `${selectedDateStr} (${wd}) 일정`;
+
+      const list = getSchedulesForDate(selectedDateStr);
+      const container = document.getElementById('dayScheduleList');
+
+      if (!list.length) {
+        container.innerHTML = '<div style="font-size:0.8rem; color:#555; font-weight:700;">등록된 일정이 없습니다. 아래 폼에서 저장하거나 반복 요일을 지정해 보세요.</div>';
+        return;
+      }
+
+      container.innerHTML = list.map((s) => {
+        const wdLabel = (s.repeatDays || []).map((idx) => wdNames[idx]).join(',');
+        const repeatText = wdLabel ? `매주 ${wdLabel} 반복` : `단일(${s.date})`;
+        const isHi = highlightedScheduleId && s.id === highlightedScheduleId;
+        return `
+          <div class="sch-card ${isHi ? 'is-highlight' : ''}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+              <div>
+                <span class="pill">${hub.escapeHtml(s.category)}</span>
+                ${s.roundLabel ? `<span class="pill round">${hub.escapeHtml(s.roundLabel)}</span>` : ''}
+                <strong style="font-size:0.88rem; margin-left:4px;">${hub.escapeHtml(s.title)}</strong>
+              </div>
+              <span style="font-size:0.72rem; font-weight:800;">${hub.escapeHtml(s.time || '')} · ${hub.escapeHtml(repeatText)}</span>
+            </div>
+            ${s.memo ? `<div style="font-size:0.78rem; font-weight:700; color:#333;">${hub.escapeHtml(s.memo)}</div>` : ''}
+            <div class="row-actions">
+              <button type="button" class="btn sm cyan" onclick="editSchedule('${s.id}')">편집</button>
+              <button type="button" class="btn sm yellow" onclick="applyScheduleToPost('${s.id}', '${selectedDateStr}')">글쓰기에 연결</button>
+              <button type="button" class="btn sm red" onclick="deleteSchedule('${s.id}')">삭제</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function startNewSchedule() {
+      document.getElementById('schId').value = '';
+      document.getElementById('schDate').value = selectedDateStr;
+      document.getElementById('schTime').value = '';
+      document.getElementById('schCategory').value = '스터디';
+      document.getElementById('schRound').value = '';
+      document.getElementById('schTitle').value = '';
+      document.getElementById('schRepeatEnd').value = '';
+      document.getElementById('schMemo').value = '';
+      document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach((c) => { c.checked = false; });
+    }
+
+    function editSchedule(schId) {
+      const s = schedules.find((x) => x.id === schId);
+      if (!s) return;
+      document.getElementById('schId').value = s.id;
+      document.getElementById('schDate').value = s.date || selectedDateStr;
+      document.getElementById('schTime').value = s.time || '';
+      document.getElementById('schCategory').value = s.category || '스터디';
+      document.getElementById('schRound').value = s.roundLabel || '';
+      document.getElementById('schTitle').value = s.title || '';
+      document.getElementById('schRepeatEnd').value = s.repeatEndDate || '';
+      document.getElementById('schMemo').value = s.memo || '';
+
+      const set = new Set(s.repeatDays || []);
+      document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach((c) => {
+        c.checked = set.has(Number(c.value));
+      });
+      document.getElementById('schTitle').focus();
+    }
+
+    async function handleSaveSchedule(e) {
+      e.preventDefault();
+      if (!session || session.role === 'guest') {
+        hub.showNotice('공용 모드에서는 일정을 저장할 수 없습니다.', 'err');
+        return;
+      }
+
+      const repeatDays = Array.from(document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]:checked'))
+        .map((c) => Number(c.value));
+
+      const payload = {
+        id: document.getElementById('schId').value.trim(),
+        date: document.getElementById('schDate').value.trim(),
+        time: document.getElementById('schTime').value.trim(),
+        category: document.getElementById('schCategory').value,
+        roundLabel: document.getElementById('schRound').value.trim(),
+        title: document.getElementById('schTitle').value.trim(),
+        repeatDays,
+        repeatEndDate: document.getElementById('schRepeatEnd').value.trim(),
+        memo: document.getElementById('schMemo').value.trim()
+      };
+
+      const btn = document.getElementById('schSaveBtn');
+      btn.disabled = true;
+      const res = await hub.callGasApi('saveSchedule', payload, 'POST');
+      btn.disabled = false;
+
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '일정 저장에 실패했습니다.', 'err');
+        return;
+      }
+
+      hub.showNotice('일정이 저장되었습니다.', 'ok');
+      startNewSchedule();
+      await loadSchedulesFromSheet();
+    }
+
+    async function deleteSchedule(schId) {
+      const res = await hub.callGasApi('deleteSchedule', { id: schId }, 'POST');
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '일정 삭제에 실패했습니다.', 'err');
+        return;
+      }
+      hub.showNotice('일정이 삭제되었습니다.', 'ok');
+      await loadSchedulesFromSheet();
+    }
+
+    async function loadSchedulesFromSheet() {
+      if (!hub.isGasConfigured()) return;
+      try {
+        const res = await hub.callGasApi('listSchedules', {}, 'GET');
+        if (res && res.ok) {
+          schedules = Array.isArray(res.schedules) ? res.schedules : [];
+          renderCalendar();
+          populatePostScheduleSelect();
+        }
+      } catch (_) {}
+    }
+
+    function populatePostScheduleSelect() {
+      const sel = document.getElementById('postScheduleSelect');
+      const prev = sel.value;
+      const options = ['<option value="">연결할 스터디 일정 선택 (선택)</option>'];
+      schedules.forEach((s) => {
+        const label = `${s.date}${s.roundLabel ? ` · ${s.roundLabel}` : ''} — ${s.title}`;
+        options.push(`<option value="${hub.escapeHtml(s.id)}" data-date="${hub.escapeHtml(s.date)}" data-round="${hub.escapeHtml(s.roundLabel || '')}">${hub.escapeHtml(label)}</option>`);
+      });
+      sel.innerHTML = options.join('');
+      if (prev) sel.value = prev;
+    }
+
+    function syncScheduleDateFromSelect() {
+      const sel = document.getElementById('postScheduleSelect');
+      const opt = sel.options[sel.selectedIndex];
+      if (!opt || !opt.value) return;
+      const d = opt.getAttribute('data-date') || '';
+      const r = opt.getAttribute('data-round') || '';
+      if (d) document.getElementById('postScheduleDate').value = d;
+      if (r && !document.getElementById('postRound').value.trim()) {
+        document.getElementById('postRound').value = r;
+      }
+    }
+
+    function applyScheduleToPost(schId, ymdStr) {
+      const s = schedules.find((x) => x.id === schId);
+      if (!s) return;
+      document.getElementById('postScheduleSelect').value = s.id;
+      document.getElementById('postScheduleDate').value = ymdStr || s.date;
+      if (s.roundLabel) document.getElementById('postRound').value = s.roundLabel;
+      hub.showNotice(`"${s.title}" 일정(${ymdStr || s.date})이 게시물 작성에 연결되었습니다.`, 'ok');
+      document.getElementById('postTitle').focus();
+    }
+
+    function jumpToScheduleLink(scheduleId, scheduleDate) {
+      const targetDate = scheduleDate || hub.toDateYmd(new Date());
+      selectCalendarDate(targetDate, scheduleId || '');
+      document.getElementById('mainCalendarSection').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    /* 네비게이션 & 피드 */
     function switchView(viewName, btnEl) {
       ['feed', 'files', 'myfeedback', 'timer'].forEach((v) => {
         document.getElementById(`view-${v}`).classList.toggle('hidden-view', v !== viewName);
@@ -556,21 +1059,50 @@
       renderFeed();
     }
 
+    async function loadPostsFromSheet() {
+      const container = document.getElementById('feedList');
+      if (!hub.isGasConfigured()) {
+        container.innerHTML = '<div class="post-card">게시물 서버 연결을 확인해 주세요.</div>';
+        return;
+      }
+      try {
+        const res = await hub.callGasApi('listPosts', {
+          category: 'ALL',
+          viewerId: session.userId
+        }, 'GET');
+        if (res && res.ok) {
+          sheetPosts = Array.isArray(res.posts) ? res.posts : [];
+          renderFeed();
+          renderMyFeedback();
+          renderFileCollection();
+        } else {
+          container.innerHTML = `<div class="post-card">조회 오류: ${hub.escapeHtml((res && res.error) || '')}</div>`;
+        }
+      } catch (_) {
+        container.innerHTML = '<div class="post-card">게시물을 불러오지 못했습니다.</div>';
+      }
+    }
+
     async function handleCreatePost(e) {
       e.preventDefault();
-      if (!session) return;
+      if (!session || session.role === 'guest') {
+        hub.showNotice('공용 모드에서는 게시물을 작성할 수 없습니다.', 'err');
+        return;
+      }
 
       const category = document.getElementById('postCategory').value;
+      const sessionRound = document.getElementById('postRound').value.trim();
       const title = document.getElementById('postTitle').value.trim();
       const content = document.getElementById('postContent').value.trim();
+      const scheduleId = document.getElementById('postScheduleSelect').value.trim();
+      const scheduleDate = document.getElementById('postScheduleDate').value.trim();
       const isAnonymous = document.getElementById('postAnon').checked;
       const submitBtn = document.getElementById('postSubmitBtn');
 
       if (!title || !content) return;
-
       submitBtn.disabled = true;
-      const attachedFiles = [];
 
+      const attachedFiles = [];
       if (category === '스터디') {
         const fileInput = document.getElementById('studyPostFiles');
         const files = Array.from(fileInput.files || []);
@@ -585,86 +1117,82 @@
         fileInput.value = '';
       }
 
-      store = hub.loadStore();
-      const newPost = {
-        id: `post_${Date.now()}`,
-        author: session.name,
-        isAnonymous,
+      const res = await hub.callGasApi('createPost', {
         category,
+        sessionRound,
         title,
         content,
-        files: attachedFiles,
-        createdAt: hub.formatNow(),
-        comments: []
-      };
+        scheduleId,
+        scheduleDate,
+        isAnonymous,
+        files: attachedFiles
+      }, 'POST');
 
-      store.posts.unshift(newPost);
-      hub.saveStore(store);
+      submitBtn.disabled = false;
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '게시물 등록에 실패했습니다.', 'err');
+        return;
+      }
 
+      document.getElementById('postRound').value = '';
       document.getElementById('postTitle').value = '';
       document.getElementById('postContent').value = '';
+      document.getElementById('postScheduleSelect').value = '';
+      document.getElementById('postScheduleDate').value = '';
       document.getElementById('postAnon').checked = false;
-      submitBtn.disabled = false;
 
-      hub.showNotice(
-        attachedFiles.length > 0
-          ? `스터디 게시물 및 파일 ${attachedFiles.length}건이 등록되었습니다.`
-          : '게시물이 등록되었습니다.',
-        'ok'
-      );
-      renderFeed();
+      hub.showNotice('게시물이 저장되었습니다.', 'ok');
+      await loadPostsFromSheet();
     }
 
-    function handleAddComment(e, postId) {
+    async function handleDeletePost(postId) {
+      const res = await hub.callGasApi('deletePost', { postId }, 'POST');
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '삭제 권한이 없습니다.', 'err');
+        return;
+      }
+      hub.showNotice('게시물이 삭제되었습니다.', 'ok');
+      await loadPostsFromSheet();
+    }
+
+    async function handleAddComment(e, postId) {
       e.preventDefault();
-      if (!session) return;
+      if (!session || session.role === 'guest') {
+        hub.showNotice('공용 모드에서는 댓글을 작성할 수 없습니다.', 'err');
+        return;
+      }
 
       const form = e.target;
       const textInput = form.querySelector('input[type="text"]');
       const anonChk = form.querySelector('.chk-anon');
       const secretChk = form.querySelector('.chk-secret');
+      const btn = form.querySelector('button[type="submit"]');
 
       const text = textInput.value.trim();
       if (!text) return;
 
-      const isAnonymous = Boolean(anonChk && anonChk.checked);
-      const isSecret = Boolean(secretChk && secretChk.checked);
-
-      store = hub.loadStore();
-      const post = store.posts.find((p) => p.id === postId);
-      if (!post) return;
-
-      post.comments.push({
-        id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        author: session.name,
-        isAnonymous,
-        isSecret,
+      btn.disabled = true;
+      const res = await hub.callGasApi('addComment', {
+        postId,
         text,
-        createdAt: hub.formatNow()
-      });
+        isAnonymous: Boolean(anonChk && anonChk.checked),
+        isSecret: Boolean(secretChk && secretChk.checked)
+      }, 'POST');
+      btn.disabled = false;
 
-      // 내 피드백 모음에도 연동
-      const targetName = post.isAnonymous ? '익명 작성자' : post.author;
-      store.feedbacks.unshift({
-        id: `fb_${Date.now()}`,
-        targetMember: targetName,
-        author: session.name,
-        isAnonymous,
-        category: isSecret ? `${post.category}·비밀댓글` : post.category,
-        text,
-        createdAt: hub.formatNow()
-      });
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '댓글 등록에 실패했습니다.', 'err');
+        return;
+      }
 
-      hub.saveStore(store);
       textInput.value = '';
-      hub.showNotice(isSecret ? '비밀 댓글이 등록되었습니다.' : '댓글이 등록되었습니다.', 'ok');
-      renderFeed();
+      hub.showNotice('댓글이 저장되었습니다.', 'ok');
+      await loadPostsFromSheet();
     }
 
     function renderFeed() {
-      store = hub.loadStore();
       const container = document.getElementById('feedList');
-      const list = store.posts.filter(
+      const list = sheetPosts.filter(
         (p) => currentFeedFilter === 'ALL' || p.category === currentFeedFilter
       );
 
@@ -674,7 +1202,19 @@
       }
 
       container.innerHTML = list.map((post) => {
-        const displayAuthor = post.isAnonymous ? '익명' : post.author;
+        const displayAuthor = post.isAnonymous ? '익명' : (post.author || post.authorId);
+        const canDelete = session && (session.role === 'admin' || session.userId === post.authorId);
+
+        const matchedSch = schedules.find((s) => s.id === post.scheduleId);
+        const linkDate = post.scheduleDate || (matchedSch ? matchedSch.date : '');
+        const linkLabel = matchedSch
+          ? `일정: ${linkDate} · ${matchedSch.title}`
+          : (linkDate ? `일정: ${linkDate}` : '');
+
+        const scheduleLinkBtn = (post.scheduleId || linkDate)
+          ? `<button type="button" class="schedule-link-badge" onclick="jumpToScheduleLink('${hub.escapeHtml(post.scheduleId || '')}', '${hub.escapeHtml(linkDate)}')">${hub.escapeHtml(linkLabel || '연결 일정 보기')}</button>`
+          : '';
+
         const filesHtml = Array.isArray(post.files) && post.files.length
           ? `<div style="margin-top:4px;">${post.files.map((f) =>
               `<span class="attached-file-chip">파일: ${hub.escapeHtml(f.name)} (${hub.escapeHtml(f.folderPath || '/study')})</span>`
@@ -682,8 +1222,7 @@
           : '';
 
         const commentsHtml = (post.comments || []).map((c) => {
-          const canSeeSecret = !c.isSecret || c.author === session.name || post.author === session.name;
-          const cAuthor = c.isAnonymous ? '익명' : c.author;
+          const cAuthor = c.isAnonymous ? '익명' : (c.author || c.authorId);
           return `
             <div class="comment-item">
               <div>
@@ -692,7 +1231,7 @@
                 <strong>${hub.escapeHtml(cAuthor)}</strong> · <span style="color:#666;">${hub.escapeHtml(c.createdAt)}</span>
               </div>
               <div style="margin-top:3px;">
-                ${canSeeSecret ? hub.escapeHtml(c.text) : '<em style="color:#666;">작성자와 게시물 작성자만 볼 수 있는 비밀 댓글입니다.</em>'}
+                ${c.canView !== false ? hub.escapeHtml(c.text) : `<em style="color:#666;">${hub.escapeHtml(c.text)}</em>`}
               </div>
             </div>
           `;
@@ -703,10 +1242,15 @@
             <div class="post-top">
               <div class="row-actions">
                 <span class="pill ${post.category === '스터디' ? 'study' : ''}">${hub.escapeHtml(post.category)}</span>
+                ${post.sessionRound ? `<span class="pill round">${hub.escapeHtml(post.sessionRound)}</span>` : ''}
+                ${scheduleLinkBtn}
                 ${post.isAnonymous ? '<span class="pill anon">익명</span>' : ''}
                 <strong style="font-size:0.86rem;">${hub.escapeHtml(displayAuthor)}</strong>
               </div>
-              <span style="font-size:0.76rem; font-weight:700; color:#555;">${hub.escapeHtml(post.createdAt)}</span>
+              <div class="row-actions">
+                <span style="font-size:0.76rem; font-weight:700; color:#555;">${hub.escapeHtml(post.createdAt)}</span>
+                ${canDelete ? `<button type="button" class="btn sm red" onclick="handleDeletePost('${post.id}')">삭제</button>` : ''}
+              </div>
             </div>
             <div class="post-title">${hub.escapeHtml(post.title)}</div>
             <div class="post-body">${hub.escapeHtml(post.content)}</div>
@@ -755,10 +1299,10 @@
     }
 
     function getAllCollectedFiles() {
-      store = hub.loadStore();
+      const cache = hub.loadLocalCache();
       const map = new Map();
-      (store.myboxLog || []).forEach((f) => map.set(f.id, Object.assign({}, f)));
-      (store.posts || []).forEach((p) => {
+      (cache.myboxLog || []).forEach((f) => map.set(f.id, Object.assign({}, f)));
+      sheetPosts.forEach((p) => {
         (p.files || []).forEach((f) => {
           if (!map.has(f.id)) map.set(f.id, Object.assign({}, f));
         });
@@ -813,30 +1357,22 @@
         hub.showNotice(res.error || '이름 변경 실패', 'err');
         return;
       }
-      store = hub.loadStore();
-      store.myboxLog = (store.myboxLog || []).map((x) => x.id === fileId ? Object.assign({}, x, { name: res.name }) : x);
-      store.posts.forEach((p) => {
-        p.files = (p.files || []).map((x) => x.id === fileId ? Object.assign({}, x, { name: res.name }) : x);
-      });
-      hub.saveStore(store);
+      const cache = hub.loadLocalCache();
+      cache.myboxLog = (cache.myboxLog || []).map((x) => x.id === fileId ? Object.assign({}, x, { name: res.name }) : x);
+      hub.saveLocalCache(cache);
       hub.showNotice('파일명이 변경되었습니다.', 'ok');
       renderFileCollection();
-      renderFeed();
     }
 
     async function onDeleteFile(fileId) {
       const file = getAllCollectedFiles().find((x) => x.id === fileId);
       if (!file) return;
       await hub.deleteMyboxResource(file);
-      store = hub.loadStore();
-      store.myboxLog = (store.myboxLog || []).filter((x) => x.id !== fileId);
-      store.posts.forEach((p) => {
-        p.files = (p.files || []).filter((x) => x.id !== fileId);
-      });
-      hub.saveStore(store);
+      const cache = hub.loadLocalCache();
+      cache.myboxLog = (cache.myboxLog || []).filter((x) => x.id !== fileId);
+      hub.saveLocalCache(cache);
       hub.showNotice('파일이 삭제되었습니다.', 'ok');
       renderFileCollection();
-      renderFeed();
     }
 
     /* 내 피드백 모음 */
@@ -848,80 +1384,92 @@
     }
 
     function renderMyFeedback() {
-      store = hub.loadStore();
       const container = document.getElementById('myFeedbackList');
-      const all = store.feedbacks || [];
-      const filtered = currentFeedbackTab === 'received'
-        ? all.filter((f) => f.targetMember === session.name)
-        : all.filter((f) => f.author === session.name);
+      const items = [];
 
-      if (!filtered.length) {
+      sheetPosts.forEach((p) => {
+        (p.comments || []).forEach((c) => {
+          if (currentFeedbackTab === 'received' && p.authorId === session.userId) {
+            items.push({
+              who: c.isAnonymous ? '익명 작성자' : c.author,
+              category: `${p.category} · ${p.title}`,
+              text: c.text,
+              createdAt: c.createdAt
+            });
+          } else if (currentFeedbackTab === 'given' && c.authorId === session.userId) {
+            items.push({
+              who: `대상 글: ${p.title}`,
+              category: p.category,
+              text: c.text,
+              createdAt: c.createdAt
+            });
+          }
+        });
+      });
+
+      if (!items.length) {
         container.innerHTML = `<div class="fb-item">${currentFeedbackTab === 'received' ? '받은 피드백이 아직 없습니다.' : '남긴 피드백이 아직 없습니다.'}</div>`;
         return;
       }
 
-      container.innerHTML = filtered.map((f) => {
-        const who = currentFeedbackTab === 'received'
-          ? (f.isAnonymous ? '익명 작성자' : f.author)
-          : `대상: ${f.targetMember}`;
-        return `
-          <div class="fb-item">
-            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-              <strong>${hub.escapeHtml(who)} · <span class="pill">${hub.escapeHtml(f.category || '피드백')}</span></strong>
-              <span style="font-size:0.75rem; color:#555;">${hub.escapeHtml(f.createdAt || '')}</span>
-            </div>
-            <div style="font-size:0.88rem; font-weight:700;">${hub.escapeHtml(f.text)}</div>
+      container.innerHTML = items.map((f) => `
+        <div class="fb-item">
+          <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <strong>${hub.escapeHtml(f.who)} · <span class="pill">${hub.escapeHtml(f.category)}</span></strong>
+            <span style="font-size:0.75rem; color:#555;">${hub.escapeHtml(f.createdAt)}</span>
           </div>
-        `;
-      }).join('');
+          <div style="font-size:0.88rem; font-weight:700;">${hub.escapeHtml(f.text)}</div>
+        </div>
+      `).join('');
     }
 
-    /* 피드백 메모 */
-    function handleAddMemo(e) {
+    /* 개인 피드백 메모 */
+    async function loadMemosFromSheet() {
+      const loaded = await hub.loadUserDataKey('imyong2_memos');
+      userMemos = Array.isArray(loaded) ? loaded : [];
+      renderMemos();
+    }
+
+    async function handleAddMemo(e) {
       e.preventDefault();
       const title = document.getElementById('memoTitle').value.trim();
       const body = document.getElementById('memoBody').value.trim();
       if (!title || !body) return;
 
-      store = hub.loadStore();
-      store.memos.unshift({
+      userMemos.unshift({
         id: `memo_${Date.now()}`,
-        owner: session.name,
         title,
         body,
         updatedAt: hub.formatNow()
       });
-      hub.saveStore(store);
 
+      await hub.saveUserDataKey('imyong2_memos', userMemos);
       document.getElementById('memoTitle').value = '';
       document.getElementById('memoBody').value = '';
       hub.showNotice('피드백 메모가 저장되었습니다.', 'ok');
       renderMemos();
     }
 
-    function deleteMemo(id) {
-      store = hub.loadStore();
-      store.memos = (store.memos || []).filter((m) => m.id !== id);
-      hub.saveStore(store);
+    async function deleteMemo(id) {
+      userMemos = userMemos.filter((m) => m.id !== id);
+      await hub.saveUserDataKey('imyong2_memos', userMemos);
       renderMemos();
     }
 
     function renderMemos() {
-      store = hub.loadStore();
       const container = document.getElementById('memoList');
-      const memos = store.memos || [];
-      if (!memos.length) {
+      if (!userMemos.length) {
         container.innerHTML = '<div class="memo-item">저장된 피드백 메모가 없습니다.</div>';
         return;
       }
-      container.innerHTML = memos.map((m) => `
+      container.innerHTML = userMemos.map((m) => `
         <div class="memo-item">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <strong>${hub.escapeHtml(m.title)}</strong>
             <button type="button" class="btn sm red" onclick="deleteMemo('${m.id}')">삭제</button>
           </div>
           <div style="font-size:0.82rem; font-weight:600; white-space:pre-line;">${hub.escapeHtml(m.body)}</div>
-          <div style="font-size:0.72rem; color:#555;">${hub.escapeHtml(m.owner || '')} · ${hub.escapeHtml(m.updatedAt || '')}</div>
+          <div style="font-size:0.72rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</div>
         </div>
       `).join('');
     }
@@ -979,9 +1527,7 @@
         stopClockInterval();
         return;
       }
-      if (clockMode === 'timer' && remainingSec <= 0) {
-        remainingSec = timerInitialSec;
-      }
+      if (clockMode === 'timer' && remainingSec <= 0) remainingSec = timerInitialSec;
       clockRunning = true;
       updateClockDisplays();
 
@@ -1002,11 +1548,8 @@
 
     function resetClock() {
       stopClockInterval();
-      if (clockMode === 'timer') {
-        remainingSec = timerInitialSec;
-      } else {
-        stopwatchSec = 0;
-      }
+      if (clockMode === 'timer') remainingSec = timerInitialSec;
+      else stopwatchSec = 0;
       laps = [];
       document.getElementById('lapList').innerHTML = '';
       updateClockDisplays();
@@ -1027,12 +1570,6 @@
     function closeBigClockModal() {
       document.getElementById('bigClockModal').style.display = 'none';
     }
-
-    // 초기 렌더
-    toggleStudyAttachmentBox();
-    renderFeed();
-    renderMemos();
-    updateClockDisplays();
   </script>
 </body>
 </html>
