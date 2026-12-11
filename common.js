@@ -1,6 +1,6 @@
 (function () {
   // 배포한 Google Apps Script 웹 앱 URL(/exec)을 입력하세요.
-  const GAS_WEBAPP_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';
+  const GAS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzh-dqt3fzkoToOOHANsu32g53psxnWVtXubTgXyinoHW6jt_uWu1p5CE_QCiQ8iqhf/exec';
 
   const AUTH_STORAGE_KEY = 'libteacher_study_session_v2';
   const MYBOX_INDEX_DATA_KEY = 'mybox_files_index';
