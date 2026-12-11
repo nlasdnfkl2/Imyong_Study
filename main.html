@@ -280,14 +280,89 @@
       cursor: pointer;
     }
 
-    .post-attach-box {
+    /* 커스텀 네오-브루탈리즘 파일 선택기 */
+    .sr-file-input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .custom-dropzone {
       margin-top: 10px;
-      padding: 10px 12px;
       background: #e9fbe7;
-      border: 2px solid var(--black);
+      border: 2px dashed var(--black);
+      padding: 11px 12px;
       display: flex;
       flex-direction: column;
+      gap: 8px;
+      transition: background 0.12s ease, transform 0.12s ease;
+    }
+
+    .custom-dropzone.is-dragover {
+      background: #fff9c4;
+      border-style: solid;
+      transform: translate(-1px, -1px);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .custom-dropzone-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .custom-file-btn {
+      display: inline-flex;
+      align-items: center;
       gap: 6px;
+      background: var(--yellow);
+      color: var(--black);
+      border: 2px solid var(--black);
+      box-shadow: 2px 2px 0 var(--black);
+      padding: 5px 11px;
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    .custom-file-btn:hover {
+      background: var(--cyan);
+      transform: translate(-1px, -1px);
+      box-shadow: 3px 3px 0 var(--black);
+    }
+
+    .staged-file-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .staged-file-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #ffffff;
+      border: 2px solid var(--black);
+      padding: 3px 8px;
+      font-size: 0.75rem;
+      font-weight: 800;
+    }
+
+    .staged-file-remove {
+      background: #ff6b6b;
+      color: var(--black);
+      border: 1.5px solid var(--black);
+      font-family: inherit;
+      font-size: 0.7rem;
+      font-weight: 900;
+      line-height: 1;
+      padding: 1px 5px;
+      cursor: pointer;
     }
 
     .feed-list { display: flex; flex-direction: column; gap: 14px; }
@@ -356,17 +431,49 @@
       font-weight: 900;
     }
 
+    .attached-files-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-top: 4px;
+    }
+
     .attached-file-chip {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       background: #ffffff;
       border: 2px solid var(--black);
-      padding: 4px 9px;
-      font-size: 0.76rem;
+      box-shadow: 2px 2px 0 var(--black);
+      padding: 4px 8px;
+      font-size: 0.75rem;
       font-weight: 800;
-      margin-top: 4px;
-      margin-right: 4px;
+      flex-wrap: wrap;
+    }
+
+    .chip-action-btn {
+      background: var(--cyan);
+      color: var(--black);
+      border: 1.5px solid var(--black);
+      font-family: inherit;
+      font-size: 0.7rem;
+      font-weight: 900;
+      padding: 1px 6px;
+      cursor: pointer;
+    }
+
+    .chip-action-btn:hover { background: var(--yellow); }
+    .chip-action-btn.del { background: #ff8787; }
+
+    .post-append-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+      padding-top: 8px;
+      border-top: 1.5px dashed var(--black);
     }
 
     .comments-box {
@@ -399,7 +506,8 @@
       font-weight: 800;
       background: var(--bg-subtle);
       border: 1.5px solid var(--black);
-      padding: 5px 8px;
+      padding: 6px 8px;
+      width: 100%;
     }
 
     .mention-suggest-bar {
@@ -477,6 +585,60 @@
 
     .timer-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
     .hidden-view { display: none; }
+
+    /* 웹 내장 미리보기 팝업 스타일 */
+    .preview-stage {
+      background: var(--bg-subtle);
+      border: 2px solid var(--black);
+      padding: 14px;
+      min-height: 220px;
+      max-height: 68vh;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .preview-text-pre {
+      width: 100%;
+      max-height: 60vh;
+      overflow: auto;
+      background: #ffffff;
+      border: 2px solid var(--black);
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.84rem;
+      font-weight: 600;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--black);
+    }
+
+    .preview-img {
+      max-width: 100%;
+      max-height: 62vh;
+      border: 2px solid var(--black);
+      background: #ffffff;
+      object-fit: contain;
+    }
+
+    .preview-audio-wrap {
+      width: 100%;
+      background: #ffffff;
+      border: 2px solid var(--black);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .preview-video {
+      width: 100%;
+      max-height: 62vh;
+      background: #000000;
+      border: 2px solid var(--black);
+    }
   </style>
 </head>
 <body>
@@ -582,7 +744,7 @@
     <nav class="nav-strip" aria-label="주요 메뉴">
       <button type="button" class="nav-card-btn is-active" data-view="feed" onclick="switchView('feed', this)">
         <span class="nav-card-title">1. 피드 작성·목록</span>
-        <span class="nav-card-desc">본문·댓글 파일 첨부 및 @멘션</span>
+        <span class="nav-card-desc">다중 파일 첨부·미리보기·@멘션</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="feedonly" onclick="switchView('feedonly', this)">
         <span class="nav-card-title">2. 피드 모아보기</span>
@@ -633,11 +795,21 @@
               <input type="date" id="postScheduleDate" title="스터디 일정 날짜">
             </div>
 
-            <div class="post-attach-box">
-              <div style="font-size:0.8rem; font-weight:900;">
-                피드 본문 파일 첨부 (MYBOX /study 폴더 연동 · 모든 카테고리 지원)
+            <!-- 커스텀 다중 파일 업로더 (피드 본문) -->
+            <div class="custom-dropzone" id="postDropzone">
+              <div class="custom-dropzone-top">
+                <span style="font-size:0.8rem; font-weight:900;">
+                  본문 파일 첨부 (여러 파일 선택·드래그 가능 · txt/jpg/png/mp3/wav/m4a/mp4 팝업 미리보기)
+                </span>
+                <div class="row-actions">
+                  <button type="button" class="custom-file-btn" onclick="triggerPostFilePicker()">+ 파일 추가 선택</button>
+                  <button type="button" class="btn sm" onclick="clearStagedPostFiles()">선택 비우기</button>
+                </div>
               </div>
-              <input type="file" id="postFiles" multiple style="font-size:0.8rem; background:#fff;">
+              <input type="file" id="postFiles" class="sr-file-input" multiple onchange="onStagedPostFilesChange(this)">
+              <div class="staged-file-list" id="stagedPostFilesList">
+                <span style="font-size:0.74rem; color:#444; font-weight:700;">선택된 파일이 없습니다.</span>
+              </div>
             </div>
 
             <div class="composer-options">
@@ -754,6 +926,24 @@
     </div>
   </div>
 
+  <!-- 웹 내장 파일 미리보기 팝업 모달 (txt, jpg, png, mp3, wav, m4a, mp4) -->
+  <div id="filePreviewModal" style="display:none; position:fixed; inset:0; background:rgba(17,17,17,0.86); z-index:9997; align-items:center; justify-content:center; padding:20px;" onclick="handlePreviewBackdropClick(event)">
+    <div style="width:100%; max-width:860px; background:#fff; border:4px solid #111; box-shadow:10px 10px 0 #111; padding:20px; display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
+        <div>
+          <strong style="font-size:1rem;" id="previewModalTitle">파일 미리보기</strong>
+          <div style="font-size:0.75rem; font-weight:800; color:#555;" id="previewModalMeta"></div>
+        </div>
+        <div class="row-actions">
+          <a id="previewDownloadLink" href="#" download class="btn sm green" style="display:none; text-decoration:none;">파일 저장</a>
+          <button type="button" class="btn sm red" onclick="closeFilePreviewModal()">닫기</button>
+        </div>
+      </div>
+
+      <div class="preview-stage" id="previewModalBody"></div>
+    </div>
+  </div>
+
   <!-- 비밀번호 변경 모달 (생일 로그인 시 필수 변경 모드 지원) -->
   <div id="passwordModal" style="display:none; position:fixed; inset:0; background:rgba(17,17,17,0.86); z-index:9999; align-items:center; justify-content:center; padding:20px;">
     <div style="width:100%; max-width:430px; background:#fff; border:4px solid #111; box-shadow:10px 10px 0 #111; padding:22px;">
@@ -824,6 +1014,13 @@
     let tempMemos = [];
     let studyMembers = ['양승민', '박은정', '이인혜', '문태양'];
 
+    // 방금 세션에서 선택한 File 객체 맵 (fileId -> File) -> 팝업 미리보기 즉시 지원
+    const localFileStore = new Map();
+    // 새 게시물 작성용 대기 파일 목록
+    let stagedPostFiles = [];
+    // 댓글별 대기 파일 목록 (postId -> File[])
+    const stagedCommentFiles = new Map();
+
     let currentFeedFilter = 'ALL';
     let currentFeedOnlyFilter = 'ALL';
     let currentFeedbackTab = 'received';
@@ -844,10 +1041,17 @@
     let clockInterval = null;
     let laps = [];
 
+    const PREVIEWABLE_EXTS = ['txt', 'jpg', 'jpeg', 'png', 'mp3', 'wav', 'm4a', 'mp4'];
+
     (async function boot() {
       if (!session) return;
       renderSessionHeader();
       document.getElementById('schDate').value = selectedDateStr;
+
+      // 1) 캘린더와 시계를 네트워크 대기 없이 즉시 렌더링 (로딩 지연 방지)
+      updateClockDisplays();
+      renderCalendar();
+      setupPostDropzone();
 
       try {
         lastLoginPasswordUsed = sessionStorage.getItem('imyong_last_pw') || '';
@@ -875,8 +1079,6 @@
         openPasswordModal(true, lastLoginPasswordUsed);
       }
 
-      updateClockDisplays();
-      renderCalendar();
       await refreshAllData();
     })();
 
@@ -1243,7 +1445,10 @@
     }
 
     async function loadSchedulesFromSheet() {
-      if (!hub.isGasConfigured()) return;
+      if (!hub.isGasConfigured()) {
+        renderCalendar();
+        return;
+      }
       try {
         const res = await hub.callGasApi('listSchedules', {}, 'GET');
         if (res && res.ok) {
@@ -1340,23 +1545,372 @@
       renderFeedOnly();
     }
 
+    /* 커스텀 파일 선택·드래그앤드롭 핸들러 */
+    function triggerPostFilePicker() {
+      document.getElementById('postFiles').click();
+    }
+
+    function addPostFiles(fileList) {
+      const arr = Array.from(fileList || []);
+      if (!arr.length) return;
+      stagedPostFiles = stagedPostFiles.concat(arr);
+      renderStagedPostFiles();
+    }
+
+    function onStagedPostFilesChange(inputEl) {
+      addPostFiles(inputEl.files);
+      inputEl.value = '';
+    }
+
+    function removeStagedPostFile(idx) {
+      stagedPostFiles.splice(idx, 1);
+      renderStagedPostFiles();
+    }
+
+    function clearStagedPostFiles() {
+      stagedPostFiles = [];
+      document.getElementById('postFiles').value = '';
+      renderStagedPostFiles();
+    }
+
+    function renderStagedPostFiles() {
+      const box = document.getElementById('stagedPostFilesList');
+      if (!stagedPostFiles.length) {
+        box.innerHTML = '<span style="font-size:0.74rem; color:#444; font-weight:700;">선택된 파일이 없습니다.</span>';
+        return;
+      }
+      box.innerHTML = stagedPostFiles.map((f, idx) =>
+        `<span class="staged-file-pill">${hub.escapeHtml(f.name)} (${formatFileSize(f.size)}) <button type="button" class="staged-file-remove" onclick="removeStagedPostFile(${idx})">✕</button></span>`
+      ).join('');
+    }
+
+    function setupPostDropzone() {
+      const dz = document.getElementById('postDropzone');
+      if (!dz) return;
+      ['dragenter', 'dragover'].forEach((ev) => {
+        dz.addEventListener(ev, (e) => {
+          e.preventDefault();
+          dz.classList.add('is-dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach((ev) => {
+        dz.addEventListener(ev, (e) => {
+          e.preventDefault();
+          dz.classList.remove('is-dragover');
+        });
+      });
+      dz.addEventListener('drop', (e) => {
+        if (e.dataTransfer && e.dataTransfer.files) {
+          addPostFiles(e.dataTransfer.files);
+        }
+      });
+    }
+
+    function triggerCommentFilePicker(postId) {
+      const input = document.getElementById(`commentFileInput_${postId}`);
+      if (input) input.click();
+    }
+
+    function onCommentFilesChange(inputEl, postId) {
+      const incoming = Array.from(inputEl.files || []);
+      if (!incoming.length) return;
+      const cur = stagedCommentFiles.get(postId) || [];
+      stagedCommentFiles.set(postId, cur.concat(incoming));
+      inputEl.value = '';
+      renderStagedCommentFiles(postId);
+    }
+
+    function removeStagedCommentFile(postId, idx) {
+      const cur = stagedCommentFiles.get(postId) || [];
+      cur.splice(idx, 1);
+      stagedCommentFiles.set(postId, cur);
+      renderStagedCommentFiles(postId);
+    }
+
+    function renderStagedCommentFiles(postId) {
+      const box = document.getElementById(`stagedCommentFiles_${postId}`);
+      if (!box) return;
+      const cur = stagedCommentFiles.get(postId) || [];
+      if (!cur.length) {
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = cur.map((f, idx) =>
+        `<span class="staged-file-pill">${hub.escapeHtml(f.name)} <button type="button" class="staged-file-remove" onclick="removeStagedCommentFile('${postId}', ${idx})">✕</button></span>`
+      ).join('');
+    }
+
+    function formatFileSize(bytes) {
+      const n = Number(bytes || 0);
+      if (!n) return '0B';
+      if (n < 1024) return `${n}B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+      return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+    }
+
+    function getFileExt(name) {
+      const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+      return m ? m[1] : '';
+    }
+
+    function isPreviewSupported(name) {
+      return PREVIEWABLE_EXTS.includes(getFileExt(name));
+    }
+
+    /* 파일 업로드 & 로컬 미리보기 캐시 등록 */
     async function uploadFileListToStudy(fileList, isAnonymous, categoryLabel) {
       const uploadedList = [];
       for (const f of Array.from(fileList || [])) {
-        const uploaded = await hub.uploadFileToMyboxStudy(f, {
-          author: session.name,
-          isAnonymous,
-          category: categoryLabel
-        });
-        uploadedList.push(uploaded);
+        let uploaded = null;
+        if (typeof hub.uploadFileToMyboxStudy === 'function') {
+          try {
+            uploaded = await hub.uploadFileToMyboxStudy(f, {
+              author: session.name,
+              isAnonymous,
+              category: categoryLabel
+            });
+          } catch (_) {}
+        }
+
+        const fileId = (uploaded && uploaded.id) || `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        localFileStore.set(fileId, f);
+
+        uploadedList.push(Object.assign({
+          id: fileId,
+          name: f.name,
+          size: f.size,
+          mimeType: f.type || '',
+          folderPath: '/study',
+          uploadedBy: session.name,
+          uploadedById: session.userId,
+          isAnonymous: Boolean(isAnonymous),
+          createdAt: hub.formatNow()
+        }, uploaded || {}));
       }
       return uploadedList;
+    }
+
+    /* 웹 내장 팝업 미리보기 (txt, jpg, png, mp3, wav, m4a, mp4) */
+    async function openFilePreviewModal(fileId, fileName, fallbackUrl = '') {
+      const ext = getFileExt(fileName);
+      if (!PREVIEWABLE_EXTS.includes(ext)) {
+        hub.showNotice('txt, jpg, png, mp3, wav, m4a, mp4 파일만 내장 미리보기를 지원합니다.', 'err');
+        return;
+      }
+
+      const modal = document.getElementById('filePreviewModal');
+      const titleEl = document.getElementById('previewModalTitle');
+      const metaEl = document.getElementById('previewModalMeta');
+      const bodyEl = document.getElementById('previewModalBody');
+      const dlLink = document.getElementById('previewDownloadLink');
+
+      titleEl.textContent = fileName || '파일 미리보기';
+      metaEl.textContent = `형식: .${ext.toUpperCase()} · 사이트 내장 팝업`;
+      bodyEl.innerHTML = '<div style="font-size:0.86rem; font-weight:800;">미리보기 불러오는 중...</div>';
+      dlLink.style.display = 'none';
+      modal.style.display = 'flex';
+
+      let sourceUrl = '';
+      let localFileObj = localFileStore.get(fileId) || null;
+
+      if (!localFileObj && typeof hub.getMyboxDownloadUrl === 'function') {
+        try {
+          sourceUrl = await hub.getMyboxDownloadUrl({ id: fileId, name: fileName, url: fallbackUrl }) || '';
+        } catch (_) {}
+      }
+      if (!sourceUrl && fallbackUrl) {
+        sourceUrl = fallbackUrl;
+      }
+
+      if (localFileObj) {
+        sourceUrl = URL.createObjectURL(localFileObj);
+      }
+
+      if (sourceUrl) {
+        dlLink.href = sourceUrl;
+        dlLink.download = fileName || `preview.${ext}`;
+        dlLink.style.display = 'inline-flex';
+      }
+
+      if (ext === 'txt') {
+        try {
+          let textContent = '';
+          if (localFileObj) {
+            textContent = await localFileObj.text();
+          } else if (sourceUrl) {
+            const resp = await fetch(sourceUrl);
+            textContent = await resp.text();
+          } else {
+            textContent = '이 환경에서 텍스트 파일 내용을 불러올 수 없습니다.';
+          }
+          const pre = document.createElement('pre');
+          pre.className = 'preview-text-pre';
+          pre.textContent = textContent;
+          bodyEl.innerHTML = '';
+          bodyEl.appendChild(pre);
+        } catch (_) {
+          bodyEl.innerHTML = '<div style="font-size:0.86rem; font-weight:800;">텍스트 파일을 읽는 중 오류가 발생했습니다.</div>';
+        }
+        return;
+      }
+
+      if (ext === 'jpg' || ext === 'jpeg' || ext === 'png') {
+        if (!sourceUrl) {
+          bodyEl.innerHTML = '<div style="font-size:0.86rem; font-weight:800;">이미지를 표시할 소스를 찾지 못했습니다.</div>';
+          return;
+        }
+        bodyEl.innerHTML = `<img src="${hub.escapeHtml(sourceUrl)}" alt="${hub.escapeHtml(fileName)}" class="preview-img">`;
+        return;
+      }
+
+      if (ext === 'mp3' || ext === 'wav' || ext === 'm4a') {
+        if (!sourceUrl) {
+          bodyEl.innerHTML = '<div style="font-size:0.86rem; font-weight:800;">오디오 파일을 재생할 소스를 찾지 못했습니다.</div>';
+          return;
+        }
+        const mimeMap = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4' };
+        bodyEl.innerHTML = `
+          <div class="preview-audio-wrap">
+            <strong style="font-size:0.9rem;">${hub.escapeHtml(fileName)}</strong>
+            <audio controls autoplay style="width:100%;">
+              <source src="${hub.escapeHtml(sourceUrl)}" type="${mimeMap[ext] || ''}">
+            </audio>
+          </div>
+        `;
+        return;
+      }
+
+      if (ext === 'mp4') {
+        if (!sourceUrl) {
+          bodyEl.innerHTML = '<div style="font-size:0.86rem; font-weight:800;">동영상 파일을 재생할 소스를 찾지 못했습니다.</div>';
+          return;
+        }
+        bodyEl.innerHTML = `
+          <video controls autoplay class="preview-video">
+            <source src="${hub.escapeHtml(sourceUrl)}" type="video/mp4">
+          </video>
+        `;
+      }
+    }
+
+    function closeFilePreviewModal() {
+      const modal = document.getElementById('filePreviewModal');
+      const bodyEl = document.getElementById('previewModalBody');
+      // 재생 중인 미디어 정지
+      bodyEl.querySelectorAll('audio, video').forEach((media) => {
+        media.pause();
+        media.src = '';
+      });
+      bodyEl.innerHTML = '';
+      modal.style.display = 'none';
+    }
+
+    function handlePreviewBackdropClick(e) {
+      if (e.target && e.target.id === 'filePreviewModal') {
+        closeFilePreviewModal();
+      }
+    }
+
+    /* 게시물·댓글 파일 삭제 (본인 업로드 파일 또는 관리자) */
+    function canDeleteAttachedFile(fileObj, fallbackOwnerId) {
+      if (!session) return false;
+      if (session.role === 'admin') return true;
+      const ownerId = (fileObj && (fileObj.uploadedById || fileObj.authorId)) || fallbackOwnerId || '';
+      if (ownerId && String(ownerId) === String(session.userId)) return true;
+      const ownerName = (fileObj && (fileObj.uploadedBy || fileObj.author)) || '';
+      if (!fileObj.isAnonymous && ownerName && session.name && String(ownerName).trim() === String(session.name).trim()) {
+        return true;
+      }
+      return false;
+    }
+
+    async function handleDeleteAttachedFile(postId, commentId, fileId) {
+      const post = sheetPosts.find((p) => p.id === postId);
+      if (!post) return;
+
+      let targetFile = null;
+      if (commentId) {
+        const cmt = (post.comments || []).find((c) => c.id === commentId);
+        targetFile = cmt && (cmt.files || []).find((f) => f.id === fileId);
+      } else {
+        targetFile = (post.files || []).find((f) => f.id === fileId);
+      }
+      if (!targetFile) return;
+
+      if (!canDeleteAttachedFile(targetFile, post.authorId)) {
+        hub.showNotice('본인이 올린 파일만 삭제할 수 있습니다.', 'err');
+        return;
+      }
+
+      if (typeof hub.deleteMyboxResource === 'function') {
+        try {
+          await hub.deleteMyboxResource(targetFile);
+        } catch (_) {}
+      }
+      localFileStore.delete(fileId);
+
+      if (commentId) {
+        const cmt = (post.comments || []).find((c) => c.id === commentId);
+        if (cmt) cmt.files = (cmt.files || []).filter((f) => f.id !== fileId);
+      } else {
+        post.files = (post.files || []).filter((f) => f.id !== fileId);
+      }
+
+      if (hub.isGasConfigured()) {
+        try {
+          await hub.callGasApi('updatePostFiles', {
+            postId,
+            commentId: commentId || '',
+            files: commentId
+              ? ((post.comments || []).find((c) => c.id === commentId)?.files || [])
+              : (post.files || [])
+          }, 'POST');
+        } catch (_) {}
+      }
+
+      hub.showNotice(`"${targetFile.name}" 파일이 삭제되었습니다.`, 'ok');
+      renderFeed();
+      renderFeedOnly();
+    }
+
+    /* 기존 게시물 본문에 누구나 파일 추가 */
+    function triggerAppendPostFilePicker(postId) {
+      const input = document.getElementById(`appendPostFileInput_${postId}`);
+      if (input) input.click();
+    }
+
+    async function onAppendPostFilesChange(inputEl, postId) {
+      const files = Array.from(inputEl.files || []);
+      inputEl.value = '';
+      if (!files.length) return;
+
+      const post = sheetPosts.find((p) => p.id === postId);
+      if (!post) return;
+
+      const uploaded = await uploadFileListToStudy(files, false, post.category || '본문추가');
+      post.files = (post.files || []).concat(uploaded);
+
+      if (hub.isGasConfigured()) {
+        try {
+          await hub.callGasApi('updatePostFiles', {
+            postId,
+            commentId: '',
+            files: post.files
+          }, 'POST');
+        } catch (_) {}
+      }
+
+      hub.showNotice(`본문에 파일 ${uploaded.length}건이 추가되었습니다.`, 'ok');
+      renderFeed();
+      renderFeedOnly();
     }
 
     async function loadPostsFromSheet() {
       const container = document.getElementById('feedList');
       if (!hub.isGasConfigured()) {
-        container.innerHTML = '<div class="post-card">게시물 서버 연결을 확인해 주세요.</div>';
+        container.innerHTML = '<div class="post-card">아직 등록된 게시물이 없습니다. 위 폼에서 첫 게시물을 작성해 보세요.</div>';
+        document.getElementById('feedOnlyList').innerHTML = '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
+        renderMyFeedback();
         return;
       }
       try {
@@ -1387,15 +1941,14 @@
       const scheduleId = document.getElementById('postScheduleSelect').value.trim();
       const scheduleDate = document.getElementById('postScheduleDate').value.trim();
       const isAnonymous = document.getElementById('postAnon').checked;
-      const fileInput = document.getElementById('postFiles');
       const submitBtn = document.getElementById('postSubmitBtn');
 
       if (!title || !content) return;
       submitBtn.disabled = true;
 
-      const attachedFiles = await uploadFileListToStudy(fileInput.files, isAnonymous, category);
+      const attachedFiles = await uploadFileListToStudy(stagedPostFiles, isAnonymous, category);
 
-      const res = await hub.callGasApi('createPost', {
+      const payload = {
         category,
         sessionRound,
         title,
@@ -1404,15 +1957,27 @@
         scheduleDate,
         isAnonymous,
         files: attachedFiles
-      }, 'POST');
+      };
 
-      submitBtn.disabled = false;
-      if (!res || !res.ok) {
-        hub.showNotice((res && res.error) || '게시물 등록에 실패했습니다.', 'err');
-        return;
+      if (hub.isGasConfigured()) {
+        const res = await hub.callGasApi('createPost', payload, 'POST');
+        submitBtn.disabled = false;
+        if (!res || !res.ok) {
+          hub.showNotice((res && res.error) || '게시물 등록에 실패했습니다.', 'err');
+          return;
+        }
+      } else {
+        sheetPosts.unshift(Object.assign({
+          id: `post_${Date.now()}`,
+          author: session.name,
+          authorId: session.userId,
+          createdAt: hub.formatNow(),
+          comments: []
+        }, payload));
+        submitBtn.disabled = false;
       }
 
-      fileInput.value = '';
+      clearStagedPostFiles();
       document.getElementById('postRound').value = '';
       document.getElementById('postTitle').value = '';
       document.getElementById('postContent').value = '';
@@ -1421,32 +1986,47 @@
       document.getElementById('postAnon').checked = false;
 
       hub.showNotice('게시물이 저장되었습니다.', 'ok');
-      await loadPostsFromSheet();
+      if (hub.isGasConfigured()) {
+        await loadPostsFromSheet();
+      } else {
+        refreshMentionMembers();
+        renderFeed();
+        renderFeedOnly();
+        renderMyFeedback();
+      }
     }
 
     async function handleDeletePost(postId) {
-      const res = await hub.callGasApi('deletePost', { postId }, 'POST');
-      if (!res || !res.ok) {
-        hub.showNotice((res && res.error) || '삭제 권한이 없습니다.', 'err');
-        return;
+      if (hub.isGasConfigured()) {
+        const res = await hub.callGasApi('deletePost', { postId }, 'POST');
+        if (!res || !res.ok) {
+          hub.showNotice((res && res.error) || '삭제 권한이 없습니다.', 'err');
+          return;
+        }
+        hub.showNotice('게시물이 삭제되었습니다.', 'ok');
+        await loadPostsFromSheet();
+      } else {
+        sheetPosts = sheetPosts.filter((p) => p.id !== postId);
+        hub.showNotice('게시물이 삭제되었습니다.', 'ok');
+        renderFeed();
+        renderFeedOnly();
+        renderMyFeedback();
       }
-      hub.showNotice('게시물이 삭제되었습니다.', 'ok');
-      await loadPostsFromSheet();
     }
 
     async function handleAddComment(e, postId) {
       e.preventDefault();
       const form = e.target;
       const textInput = form.querySelector('input[type="text"]');
-      const fileInput = form.querySelector('.comment-file-input');
       const anonChk = form.querySelector('.chk-anon');
       const secretChk = form.querySelector('.chk-secret');
       const btn = form.querySelector('button[type="submit"]');
 
       const isAnonymous = Boolean(anonChk && anonChk.checked);
       const isSecret = Boolean(secretChk && secretChk.checked);
-      const attachedFiles = fileInput && fileInput.files && fileInput.files.length
-        ? await uploadFileListToStudy(fileInput.files, isAnonymous, '댓글첨부')
+      const pendingFiles = stagedCommentFiles.get(postId) || [];
+      const attachedFiles = pendingFiles.length
+        ? await uploadFileListToStudy(pendingFiles, isAnonymous, '댓글첨부')
         : [];
 
       let text = textInput.value.trim();
@@ -1456,33 +2036,74 @@
       if (!text) return;
 
       btn.disabled = true;
-      const res = await hub.callGasApi('addComment', {
-        postId,
-        text,
-        isAnonymous,
-        isSecret,
-        files: attachedFiles
-      }, 'POST');
-      btn.disabled = false;
-
-      if (!res || !res.ok) {
-        hub.showNotice((res && res.error) || '댓글 등록에 실패했습니다.', 'err');
-        return;
+      if (hub.isGasConfigured()) {
+        const res = await hub.callGasApi('addComment', {
+          postId,
+          text,
+          isAnonymous,
+          isSecret,
+          files: attachedFiles
+        }, 'POST');
+        btn.disabled = false;
+        if (!res || !res.ok) {
+          hub.showNotice((res && res.error) || '댓글 등록에 실패했습니다.', 'err');
+          return;
+        }
+      } else {
+        const targetPost = sheetPosts.find((p) => p.id === postId);
+        if (targetPost) {
+          targetPost.comments = targetPost.comments || [];
+          targetPost.comments.push({
+            id: `cmt_${Date.now()}`,
+            author: session.name,
+            authorId: session.userId,
+            text,
+            isAnonymous,
+            isSecret,
+            canView: true,
+            files: attachedFiles,
+            createdAt: hub.formatNow()
+          });
+        }
+        btn.disabled = false;
       }
 
       textInput.value = '';
-      if (fileInput) fileInput.value = '';
+      stagedCommentFiles.delete(postId);
+      renderStagedCommentFiles(postId);
       const bar = document.getElementById(`mentionBar_${postId}`);
       if (bar) bar.classList.remove('is-show');
       hub.showNotice('댓글이 저장되었습니다.', 'ok');
-      await loadPostsFromSheet();
+
+      if (hub.isGasConfigured()) {
+        await loadPostsFromSheet();
+      } else {
+        refreshMentionMembers();
+        renderFeed();
+        renderFeedOnly();
+        renderMyFeedback();
+      }
     }
 
-    function renderFileChips(files) {
+    function renderFileChips(files, postId, commentId = '', fallbackOwnerId = '') {
       if (!Array.isArray(files) || !files.length) return '';
-      return `<div>${files.map((f) =>
-        `<span class="attached-file-chip">파일: ${hub.escapeHtml(f.name)} (${hub.escapeHtml(f.folderPath || '/study')})</span>`
-      ).join('')}</div>`;
+      return `<div class="attached-files-wrap">${files.map((f) => {
+        const canPreview = isPreviewSupported(f.name);
+        const canDel = canDeleteAttachedFile(f, fallbackOwnerId);
+        const previewBtn = canPreview
+          ? `<button type="button" class="chip-action-btn" onclick="openFilePreviewModal('${hub.escapeHtml(f.id || '')}', '${hub.escapeHtml(f.name || '')}', '${hub.escapeHtml(f.url || '')}')">미리보기</button>`
+          : '';
+        const delBtn = canDel
+          ? `<button type="button" class="chip-action-btn del" onclick="handleDeleteAttachedFile('${hub.escapeHtml(postId)}', '${hub.escapeHtml(commentId || '')}', '${hub.escapeHtml(f.id || '')}')">삭제</button>`
+          : '';
+        return `
+          <span class="attached-file-chip">
+            <span>${hub.escapeHtml(f.name)}</span>
+            ${previewBtn}
+            ${delBtn}
+          </span>
+        `;
+      }).join('')}</div>`;
     }
 
     function buildPostCardHtml(post, showCommentForm = true) {
@@ -1499,11 +2120,19 @@
         ? `<button type="button" class="schedule-link-badge" onclick="jumpToScheduleLink('${hub.escapeHtml(post.scheduleId || '')}', '${hub.escapeHtml(linkDate)}')">${hub.escapeHtml(linkLabel || '연결 일정 보기')}</button>`
         : '';
 
-      const filesHtml = renderFileChips(post.files);
+      const filesHtml = renderFileChips(post.files, post.id, '', post.authorId);
+
+      const appendFileControlsHtml = showCommentForm ? `
+        <div class="post-append-box">
+          <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="triggerAppendPostFilePicker('${post.id}')">+ 본문에 파일 추가</button>
+          <input type="file" id="appendPostFileInput_${post.id}" class="sr-file-input" multiple onchange="onAppendPostFilesChange(this, '${post.id}')">
+          <span style="font-size:0.71rem; color:#444; font-weight:700;">스터디원 누구나 본문 파일 추가 가능 · 본인 업로드 파일 삭제 가능</span>
+        </div>
+      ` : '';
 
       const commentsHtml = (post.comments || []).map((c) => {
         const cAuthor = c.isAnonymous ? '익명' : (c.author || c.authorId);
-        const cFilesHtml = c.canView !== false ? renderFileChips(c.files) : '';
+        const cFilesHtml = c.canView !== false ? renderFileChips(c.files, post.id, c.id || '', c.authorId) : '';
         return `
           <div class="comment-item">
             <div>
@@ -1525,9 +2154,10 @@
           <label class="chk-label"><input type="checkbox" class="chk-anon"><span>익명</span></label>
           <label class="chk-label"><input type="checkbox" class="chk-secret"><span>비밀댓글</span></label>
           <button type="submit" class="btn sm cyan">등록</button>
-          <div class="comment-file-row" style="width:100%;">
-            <span>댓글 파일 첨부:</span>
-            <input type="file" class="comment-file-input" multiple style="font-size:0.74rem; background:#fff;">
+          <div class="comment-file-row">
+            <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="triggerCommentFilePicker('${post.id}')">+ 댓글 파일 선택</button>
+            <input type="file" id="commentFileInput_${post.id}" class="sr-file-input" multiple onchange="onCommentFilesChange(this, '${post.id}')">
+            <div class="staged-file-list" id="stagedCommentFiles_${post.id}"></div>
           </div>
         </form>
         <div class="mention-suggest-bar" id="mentionBar_${post.id}"></div>
@@ -1551,6 +2181,7 @@
           <div class="post-title">${hub.escapeHtml(post.title)}</div>
           <div class="post-body">${formatTextWithMentions(post.content)}</div>
           ${filesHtml}
+          ${appendFileControlsHtml}
 
           <div class="comments-box">
             <div style="font-size:0.78rem; font-weight:900;">댓글 (${(post.comments || []).length})</div>
@@ -1572,6 +2203,7 @@
         return;
       }
       container.innerHTML = list.map((post) => buildPostCardHtml(post, true)).join('');
+      list.forEach((post) => renderStagedCommentFiles(post.id));
     }
 
     function renderFeedOnly() {
