@@ -4,9 +4,6 @@
   const AUTH_STORAGE_KEY = 'libteacher_study_session_v2';
   const MYBOX_INDEX_DATA_KEY = 'mybox_files_index';
   const LOCAL_CACHE_PREFIX = 'libteacher_cache_v2_';
-
-  const MYBOX_PAT = 'mbx_pat_fe0bca5ee2f04738ac1f8a001fbb9d1c';
-  const MYBOX_BASE_URL = 'https://open-api.mybox.naver.com';
   const MYBOX_FOLDER_PATH = '/study';
 
   function getSession() {
@@ -187,13 +184,7 @@
     return callGasApi('deleteSchedule', { id }, 'POST');
   }
 
-  /* ==================== 4. 네이버 마이박스 API + 불러올 경로 저장 ==================== */
-  function myboxHeaders(extra = {}) {
-    return Object.assign({
-      'Authorization': `Bearer ${MYBOX_PAT}`
-    }, extra);
-  }
-
+  /* ==================== 4. 네이버 마이박스 API (GAS 프록시 연동) ==================== */
   function fileToBase64(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -202,209 +193,171 @@
         const commaIdx = result.indexOf(',');
         resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
       };
-      reader.onerror = () => reject(new Error('파일 인코딩 실패'));
+      reader.onerror = () => reject(new Error('파일을 읽지 못했습니다.'));
       reader.readAsDataURL(file);
     });
   }
 
   async function uploadFileToMyboxStudy(file, meta = {}) {
+    if (!isGasConfigured()) {
+      throw new Error('GAS 웹 앱 URL이 설정되지 않았습니다.');
+    }
+
     const s = getSession();
-    const fileName = file.name;
-    const fileSize = Number(file.size || 0);
-    const mimeType = file.type || 'application/octet-stream';
     const folderPath = meta.folderPath || MYBOX_FOLDER_PATH;
+    const base64Data = await fileToBase64(file);
 
-    let resourceId = '';
-    let savedPath = `${folderPath.replace(/\/$/, '')}/${fileName}`;
-    let uploadMode = '';
+    const res = await callGasApi('proxyMyboxUpload', {
+      fileName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      base64Data: base64Data,
+      folderPath: folderPath,
+      isOverwrite: true,
+      isAnonymous: Boolean(meta.isAnonymous),
+      category: meta.category || '스터디',
+      slot: meta.slot || ''
+    }, 'POST');
 
-    // 1차: 브라우저에서 네이버 마이박스 Open API 직접 호출
-    try {
-      const createRes = await fetch(`${MYBOX_BASE_URL}/v1/drive/files`, {
-        method: 'POST',
-        headers: myboxHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          fileName,
-          fileSize,
-          isOverwrite: false
-        })
-      });
-
-      if (createRes.ok) {
-        const created = await createRes.json();
-        if (created && created.uploadUrl) {
-          const formData = new FormData();
-          const sliceStart = created.offset && created.offset > 0 ? created.offset : 0;
-          const payloadBlob = sliceStart > 0 ? file.slice(sliceStart) : file;
-          formData.append('Filedata', payloadBlob, fileName);
-
-          const upRes = await fetch(created.uploadUrl, {
-            method: 'POST',
-            headers: myboxHeaders(),
-            body: formData
-          });
-
-          if (upRes.ok) {
-            const upData = await upRes.json().catch(() => ({}));
-            resourceId = String(upData.resourceId || upData.fileId || upData.id || '');
-            if (upData.path) savedPath = String(upData.path);
-            uploadMode = 'direct_mybox';
-          }
-        }
-      }
-    } catch (_) {
-      // 브라우저 CORS 제한 시 2차 GAS 프록시로 자동 전환
+    if (!res || !res.ok || !res.resourceId) {
+      throw new Error((res && res.error) || '네이버 마이박스 파일 업로드에 실패했습니다.');
     }
 
-    // 2차: GAS 서버 프록시(UrlFetchApp)를 통한 Mybox 업로드
-    if (!resourceId && isGasConfigured()) {
-      const base64Data = await fileToBase64(file);
-      const proxyRes = await callGasApi('proxyMyboxUpload', {
-        fileName,
-        mimeType,
-        base64Data,
-        folderPath,
-        isOverwrite: false
-      }, 'POST');
-
-      if (!proxyRes || !proxyRes.ok) {
-        throw new Error((proxyRes && proxyRes.error) || '네이버 마이박스 업로드에 실패했습니다.');
-      }
-      resourceId = String(proxyRes.resourceId || proxyRes.fileId || '');
-      if (proxyRes.path) savedPath = String(proxyRes.path);
-      uploadMode = 'gas_proxy_mybox';
-    }
-
-    if (!resourceId) {
-      throw new Error('Mybox 리소스 ID를 발급받지 못했습니다. GAS_WEBAPP_URL 및 토큰을 확인해 주세요.');
-    }
-
-    // 나중에 다시 불러올 수 있도록 경로(path, folderPath)와 resourceId를 함께 기록
-    const fileRecord = {
+    const resourceId = String(res.resourceId || res.fileId || res.id).trim();
+    const fileRecord = Object.assign({
       id: resourceId,
-      resourceId,
+      resourceId: resourceId,
       fileId: resourceId,
-      name: fileName,
-      size: fileSize,
-      mimeType,
-      folderPath,
-      path: savedPath,
+      name: file.name,
+      size: Number(file.size || 0),
+      mimeType: file.type || 'application/octet-stream',
+      folderPath: folderPath,
+      path: res.path || `${folderPath.replace(/\/$/, '')}/${file.name}`,
       storage: 'naver_mybox',
-      uploadMode,
       uploadedBy: (s && s.name) || meta.author || '스터디원',
+      uploadedById: (s && s.userId) || '',
       authorId: (s && s.userId) || '',
       isAnonymous: Boolean(meta.isAnonymous),
       category: meta.category || '스터디',
+      slot: meta.slot || '',
       createdAt: formatNow()
-    };
+    }, res, {
+      id: resourceId,
+      resourceId: resourceId,
+      fileId: resourceId
+    });
 
-    // user_data 시트의 mybox_files_index에도 경로 인덱스를 영구 저장
-    const existingList = (await loadUserDataKey(MYBOX_INDEX_DATA_KEY)) || [];
-    const nextList = [fileRecord].concat(
-      Array.isArray(existingList) ? existingList.filter((x) => x.resourceId !== resourceId) : []
-    );
-    await saveUserDataKey(MYBOX_INDEX_DATA_KEY, nextList);
+    try {
+      const existingList = (await loadUserDataKey(MYBOX_INDEX_DATA_KEY)) || [];
+      const nextList = [fileRecord].concat(
+        Array.isArray(existingList) ? existingList.filter((x) => x.resourceId !== resourceId) : []
+      );
+      await saveUserDataKey(MYBOX_INDEX_DATA_KEY, nextList);
+    } catch (_) {}
 
     return fileRecord;
   }
 
   async function getMyboxDownloadUrl(fileObj) {
-    const fileId = String((fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || '').trim();
-    if (!fileId) return '';
+    const fileId = String(
+      (fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || ''
+    ).trim();
+    if (!fileId || !isGasConfigured()) return '';
 
-    // 1차: 직접 조회
-    try {
-      const res = await fetch(`${MYBOX_BASE_URL}/v1/drive/files/${encodeURIComponent(fileId)}/download`, {
-        method: 'GET',
-        headers: myboxHeaders()
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.downloadUrl) {
-          return String(data.downloadUrl).trim();
-        }
-      }
-    } catch (_) {}
+    const res = await callGasApi('proxyMyboxDownloadUrl', {
+      fileId: fileId,
+      resourceId: fileId
+    }, 'POST');
 
-    // 2차: GAS 서버 프록시 조회
-    if (isGasConfigured()) {
-      const proxyRes = await callGasApi('proxyMyboxDownloadUrl', { fileId }, 'POST');
-      if (proxyRes && proxyRes.ok && proxyRes.downloadUrl) {
-        return String(proxyRes.downloadUrl).trim();
-      }
+    if (res && res.ok && res.downloadUrl) {
+      return String(res.downloadUrl).trim();
     }
-
     return '';
   }
 
-  async function renameMyboxResource(fileObj, newName) {
-    const resourceId = String((fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || '').trim();
-    const cleanName = String(newName || '').trim();
-    if (!resourceId || !cleanName) return { ok: false, error: '대상 파일 ID와 새 이름이 필요합니다.' };
+  async function getMyboxFileBlob(fileObj) {
+    const fileId = String(
+      (fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || ''
+    ).trim();
+    if (!fileId || !isGasConfigured()) return null;
 
-    let done = false;
+    const res = await callGasApi('proxyMyboxFileContent', {
+      fileId: fileId,
+      resourceId: fileId
+    }, 'POST');
+
+    if (!res || !res.ok || !res.base64Data) return null;
+    const bin = atob(res.base64Data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return {
+      blob: new Blob([bytes], { type: res.mimeType || 'application/octet-stream' }),
+      downloadUrl: res.downloadUrl || ''
+    };
+  }
+
+  async function renameMyboxResource(fileObj, newName) {
+    const resourceId = String(
+      (fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || ''
+    ).trim();
+    const cleanName = String(newName || '').trim();
+    if (!resourceId || !cleanName || !isGasConfigured()) {
+      return { ok: false, error: '대상 파일 ID와 새 이름이 필요합니다.' };
+    }
+
+    const res = await callGasApi('proxyMyboxRename', {
+      resourceId: resourceId,
+      name: cleanName
+    }, 'POST');
+
+    if (!res || !res.ok) {
+      return { ok: false, error: (res && res.error) || '이름 변경 실패' };
+    }
+
     try {
-      const res = await fetch(`${MYBOX_BASE_URL}/v1/drive/resources/${encodeURIComponent(resourceId)}/rename`, {
-        method: 'POST',
-        headers: myboxHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ name: cleanName })
-      });
-      if (res.ok) done = true;
+      const existingList = (await loadUserDataKey(MYBOX_INDEX_DATA_KEY)) || [];
+      if (Array.isArray(existingList)) {
+        const updated = existingList.map((item) => {
+          if (item.resourceId !== resourceId) return item;
+          const folder = item.folderPath || MYBOX_FOLDER_PATH;
+          return Object.assign({}, item, {
+            name: cleanName,
+            path: `${folder.replace(/\/$/, '')}/${cleanName}`
+          });
+        });
+        await saveUserDataKey(MYBOX_INDEX_DATA_KEY, updated);
+      }
     } catch (_) {}
 
-    if (!done && isGasConfigured()) {
-      const proxyRes = await callGasApi('proxyMyboxRename', { resourceId, name: cleanName }, 'POST');
-      if (!proxyRes || !proxyRes.ok) {
-        return { ok: false, error: (proxyRes && proxyRes.error) || '이름 변경 실패' };
-      }
-      done = true;
-    }
-
-    // 경로 인덱스 내 이름 및 path 갱신
-    const existingList = (await loadUserDataKey(MYBOX_INDEX_DATA_KEY)) || [];
-    if (Array.isArray(existingList)) {
-      const updated = existingList.map((item) => {
-        if (item.resourceId !== resourceId) return item;
-        const folder = item.folderPath || MYBOX_FOLDER_PATH;
-        return Object.assign({}, item, {
-          name: cleanName,
-          path: `${folder.replace(/\/$/, '')}/${cleanName}`
-        });
-      });
-      await saveUserDataKey(MYBOX_INDEX_DATA_KEY, updated);
-    }
-
-    return { ok: done, name: cleanName };
+    return { ok: true, name: cleanName };
   }
 
   async function deleteMyboxResource(fileObj) {
-    const resourceId = String((fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || '').trim();
-    if (!resourceId) return { ok: false, error: '대상 파일 ID가 필요합니다.' };
+    const resourceId = String(
+      (fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || ''
+    ).trim();
+    if (!resourceId || !isGasConfigured()) {
+      return { ok: false, error: '대상 파일 ID가 필요합니다.' };
+    }
 
-    let done = false;
+    const res = await callGasApi('proxyMyboxDelete', {
+      resourceId: resourceId
+    }, 'POST');
+
+    if (!res || !res.ok) {
+      return { ok: false, error: (res && res.error) || '삭제 실패' };
+    }
+
     try {
-      const res = await fetch(`${MYBOX_BASE_URL}/v1/drive/resources/${encodeURIComponent(resourceId)}`, {
-        method: 'DELETE',
-        headers: myboxHeaders()
-      });
-      if (res.ok) done = true;
+      const existingList = (await loadUserDataKey(MYBOX_INDEX_DATA_KEY)) || [];
+      if (Array.isArray(existingList)) {
+        const filtered = existingList.filter((item) => item.resourceId !== resourceId);
+        await saveUserDataKey(MYBOX_INDEX_DATA_KEY, filtered);
+      }
     } catch (_) {}
 
-    if (!done && isGasConfigured()) {
-      const proxyRes = await callGasApi('proxyMyboxDelete', { resourceId }, 'POST');
-      if (!proxyRes || !proxyRes.ok) {
-        return { ok: false, error: (proxyRes && proxyRes.error) || '삭제 실패' };
-      }
-      done = true;
-    }
-
-    const existingList = (await loadUserDataKey(MYBOX_INDEX_DATA_KEY)) || [];
-    if (Array.isArray(existingList)) {
-      const filtered = existingList.filter((item) => item.resourceId !== resourceId);
-      await saveUserDataKey(MYBOX_INDEX_DATA_KEY, filtered);
-    }
-
-    return { ok: done };
+    return { ok: true };
   }
 
   async function getSavedMyboxFileIndex() {
@@ -479,6 +432,7 @@
     deleteSchedule,
     uploadFileToMyboxStudy,
     getMyboxDownloadUrl,
+    getMyboxFileBlob,
     renameMyboxResource,
     deleteMyboxResource,
     getSavedMyboxFileIndex,
