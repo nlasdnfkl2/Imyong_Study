@@ -43,10 +43,22 @@ function createEmptyMemberSplitMap() {
   return map;
 }
 
+function ensureValidCalendarState() {
+  const fallback = new Date();
+  if (!Number.isFinite(calYear)) calYear = fallback.getFullYear();
+  if (!Number.isFinite(calMonth)) calMonth = fallback.getMonth();
+  while (calMonth < 0) { calMonth += 12; calYear -= 1; }
+  while (calMonth > 11) { calMonth -= 12; calYear += 1; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(selectedDateStr || ''))) {
+    selectedDateStr = hub.toDateYmd(fallback);
+  }
+}
+
 (async function boot() {
   if (!session) return;
   renderSessionHeader();
-  document.getElementById('schDate').value = selectedDateStr;
+  const schDateEl = document.getElementById('schDate');
+  if (schDateEl) schDateEl.value = selectedDateStr;
   updateClockDisplays();
   refreshRoundDropdowns();
   renderCalendar();
@@ -77,6 +89,12 @@ function createEmptyMemberSplitMap() {
   }
   await refreshAllData();
 })();
+
+window.addEventListener('DOMContentLoaded', () => {
+  if (typeof renderCalendar === 'function') {
+    renderCalendar();
+  }
+});
 
 async function refreshAllData() {
   await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet(), loadMemosFromSheet(), loadTempMemosFromSheet()]);
@@ -286,9 +304,9 @@ function extractMentionedNames(text) {
 const getSchedulesForDate = (ymdStr) => schedules.filter((s) => getOccurrenceIndexOnDate(s, ymdStr) > 0);
 
 function shiftMonth(delta) {
-  calMonth += delta;
-  if (calMonth < 0) { calMonth = 11; calYear -= 1; }
-  if (calMonth > 11) { calMonth = 0; calYear += 1; }
+  ensureValidCalendarState();
+  calMonth += Number(delta || 0);
+  ensureValidCalendarState();
   renderCalendar();
 }
 
@@ -302,16 +320,28 @@ function goToday() {
 function selectCalendarDate(ymdStr, focusScheduleId = '') {
   selectedDateStr = ymdStr;
   highlightedScheduleId = focusScheduleId || '';
-  const [y, m] = ymdStr.split('-').map(Number);
-  calYear = y; calMonth = m - 1;
-  document.getElementById('schDate').value = ymdStr;
+  const [y, m] = String(ymdStr || '').split('-').map(Number);
+  if (y && m) {
+    calYear = y;
+    calMonth = m - 1;
+  }
+  ensureValidCalendarState();
+  const schDateEl = document.getElementById('schDate');
+  if (schDateEl) schDateEl.value = selectedDateStr;
   renderCalendar();
 }
 
 function renderCalendar() {
+  ensureValidCalendarState();
+  const daysGridEl = document.getElementById('calDaysGrid');
+  if (!daysGridEl) return;
+
   const monthNames = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'];
-  document.getElementById('calMonthTitle').textContent = `${calYear}년 ${monthNames[calMonth]}`;
-  document.getElementById('selectedDateLabel').textContent = `선택일: ${selectedDateStr}`;
+  const monthTitleEl = document.getElementById('calMonthTitle');
+  const selLabelEl = document.getElementById('selectedDateLabel');
+  if (monthTitleEl) monthTitleEl.textContent = `${calYear}년 ${monthNames[calMonth]}`;
+  if (selLabelEl) selLabelEl.textContent = `선택일: ${selectedDateStr}`;
+
   const todayStr = hub.toDateYmd(new Date());
   const gridStart = new Date(calYear, calMonth, 1 - new Date(calYear, calMonth, 1).getDay());
   const cells = [];
@@ -331,7 +361,7 @@ function renderCalendar() {
     const extra = dayItems.length > 2 ? `<div style="font-size:0.66rem; font-weight:900;">+${dayItems.length - 2}건</div>` : '';
     cells.push(`<button type="button" class="${cls.join(' ')}" onclick="selectCalendarDate('${ymd}')"><span class="cal-day-num">${cur.getDate()}</span>${badges}${extra}</button>`);
   }
-  document.getElementById('calDaysGrid').innerHTML = cells.join('');
+  daysGridEl.innerHTML = cells.join('');
   renderDaySchedules();
 }
 
@@ -398,7 +428,7 @@ async function handleSaveSchedule(e) {
 
   const btn = document.getElementById('schSaveBtn');
   btn.disabled = true;
-  const res = await hub.callGasApi('saveSchedule', {
+  const res = await hub.saveSchedule({
     id: document.getElementById('schId').value.trim(),
     date: document.getElementById('schDate').value.trim(),
     time: document.getElementById('schTime').value.trim(),
@@ -408,7 +438,7 @@ async function handleSaveSchedule(e) {
     repeatDays,
     repeatEndDate: document.getElementById('schRepeatEnd').value.trim(),
     memo: document.getElementById('schMemo').value.trim()
-  }, 'POST');
+  });
   btn.disabled = false;
   if (!res?.ok) return hub.showNotice(res?.error || '일정 저장에 실패했습니다.', 'err');
   hub.showNotice('일정이 저장되었습니다.', 'ok');
@@ -417,7 +447,7 @@ async function handleSaveSchedule(e) {
 }
 
 async function deleteSchedule(schId) {
-  const res = await hub.callGasApi('deleteSchedule', { id: schId }, 'POST');
+  const res = await hub.deleteSchedule(schId);
   if (!res?.ok) return hub.showNotice(res?.error || '일정 삭제에 실패했습니다.', 'err');
   hub.showNotice('일정이 삭제되었습니다.', 'ok');
   await loadSchedulesFromSheet();
@@ -426,12 +456,16 @@ async function deleteSchedule(schId) {
 async function loadSchedulesFromSheet() {
   if (!hub.isGasConfigured()) { refreshRoundDropdowns(); renderCalendar(); return; }
   try {
-    const res = await hub.callGasApi('listSchedules', {}, 'GET');
+    const res = await hub.listSchedules();
     if (res?.ok) {
       schedules = Array.isArray(res.schedules) ? res.schedules : [];
       refreshMentionMembers(); refreshRoundDropdowns(); renderCalendar(); populatePostScheduleSelect();
+    } else {
+      renderCalendar();
     }
-  } catch (_) {}
+  } catch (_) {
+    renderCalendar();
+  }
 }
 
 function populatePostScheduleSelect() {
@@ -966,8 +1000,8 @@ async function handleRenameAttachedFile(postId, commentId, fileId) {
   if (typeof hub.renameMyboxResource === 'function') { try { await hub.renameMyboxResource(targetFile, nextName); } catch (_) {} }
   targetFile.name = nextName;
   if (!commentId) syncPostFilesBySlot(post);
-  if (hub.isGasConfigured()) {
-    try { await hub.callGasApi('updatePostFiles', { postId, commentId: commentId || '', files: targetFiles, filesBySlot: !commentId && post.memberSplit ? post.filesBySlot : undefined }, 'POST'); } catch (_) {}
+  if (hub.isGasConfigured() && typeof hub.updatePostFiles === 'function') {
+    try { await hub.updatePostFiles({ postId, commentId: commentId || '', files: targetFiles, filesBySlot: !commentId && post.memberSplit ? post.filesBySlot : undefined }); } catch (_) {}
   }
   hub.showNotice(`파일 이름이 "${nextName}"(으)로 수정되었습니다.`, 'ok');
   renderFeed(); renderFeedOnly();
@@ -986,13 +1020,13 @@ async function handleDeleteAttachedFile(postId, commentId, fileId) {
   if (commentId) { if (cmt) cmt.files = (cmt.files || []).filter((f) => f.id !== fileId); }
   else { post.files = (post.files || []).filter((f) => f.id !== fileId); syncPostFilesBySlot(post); }
 
-  if (hub.isGasConfigured()) {
+  if (hub.isGasConfigured() && typeof hub.updatePostFiles === 'function') {
     try {
-      await hub.callGasApi('updatePostFiles', {
+      await hub.updatePostFiles({
         postId, commentId: commentId || '',
         files: commentId ? (cmt?.files || []) : (post.files || []),
         filesBySlot: !commentId && post.memberSplit ? post.filesBySlot : undefined
-      }, 'POST');
+      });
     } catch (_) {}
   }
   hub.showNotice(`"${targetFile.name}" 파일이 삭제되었습니다.`, 'ok');
@@ -1015,8 +1049,8 @@ async function onAppendPostFilesChange(inputEl, postId, slotName = '') {
     const uploaded = await uploadFileListToStudy(files.map((f) => buildStagedEntry(f, targetSlot)), false, post.category || '본문추가');
     post.files = (post.files || []).concat(uploaded);
     syncPostFilesBySlot(post);
-    if (hub.isGasConfigured()) {
-      const updRes = await hub.callGasApi('updatePostFiles', { postId, commentId: '', files: post.files, filesBySlot: post.memberSplit ? post.filesBySlot : undefined }, 'POST');
+    if (hub.isGasConfigured() && typeof hub.updatePostFiles === 'function') {
+      const updRes = await hub.updatePostFiles({ postId, commentId: '', files: post.files, filesBySlot: post.memberSplit ? post.filesBySlot : undefined });
       if (!updRes?.ok) throw new Error(updRes?.error || '게시물 파일 목록 저장에 실패했습니다.');
     }
     hub.showNotice(targetSlot ? `[${targetSlot}] 칸에 파일 ${uploaded.length}건이 추가되었습니다.` : `본문에 파일 ${uploaded.length}건이 추가되었습니다.`, 'ok');
@@ -1036,7 +1070,7 @@ async function loadPostsFromSheet() {
     return renderMyFeedback();
   }
   try {
-    const res = await hub.callGasApi('listPosts', { category: 'ALL', viewerId: session.userId }, 'GET');
+    const res = await hub.callGasApi('listPosts', { category: 'ALL', viewerId: session.userId }, 'POST');
     if (res?.ok) {
       sheetPosts = (Array.isArray(res.posts) ? res.posts : []).map((p) => {
         const isSplit = Boolean(p.memberSplit || (Array.isArray(p.files) && p.files.some((f) => Boolean(f.slot))));
@@ -1079,7 +1113,7 @@ async function handleCreatePost(e) {
 
     const payload = { category, sessionRound, title, content, scheduleId, scheduleDate, memberSplit, filesBySlot, isAnonymous, files: attachedFiles };
     if (hub.isGasConfigured()) {
-      const res = await hub.callGasApi('createPost', payload, 'POST');
+      const res = await hub.createPost(payload);
       if (!res?.ok) throw new Error(res?.error || '게시물 등록에 실패했습니다.');
     } else {
       sheetPosts.unshift(Object.assign({ id: `post_${Date.now()}`, author: session.name, authorId: session.userId, createdAt: hub.formatNow(), comments: [] }, payload));
@@ -1103,7 +1137,7 @@ async function handleCreatePost(e) {
 
 async function handleDeletePost(postId) {
   if (hub.isGasConfigured()) {
-    const res = await hub.callGasApi('deletePost', { postId }, 'POST');
+    const res = await hub.deletePost(postId);
     if (!res?.ok) return hub.showNotice(res?.error || '삭제 권한이 없습니다.', 'err');
     hub.showNotice('게시물이 삭제되었습니다.', 'ok');
     await loadPostsFromSheet();
@@ -1131,7 +1165,7 @@ async function handleAddComment(e, postId) {
     if (!text) return;
 
     if (hub.isGasConfigured()) {
-      const res = await hub.callGasApi('addComment', { postId, text, isAnonymous, isSecret, files: attachedFiles }, 'POST');
+      const res = await hub.addComment({ postId, text, isAnonymous, isSecret, files: attachedFiles });
       if (!res?.ok) throw new Error(res?.error || '댓글 등록에 실패했습니다.');
     } else {
       sheetPosts.find((p) => p.id === postId)?.comments?.push({
@@ -1262,8 +1296,12 @@ function renderMyFeedback() {
 }
 
 async function loadMemosFromSheet() {
-  const loaded = await hub.loadUserDataKey('imyong2_memos');
-  userMemos = Array.isArray(loaded) ? loaded : [];
+  try {
+    const loaded = await hub.loadUserDataKey('imyong2_memos');
+    userMemos = Array.isArray(loaded) ? loaded : [];
+  } catch (_) {
+    userMemos = [];
+  }
   renderMemos();
 }
 
@@ -1273,7 +1311,7 @@ async function handleAddMemo(e) {
   const body = document.getElementById('memoBody').value.trim();
   if (!title || !body) return;
   userMemos.unshift({ id: `memo_${Date.now()}`, title, body, updatedAt: hub.formatNow() });
-  await hub.saveUserDataKey('imyong2_memos', userMemos);
+  try { await hub.saveUserDataKey('imyong2_memos', userMemos); } catch (_) {}
   document.getElementById('memoTitle').value = ''; document.getElementById('memoBody').value = '';
   hub.showNotice('개인 저장용 피드백 메모가 저장되었습니다.', 'ok');
   renderMemos();
@@ -1281,7 +1319,7 @@ async function handleAddMemo(e) {
 
 async function deleteMemo(id) {
   userMemos = userMemos.filter((m) => m.id !== id);
-  await hub.saveUserDataKey('imyong2_memos', userMemos);
+  try { await hub.saveUserDataKey('imyong2_memos', userMemos); } catch (_) {}
   renderMemos();
 }
 
@@ -1293,8 +1331,12 @@ function renderMemos() {
 }
 
 async function loadTempMemosFromSheet() {
-  const loaded = await hub.loadUserDataKey('imyong2_temp_memos');
-  tempMemos = Array.isArray(loaded) ? loaded : [];
+  try {
+    const loaded = await hub.loadUserDataKey('imyong2_temp_memos');
+    tempMemos = Array.isArray(loaded) ? loaded : [];
+  } catch (_) {
+    tempMemos = [];
+  }
   renderTempMemos();
 }
 
@@ -1304,7 +1346,7 @@ async function handleAddTempMemo(e) {
   const text = input.value.trim();
   if (!text) return;
   tempMemos.unshift({ id: `tmemo_${Date.now()}`, text, updatedAt: hub.formatNow() });
-  await hub.saveUserDataKey('imyong2_temp_memos', tempMemos);
+  try { await hub.saveUserDataKey('imyong2_temp_memos', tempMemos); } catch (_) {}
   input.value = '';
   hub.showNotice('개인 임시 메모가 저장되었습니다.', 'ok');
   renderTempMemos();
@@ -1312,14 +1354,14 @@ async function handleAddTempMemo(e) {
 
 async function deleteTempMemo(id) {
   tempMemos = tempMemos.filter((m) => m.id !== id);
-  await hub.saveUserDataKey('imyong2_temp_memos', tempMemos);
+  try { await hub.saveUserDataKey('imyong2_temp_memos', tempMemos); } catch (_) {}
   renderTempMemos();
 }
 
 async function clearAllTempMemos() {
   if (!tempMemos.length) return;
   tempMemos = [];
-  await hub.saveUserDataKey('imyong2_temp_memos', tempMemos);
+  try { await hub.saveUserDataKey('imyong2_temp_memos', tempMemos); } catch (_) {}
   hub.showNotice('임시 메모를 모두 비웠습니다.', 'ok');
   renderTempMemos();
 }
