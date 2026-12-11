@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>임용 2차 대비 스터디 // LibTEACHER+</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .page-wrap {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .topbar {
+      background: var(--yellow);
+      border: var(--border-thick);
+      box-shadow: var(--shadow-lg);
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+
+    .topbar-title {
+      font-size: 1.35rem;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+
+    .topbar-sub {
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: #222;
+      margin-top: 2px;
+    }
+
+    .nav-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 820px) {
+      .nav-strip { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .nav-card-btn {
+      background: #ffffff;
+      border: var(--border);
+      box-shadow: var(--shadow-md);
+      padding: 13px 14px;
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .nav-card-btn:hover {
+      transform: translate(-2px, -2px);
+      box-shadow: var(--shadow-lg);
+    }
+
+    .nav-card-btn.is-active {
+      background: var(--cyan);
+    }
+
+    .nav-card-btn[data-view="files"].is-active { background: var(--green); }
+    .nav-card-btn[data-view="myfeedback"].is-active { background: var(--pink); }
+    .nav-card-btn[data-view="timer"].is-active { background: var(--orange); }
+
+    .nav-card-title {
+      font-size: 1rem;
+      font-weight: 900;
+    }
+
+    .nav-card-desc {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: #333;
+    }
+
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 1.45fr 0.85fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .workspace-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: #ffffff;
+      border: var(--border-thick);
+      box-shadow: var(--shadow-lg);
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      border-bottom: 2px solid var(--black);
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+
+    .panel-head h2 {
+      font-size: 1.05rem;
+      font-weight: 900;
+    }
+
+    .composer-row {
+      display: grid;
+      grid-template-columns: 150px 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    @media (max-width: 560px) {
+      .composer-row { grid-template-columns: 1fr; }
+    }
+
+    .composer-options {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    .chk-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .study-attach-box {
+      display: none;
+      margin-top: 10px;
+      padding: 12px;
+      background: #e9fbe7;
+      border: 2px solid var(--black);
+    }
+
+    .study-attach-box.is-show {
+      display: block;
+    }
+
+    .feed-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .post-card {
+      background: var(--bg-subtle);
+      border: var(--border);
+      box-shadow: var(--shadow-sm);
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .post-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-block;
+      border: 2px solid var(--black);
+      padding: 2px 8px;
+      font-size: 0.72rem;
+      font-weight: 900;
+      background: var(--yellow);
+    }
+
+    .pill.study { background: var(--green); }
+    .pill.secret { background: var(--purple); }
+    .pill.anon { background: #ffffff; }
+
+    .post-title {
+      font-size: 1.04rem;
+      font-weight: 900;
+    }
+
+    .post-body {
+      font-size: 0.9rem;
+      font-weight: 600;
+      white-space: pre-line;
+    }
+
+    .attached-file-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #ffffff;
+      border: 2px solid var(--black);
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      margin-top: 4px;
+    }
+
+    .comments-box {
+      background: #ffffff;
+      border: 2px solid var(--black);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .comment-item {
+      border-bottom: 1px dashed #999;
+      padding-bottom: 6px;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    .comment-item:last-of-type {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .comment-form {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+
+    .file-row, .fb-item, .memo-item {
+      background: var(--bg-subtle);
+      border: 2px solid var(--black);
+      padding: 11px 12px;
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .row-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    /* 큰 화면 타이머 / 스톱워치 영역 */
+    .big-clock-box {
+      background: var(--black);
+      color: var(--yellow);
+      border: var(--border-thick);
+      box-shadow: var(--shadow-md);
+      padding: 20px 16px;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    .big-clock-mode {
+      font-size: 0.78rem;
+      font-weight: 900;
+      color: var(--cyan);
+      letter-spacing: 0.06em;
+      margin-bottom: 4px;
+    }
+
+    .big-clock-digits {
+      font-size: clamp(2.6rem, 6vw, 4.4rem);
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.05;
+      letter-spacing: 0.03em;
+    }
+
+    .timer-presets {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .hidden-view {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="lib-grid-bg" aria-hidden="true"></div>
+
+  <div class="page-wrap">
+    <header class="topbar">
+      <div>
+        <div class="topbar-title">임용 2차 대비 스터디 // LibTEACHER+</div>
+        <div class="topbar-sub" id="sessionInfoText">접속 중...</div>
+      </div>
+      <div class="row-actions">
+        <button type="button" class="btn cyan sm" onclick="openBigClockModal()">큰 화면 타이머/스톱워치</button>
+        <button type="button" class="btn sm" onclick="window.ImyongHub.logout()">로그아웃</button>
+      </div>
+    </header>
+
+    <!-- 메인 화면 버튼 몇 개 -->
+    <nav class="nav-strip" aria-label="주요 메뉴">
+      <button type="button" class="nav-card-btn is-active" data-view="feed" onclick="switchView('feed', this)">
+        <span class="nav-card-title">1. 피드 (댓글·비밀댓글)</span>
+        <span class="nav-card-desc">면접·수업실연·스터디 공유</span>
+      </button>
+      <button type="button" class="nav-card-btn" data-view="files" onclick="switchView('files', this)">
+        <span class="nav-card-title">2. 업로드 파일 모음</span>
+        <span class="nav-card-desc">MYBOX (/study) 파일 관리</span>
+      </button>
+      <button type="button" class="nav-card-btn" data-view="myfeedback" onclick="switchView('myfeedback', this)">
+        <span class="nav-card-title">3. 내 피드백 모음</span>
+        <span class="nav-card-desc">받은·남긴 피드백 모아보기</span>
+      </button>
+      <button type="button" class="nav-card-btn" data-view="timer" onclick="switchView('timer', this)">
+        <span class="nav-card-title">4. 타이머·스톱워치</span>
+        <span class="nav-card-desc">답변/실연 시간 측정</span>
+      </button>
+    </nav>
+
+    <div class="workspace-grid">
+      <!-- 좌측 메인 영역 -->
+      <div>
+        <!-- 뷰 1: 피드 -->
+        <section class="panel" id="view-feed">
+          <div class="panel-head">
+            <h2>스터디 피드</h2>
+            <div class="row-actions">
+              <button type="button" class="btn sm is-active" data-cat="ALL" onclick="filterFeed('ALL', this)">전체</button>
+              <button type="button" class="btn sm" data-cat="면접" onclick="filterFeed('면접', this)">면접</button>
+              <button type="button" class="btn sm" data-cat="수업실연" onclick="filterFeed('수업실연', this)">수업실연</button>
+              <button type="button" class="btn sm" data-cat="스터디" onclick="filterFeed('스터디', this)">스터디</button>
+            </div>
+          </div>
+
+          <form id="postForm" onsubmit="handleCreatePost(event)" style="margin-bottom:18px;">
+            <div class="composer-row">
+              <select id="postCategory" onchange="toggleStudyAttachmentBox()">
+                <option value="면접">면접</option>
+                <option value="수업실연">수업실연</option>
+                <option value="스터디">스터디</option>
+                <option value="잡담">잡담</option>
+              </select>
+              <input type="text" id="postTitle" placeholder="게시물 제목 (예: 2차 구상형 답변 피드백 요청)" required>
+            </div>
+
+            <textarea id="postContent" rows="3" placeholder="연습 내용, 질문, 공유할 생각을 입력하세요." required></textarea>
+
+            <!-- "스터디" 게시물일 때만 별도 표시되는 파일 첨부 칸 -->
+            <div class="study-attach-box" id="studyAttachBox">
+              <div style="font-size:0.82rem; font-weight:900; margin-bottom:6px;">
+                스터디 전용 파일 첨부 (MYBOX /study 폴더 연동)
+              </div>
+              <input type="file" id="studyPostFiles" multiple style="font-size:0.82rem; background:#fff;">
+            </div>
+
+            <div class="composer-options">
+              <label class="chk-label">
+                <input type="checkbox" id="postAnon">
+                <span>익명으로 올리기</span>
+              </label>
+              <button type="submit" class="btn primary" id="postSubmitBtn">게시물 올리기</button>
+            </div>
+          </form>
+
+          <div class="feed-list" id="feedList"></div>
+        </section>
+
+        <!-- 뷰 2: 업로드 파일 모음 -->
+        <section class="panel hidden-view" id="view-files">
+          <div class="panel-head">
+            <h2>업로드 파일 모음 (/study)</h2>
+            <span style="font-size:0.78rem; font-weight:800;">MYBOX 루트 /study 폴더 연동</span>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px;">
+            <input type="file" id="directUploadInput" multiple style="flex:1; min-width:200px; background:#fff;">
+            <label class="chk-label">
+              <input type="checkbox" id="directUploadAnon">
+              <span>익명 업로드</span>
+            </label>
+            <button type="button" class="btn green" id="directUploadBtn" onclick="handleDirectUpload()">파일 업로드</button>
+          </div>
+
+          <div id="fileCollectionList"></div>
+        </section>
+
+        <!-- 뷰 3: 내 피드백 모음 -->
+        <section class="panel hidden-view" id="view-myfeedback">
+          <div class="panel-head">
+            <h2>내 피드백 모음</h2>
+            <div class="row-actions">
+              <button type="button" class="btn sm is-active" id="fbTabReceived" onclick="switchFeedbackTab('received')">내가 받은 피드백</button>
+              <button type="button" class="btn sm" id="fbTabGiven" onclick="switchFeedbackTab('given')">내가 남긴 피드백</button>
+            </div>
+          </div>
+          <div id="myFeedbackList"></div>
+        </section>
+
+        <!-- 뷰 4: 타이머 · 스톱워치 -->
+        <section class="panel hidden-view" id="view-timer">
+          <div class="panel-head">
+            <h2>타이머 · 스톱워치</h2>
+            <div class="row-actions">
+              <button type="button" class="btn sm is-active" id="modeTimerBtn" onclick="setClockMode('timer')">타이머</button>
+              <button type="button" class="btn sm" id="modeStopwatchBtn" onclick="setClockMode('stopwatch')">스톱워치</button>
+              <button type="button" class="btn sm cyan" onclick="openBigClockModal()">큰 화면 보기</button>
+            </div>
+          </div>
+
+          <div class="big-clock-box">
+            <div class="big-clock-mode" id="clockModeLabel">TIMER MODE</div>
+            <div class="big-clock-digits" id="clockDisplay">02:30</div>
+          </div>
+
+          <div class="timer-presets" id="timerPresetBar">
+            <button type="button" class="btn sm" onclick="setTimerMinutes(1)">1분</button>
+            <button type="button" class="btn sm" onclick="setTimerMinutes(2)">2분</button>
+            <button type="button" class="btn sm" onclick="setTimerMinutes(2.5)">2분 30초</button>
+            <button type="button" class="btn sm" onclick="setTimerMinutes(3)">3분</button>
+            <button type="button" class="btn sm" onclick="setTimerMinutes(5)">5분</button>
+            <button type="button" class="btn sm" onclick="setTimerMinutes(10)">10분</button>
+          </div>
+
+          <div class="row-actions">
+            <button type="button" class="btn green" id="clockStartBtn" onclick="toggleClockRun()">시작</button>
+            <button type="button" class="btn yellow" onclick="resetClock()">초기화</button>
+            <button type="button" class="btn" id="clockLapBtn" onclick="recordLap()">랩 기록</button>
+          </div>
+
+          <div id="lapList" style="margin-top:12px; font-size:0.82rem; font-weight:800;"></div>
+        </section>
+      </div>
+
+      <!-- 우측 고정 보조 패널: 피드백 메모 + 미니 타이머 -->
+      <div>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>피드백 메모</h2>
+            <span style="font-size:0.75rem; font-weight:800;">개인/스터디 메모</span>
+          </div>
+
+          <form onsubmit="handleAddMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+            <input type="text" id="memoTitle" placeholder="메모 제목 (예: 수업실연 도입 멘트 수정)" required>
+            <textarea id="memoBody" rows="3" placeholder="피드백 메모를 적으세요..." required></textarea>
+            <button type="submit" class="btn orange">메모 저장</button>
+          </form>
+
+          <div id="memoList"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 큰 화면 타이머 / 스톱워치 모달 -->
+  <div id="bigClockModal" style="display:none; position:fixed; inset:0; background:rgba(17,17,17,0.86); z-index:9998; align-items:center; justify-content:center; padding:20px;">
+    <div style="width:100%; max-width:780px; background:#fff; border:4px solid #111; box-shadow:10px 10px 0 #111; padding:24px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+        <div class="row-actions">
+          <button type="button" class="btn sm is-active" id="modalModeTimerBtn" onclick="setClockMode('timer')">타이머</button>
+          <button type="button" class="btn sm" id="modalModeStopwatchBtn" onclick="setClockMode('stopwatch')">스톱워치</button>
+        </div>
+        <button type="button" class="btn sm red" onclick="closeBigClockModal()">닫기</button>
+      </div>
+
+      <div class="big-clock-box" style="padding:36px 20px;">
+        <div class="big-clock-mode" id="modalClockModeLabel">TIMER MODE</div>
+        <div class="big-clock-digits" id="modalClockDisplay" style="font-size:clamp(3.8rem, 12vw, 7.5rem);">02:30</div>
+      </div>
+
+      <div class="timer-presets" style="justify-content:center;">
+        <button type="button" class="btn sm" onclick="setTimerMinutes(1)">1분</button>
+        <button type="button" class="btn sm" onclick="setTimerMinutes(2.5)">2분 30초</button>
+        <button type="button" class="btn sm" onclick="setTimerMinutes(3)">3분</button>
+        <button type="button" class="btn sm" onclick="setTimerMinutes(5)">5분</button>
+        <button type="button" class="btn sm" onclick="setTimerMinutes(10)">10분</button>
+      </div>
+
+      <div class="row-actions" style="justify-content:center;">
+        <button type="button" class="btn green" id="modalClockStartBtn" onclick="toggleClockRun()">시작</button>
+        <button type="button" class="btn yellow" onclick="resetClock()">초기화</button>
+        <button type="button" class="btn" onclick="recordLap()">랩 기록</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const hub = window.ImyongHub;
+    const session = hub.requireSessionOrRedirect();
+    let store = hub.loadStore();
+    let currentFeedFilter = 'ALL';
+    let currentFeedbackTab = 'received';
+
+    // 타이머 / 스톱워치 상태
+    let clockMode = 'timer'; // 'timer' | 'stopwatch'
+    let timerInitialSec = 150;
+    let remainingSec = 150;
+    let stopwatchSec = 0;
+    let clockRunning = false;
+    let clockInterval = null;
+    let laps = [];
+
+    if (session) {
+      document.getElementById('sessionInfoText').textContent =
+        `${session.name} (${session.role}) · 로그인 ${session.loginAt}`;
+    }
+
+    function switchView(viewName, btnEl) {
+      ['feed', 'files', 'myfeedback', 'timer'].forEach((v) => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden-view', v !== viewName);
+      });
+      document.querySelectorAll('.nav-card-btn').forEach((b) => b.classList.remove('is-active'));
+      if (btnEl) btnEl.classList.add('is-active');
+
+      if (viewName === 'files') renderFileCollection();
+      if (viewName === 'myfeedback') renderMyFeedback();
+    }
+
+    function toggleStudyAttachmentBox() {
+      const cat = document.getElementById('postCategory').value;
+      document.getElementById('studyAttachBox').classList.toggle('is-show', cat === '스터디');
+    }
+
+    function filterFeed(cat, btnEl) {
+      currentFeedFilter = cat;
+      document.querySelectorAll('[data-cat]').forEach((b) => b.classList.remove('is-active'));
+      if (btnEl) btnEl.classList.add('is-active');
+      renderFeed();
+    }
+
+    async function handleCreatePost(e) {
+      e.preventDefault();
+      if (!session) return;
+
+      const category = document.getElementById('postCategory').value;
+      const title = document.getElementById('postTitle').value.trim();
+      const content = document.getElementById('postContent').value.trim();
+      const isAnonymous = document.getElementById('postAnon').checked;
+      const submitBtn = document.getElementById('postSubmitBtn');
+
+      if (!title || !content) return;
+
+      submitBtn.disabled = true;
+      const attachedFiles = [];
+
+      if (category === '스터디') {
+        const fileInput = document.getElementById('studyPostFiles');
+        const files = Array.from(fileInput.files || []);
+        for (const f of files) {
+          const uploaded = await hub.uploadFileToMyboxStudy(f, {
+            author: session.name,
+            isAnonymous,
+            category: '스터디'
+          });
+          attachedFiles.push(uploaded);
+        }
+        fileInput.value = '';
+      }
+
+      store = hub.loadStore();
+      const newPost = {
+        id: `post_${Date.now()}`,
+        author: session.name,
+        isAnonymous,
+        category,
+        title,
+        content,
+        files: attachedFiles,
+        createdAt: hub.formatNow(),
+        comments: []
+      };
+
+      store.posts.unshift(newPost);
+      hub.saveStore(store);
+
+      document.getElementById('postTitle').value = '';
+      document.getElementById('postContent').value = '';
+      document.getElementById('postAnon').checked = false;
+      submitBtn.disabled = false;
+
+      hub.showNotice(
+        attachedFiles.length > 0
+          ? `스터디 게시물 및 파일 ${attachedFiles.length}건이 등록되었습니다.`
+          : '게시물이 등록되었습니다.',
+        'ok'
+      );
+      renderFeed();
+    }
+
+    function handleAddComment(e, postId) {
+      e.preventDefault();
+      if (!session) return;
+
+      const form = e.target;
+      const textInput = form.querySelector('input[type="text"]');
+      const anonChk = form.querySelector('.chk-anon');
+      const secretChk = form.querySelector('.chk-secret');
+
+      const text = textInput.value.trim();
+      if (!text) return;
+
+      const isAnonymous = Boolean(anonChk && anonChk.checked);
+      const isSecret = Boolean(secretChk && secretChk.checked);
+
+      store = hub.loadStore();
+      const post = store.posts.find((p) => p.id === postId);
+      if (!post) return;
+
+      post.comments.push({
+        id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        author: session.name,
+        isAnonymous,
+        isSecret,
+        text,
+        createdAt: hub.formatNow()
+      });
+
+      // 내 피드백 모음에도 연동
+      const targetName = post.isAnonymous ? '익명 작성자' : post.author;
+      store.feedbacks.unshift({
+        id: `fb_${Date.now()}`,
+        targetMember: targetName,
+        author: session.name,
+        isAnonymous,
+        category: isSecret ? `${post.category}·비밀댓글` : post.category,
+        text,
+        createdAt: hub.formatNow()
+      });
+
+      hub.saveStore(store);
+      textInput.value = '';
+      hub.showNotice(isSecret ? '비밀 댓글이 등록되었습니다.' : '댓글이 등록되었습니다.', 'ok');
+      renderFeed();
+    }
+
+    function renderFeed() {
+      store = hub.loadStore();
+      const container = document.getElementById('feedList');
+      const list = store.posts.filter(
+        (p) => currentFeedFilter === 'ALL' || p.category === currentFeedFilter
+      );
+
+      if (!list.length) {
+        container.innerHTML = '<div class="post-card">표시할 게시물이 없습니다.</div>';
+        return;
+      }
+
+      container.innerHTML = list.map((post) => {
+        const displayAuthor = post.isAnonymous ? '익명' : post.author;
+        const filesHtml = Array.isArray(post.files) && post.files.length
+          ? `<div style="margin-top:4px;">${post.files.map((f) =>
+              `<span class="attached-file-chip">파일: ${hub.escapeHtml(f.name)} (${hub.escapeHtml(f.folderPath || '/study')})</span>`
+            ).join(' ')}</div>`
+          : '';
+
+        const commentsHtml = (post.comments || []).map((c) => {
+          const canSeeSecret = !c.isSecret || c.author === session.name || post.author === session.name;
+          const cAuthor = c.isAnonymous ? '익명' : c.author;
+          return `
+            <div class="comment-item">
+              <div>
+                ${c.isSecret ? '<span class="pill secret">비밀댓글</span> ' : ''}
+                ${c.isAnonymous ? '<span class="pill anon">익명</span> ' : ''}
+                <strong>${hub.escapeHtml(cAuthor)}</strong> · <span style="color:#666;">${hub.escapeHtml(c.createdAt)}</span>
+              </div>
+              <div style="margin-top:3px;">
+                ${canSeeSecret ? hub.escapeHtml(c.text) : '<em style="color:#666;">작성자와 게시물 작성자만 볼 수 있는 비밀 댓글입니다.</em>'}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <article class="post-card">
+            <div class="post-top">
+              <div class="row-actions">
+                <span class="pill ${post.category === '스터디' ? 'study' : ''}">${hub.escapeHtml(post.category)}</span>
+                ${post.isAnonymous ? '<span class="pill anon">익명</span>' : ''}
+                <strong style="font-size:0.86rem;">${hub.escapeHtml(displayAuthor)}</strong>
+              </div>
+              <span style="font-size:0.76rem; font-weight:700; color:#555;">${hub.escapeHtml(post.createdAt)}</span>
+            </div>
+            <div class="post-title">${hub.escapeHtml(post.title)}</div>
+            <div class="post-body">${hub.escapeHtml(post.content)}</div>
+            ${filesHtml}
+
+            <div class="comments-box">
+              <div style="font-size:0.78rem; font-weight:900;">댓글 (${(post.comments || []).length})</div>
+              ${commentsHtml || '<div style="font-size:0.78rem; color:#666;">첫 댓글 또는 비밀 댓글을 남겨보세요.</div>'}
+              <form class="comment-form" onsubmit="handleAddComment(event, '${post.id}')">
+                <input type="text" placeholder="댓글 또는 비밀 피드백 입력..." style="flex:1; min-width:180px; padding:6px 9px; font-size:0.82rem;" required>
+                <label class="chk-label"><input type="checkbox" class="chk-anon"><span>익명</span></label>
+                <label class="chk-label"><input type="checkbox" class="chk-secret"><span>비밀댓글</span></label>
+                <button type="submit" class="btn sm cyan">등록</button>
+              </form>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    /* 업로드 파일 모음 */
+    async function handleDirectUpload() {
+      const input = document.getElementById('directUploadInput');
+      const isAnonymous = document.getElementById('directUploadAnon').checked;
+      const files = Array.from(input.files || []);
+      if (!files.length) {
+        hub.showNotice('업로드할 파일을 선택하세요.', 'err');
+        return;
+      }
+
+      const btn = document.getElementById('directUploadBtn');
+      btn.disabled = true;
+
+      for (const f of files) {
+        await hub.uploadFileToMyboxStudy(f, {
+          author: session.name,
+          isAnonymous,
+          category: '파일모음'
+        });
+      }
+
+      input.value = '';
+      btn.disabled = false;
+      hub.showNotice(`파일 ${files.length}건을 /study 폴더에 처리했습니다.`, 'ok');
+      renderFileCollection();
+    }
+
+    function getAllCollectedFiles() {
+      store = hub.loadStore();
+      const map = new Map();
+      (store.myboxLog || []).forEach((f) => map.set(f.id, Object.assign({}, f)));
+      (store.posts || []).forEach((p) => {
+        (p.files || []).forEach((f) => {
+          if (!map.has(f.id)) map.set(f.id, Object.assign({}, f));
+        });
+      });
+      return Array.from(map.values());
+    }
+
+    function renderFileCollection() {
+      const container = document.getElementById('fileCollectionList');
+      const files = getAllCollectedFiles();
+      if (!files.length) {
+        container.innerHTML = '<div class="file-row">업로드된 파일이 없습니다.</div>';
+        return;
+      }
+
+      container.innerHTML = files.map((f) => {
+        const uploader = f.isAnonymous ? '익명' : (f.uploadedBy || '스터디원');
+        return `
+          <div class="file-row">
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <strong>${hub.escapeHtml(f.name)}</strong>
+              <span style="font-size:0.75rem; font-weight:800;">${hub.escapeHtml(f.folderPath || '/study')} · ${hub.escapeHtml(uploader)} · ${hub.escapeHtml(f.createdAt || '')}</span>
+            </div>
+            <div class="row-actions">
+              <button type="button" class="btn sm cyan" onclick="onDownloadFile('${f.id}')">다운로드</button>
+              <button type="button" class="btn sm yellow" onclick="onRenameFile('${f.id}')">이름 변경</button>
+              <button type="button" class="btn sm red" onclick="onDeleteFile('${f.id}')">삭제</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function onDownloadFile(fileId) {
+      const file = getAllCollectedFiles().find((x) => x.id === fileId);
+      if (!file) return;
+      const url = await hub.getMyboxDownloadUrl(file);
+      if (url) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } else {
+        hub.showNotice(`"${file.name}" 다운로드 URL을 확인하세요. (마이박스 /study 경로)`, 'info');
+      }
+    }
+
+    async function onRenameFile(fileId) {
+      const file = getAllCollectedFiles().find((x) => x.id === fileId);
+      if (!file) return;
+      const nextName = prompt('새 파일명을 입력하세요 (확장자 포함):', file.name);
+      if (!nextName) return;
+      const res = await hub.renameMyboxResource(file, nextName);
+      if (!res.ok) {
+        hub.showNotice(res.error || '이름 변경 실패', 'err');
+        return;
+      }
+      store = hub.loadStore();
+      store.myboxLog = (store.myboxLog || []).map((x) => x.id === fileId ? Object.assign({}, x, { name: res.name }) : x);
+      store.posts.forEach((p) => {
+        p.files = (p.files || []).map((x) => x.id === fileId ? Object.assign({}, x, { name: res.name }) : x);
+      });
+      hub.saveStore(store);
+      hub.showNotice('파일명이 변경되었습니다.', 'ok');
+      renderFileCollection();
+      renderFeed();
+    }
+
+    async function onDeleteFile(fileId) {
+      const file = getAllCollectedFiles().find((x) => x.id === fileId);
+      if (!file) return;
+      await hub.deleteMyboxResource(file);
+      store = hub.loadStore();
+      store.myboxLog = (store.myboxLog || []).filter((x) => x.id !== fileId);
+      store.posts.forEach((p) => {
+        p.files = (p.files || []).filter((x) => x.id !== fileId);
+      });
+      hub.saveStore(store);
+      hub.showNotice('파일이 삭제되었습니다.', 'ok');
+      renderFileCollection();
+      renderFeed();
+    }
+
+    /* 내 피드백 모음 */
+    function switchFeedbackTab(tab) {
+      currentFeedbackTab = tab;
+      document.getElementById('fbTabReceived').classList.toggle('is-active', tab === 'received');
+      document.getElementById('fbTabGiven').classList.toggle('is-active', tab === 'given');
+      renderMyFeedback();
+    }
+
+    function renderMyFeedback() {
+      store = hub.loadStore();
+      const container = document.getElementById('myFeedbackList');
+      const all = store.feedbacks || [];
+      const filtered = currentFeedbackTab === 'received'
+        ? all.filter((f) => f.targetMember === session.name)
+        : all.filter((f) => f.author === session.name);
+
+      if (!filtered.length) {
+        container.innerHTML = `<div class="fb-item">${currentFeedbackTab === 'received' ? '받은 피드백이 아직 없습니다.' : '남긴 피드백이 아직 없습니다.'}</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map((f) => {
+        const who = currentFeedbackTab === 'received'
+          ? (f.isAnonymous ? '익명 작성자' : f.author)
+          : `대상: ${f.targetMember}`;
+        return `
+          <div class="fb-item">
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <strong>${hub.escapeHtml(who)} · <span class="pill">${hub.escapeHtml(f.category || '피드백')}</span></strong>
+              <span style="font-size:0.75rem; color:#555;">${hub.escapeHtml(f.createdAt || '')}</span>
+            </div>
+            <div style="font-size:0.88rem; font-weight:700;">${hub.escapeHtml(f.text)}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* 피드백 메모 */
+    function handleAddMemo(e) {
+      e.preventDefault();
+      const title = document.getElementById('memoTitle').value.trim();
+      const body = document.getElementById('memoBody').value.trim();
+      if (!title || !body) return;
+
+      store = hub.loadStore();
+      store.memos.unshift({
+        id: `memo_${Date.now()}`,
+        owner: session.name,
+        title,
+        body,
+        updatedAt: hub.formatNow()
+      });
+      hub.saveStore(store);
+
+      document.getElementById('memoTitle').value = '';
+      document.getElementById('memoBody').value = '';
+      hub.showNotice('피드백 메모가 저장되었습니다.', 'ok');
+      renderMemos();
+    }
+
+    function deleteMemo(id) {
+      store = hub.loadStore();
+      store.memos = (store.memos || []).filter((m) => m.id !== id);
+      hub.saveStore(store);
+      renderMemos();
+    }
+
+    function renderMemos() {
+      store = hub.loadStore();
+      const container = document.getElementById('memoList');
+      const memos = store.memos || [];
+      if (!memos.length) {
+        container.innerHTML = '<div class="memo-item">저장된 피드백 메모가 없습니다.</div>';
+        return;
+      }
+      container.innerHTML = memos.map((m) => `
+        <div class="memo-item">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong>${hub.escapeHtml(m.title)}</strong>
+            <button type="button" class="btn sm red" onclick="deleteMemo('${m.id}')">삭제</button>
+          </div>
+          <div style="font-size:0.82rem; font-weight:600; white-space:pre-line;">${hub.escapeHtml(m.body)}</div>
+          <div style="font-size:0.72rem; color:#555;">${hub.escapeHtml(m.owner || '')} · ${hub.escapeHtml(m.updatedAt || '')}</div>
+        </div>
+      `).join('');
+    }
+
+    /* 타이머 · 스톱워치 */
+    function formatSec(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function updateClockDisplays() {
+      const text = clockMode === 'timer' ? formatSec(remainingSec) : formatSec(stopwatchSec);
+      const label = clockMode === 'timer' ? 'TIMER MODE' : 'STOPWATCH MODE';
+      document.getElementById('clockDisplay').textContent = text;
+      document.getElementById('modalClockDisplay').textContent = text;
+      document.getElementById('clockModeLabel').textContent = label;
+      document.getElementById('modalClockModeLabel').textContent = label;
+
+      const btnText = clockRunning ? '일시정지' : '시작';
+      document.getElementById('clockStartBtn').textContent = btnText;
+      document.getElementById('modalClockStartBtn').textContent = btnText;
+    }
+
+    function setClockMode(mode) {
+      stopClockInterval();
+      clockMode = mode;
+      document.getElementById('modeTimerBtn').classList.toggle('is-active', mode === 'timer');
+      document.getElementById('modeStopwatchBtn').classList.toggle('is-active', mode === 'stopwatch');
+      document.getElementById('modalModeTimerBtn').classList.toggle('is-active', mode === 'timer');
+      document.getElementById('modalModeStopwatchBtn').classList.toggle('is-active', mode === 'stopwatch');
+      updateClockDisplays();
+    }
+
+    function setTimerMinutes(mins) {
+      stopClockInterval();
+      clockMode = 'timer';
+      timerInitialSec = Math.round(Number(mins) * 60);
+      remainingSec = timerInitialSec;
+      setClockMode('timer');
+    }
+
+    function stopClockInterval() {
+      clockRunning = false;
+      if (clockInterval) {
+        clearInterval(clockInterval);
+        clockInterval = null;
+      }
+      updateClockDisplays();
+    }
+
+    function toggleClockRun() {
+      if (clockRunning) {
+        stopClockInterval();
+        return;
+      }
+      if (clockMode === 'timer' && remainingSec <= 0) {
+        remainingSec = timerInitialSec;
+      }
+      clockRunning = true;
+      updateClockDisplays();
+
+      clockInterval = setInterval(() => {
+        if (clockMode === 'timer') {
+          remainingSec -= 1;
+          if (remainingSec <= 0) {
+            remainingSec = 0;
+            stopClockInterval();
+            hub.showNotice('타이머 시간이 종료되었습니다!', 'ok', 4000);
+          }
+        } else {
+          stopwatchSec += 1;
+        }
+        updateClockDisplays();
+      }, 1000);
+    }
+
+    function resetClock() {
+      stopClockInterval();
+      if (clockMode === 'timer') {
+        remainingSec = timerInitialSec;
+      } else {
+        stopwatchSec = 0;
+      }
+      laps = [];
+      document.getElementById('lapList').innerHTML = '';
+      updateClockDisplays();
+    }
+
+    function recordLap() {
+      const stamp = clockMode === 'timer' ? formatSec(remainingSec) : formatSec(stopwatchSec);
+      laps.unshift(`#${laps.length + 1} · ${stamp}`);
+      document.getElementById('lapList').innerHTML = laps.map((l) => `<div>${hub.escapeHtml(l)}</div>`).join('');
+      hub.showNotice(`랩 기록: ${stamp}`, 'info', 1800);
+    }
+
+    function openBigClockModal() {
+      document.getElementById('bigClockModal').style.display = 'flex';
+      updateClockDisplays();
+    }
+
+    function closeBigClockModal() {
+      document.getElementById('bigClockModal').style.display = 'none';
+    }
+
+    // 초기 렌더
+    toggleStudyAttachmentBox();
+    renderFeed();
+    renderMemos();
+    updateClockDisplays();
+  </script>
+</body>
+</html>
