@@ -74,10 +74,7 @@
       gap: 8px;
     }
 
-    .card-heading h2 {
-      font-size: 1.05rem;
-      font-weight: 900;
-    }
+    .card-heading h2 { font-size: 1.05rem; font-weight: 900; }
 
     .sub-badge {
       background: var(--yellow);
@@ -126,16 +123,8 @@
       .member-quick-grid { grid-template-columns: 1fr; }
     }
 
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-
-    .field label {
-      font-size: 0.8rem;
-      font-weight: 900;
-    }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 0.8rem; font-weight: 900; }
 
     .feedback-box {
       display: none;
@@ -239,16 +228,20 @@
       const btn = document.getElementById('personalLoginBtn');
 
       btn.disabled = true;
-      setBoxMessage('mainFeedback', '로그인을 확인하는 중입니다...', 'ok');
+      setBoxMessage('mainFeedback', '서버에서 계정과 세션을 확인하는 중입니다...', 'ok');
 
-      const res = await hub.loginStudyUser(userId, password);
-      btn.disabled = false;
-
-      if (!res.ok) {
-        setBoxMessage('mainFeedback', res.error || '이름/아이디 또는 비밀번호를 확인해 주세요.', 'error');
-        return;
+      try {
+        const res = await hub.loginStudyUser(userId, password);
+        btn.disabled = false;
+        if (!res.ok) {
+          setBoxMessage('mainFeedback', res.error || '아이디 또는 비밀번호를 확인해 주세요.', 'error');
+          return;
+        }
+        window.location.href = 'main.html';
+      } catch (err) {
+        btn.disabled = false;
+        setBoxMessage('mainFeedback', '서버 연결에 실패했습니다. GAS 웹앱 URL과 배포 상태를 확인해 주세요.', 'error');
       }
-      window.location.href = 'main.html';
     }
   </script>
 </body>
