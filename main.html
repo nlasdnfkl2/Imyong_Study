@@ -678,7 +678,7 @@
     <!-- 메인화면 캘린더 + 일정 저장/편집/요일반복 -->
     <section class="calendar-panel" id="mainCalendarSection">
       <div class="panel-head">
-        <h2>스터디 캘린더 (일정 저장·편집 · 특정 요일 반복)</h2>
+        <h2>스터디 캘린더 (일정 저장·편집 · 특정 요일 반복 · 회차 자동 증가)</h2>
         <span style="font-size:0.78rem; font-weight:800;" id="selectedDateLabel">선택일: -</span>
       </div>
 
@@ -716,21 +716,23 @@
           <form id="scheduleForm" onsubmit="handleSaveSchedule(event)" style="border-top:2px solid var(--black); padding-top:10px; display:flex; flex-direction:column; gap:8px;">
             <input type="hidden" id="schId">
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-              <input type="date" id="schDate" required>
+              <input type="date" id="schDate" required onchange="refreshRoundDropdowns()">
               <input type="text" id="schTime" placeholder="시간 (예: 19:30)">
             </div>
-            <div style="display:grid; grid-template-columns:120px 1fr 1fr; gap:8px;">
+            <div style="display:grid; grid-template-columns:120px 150px 1fr; gap:8px;">
               <select id="schCategory">
                 <option value="스터디">스터디</option>
                 <option value="면접">면접</option>
                 <option value="수업실연">수업실연</option>
               </select>
-              <input type="text" id="schRound" placeholder="회차 (예: 3회차)">
+              <select id="schRound" aria-label="일정 회차 선택">
+                <option value="">회차 없음</option>
+              </select>
               <input type="text" id="schTitle" placeholder="일정 제목" required>
             </div>
 
             <div>
-              <div style="font-size:0.75rem; font-weight:900; margin-bottom:4px;">특정 요일 반복 (선택 시 매주 해당 요일에 표시)</div>
+              <div style="font-size:0.75rem; font-weight:900; margin-bottom:4px;">특정 요일 반복 (매주 선택 요일마다 1, 2, 3회차… 순으로 자동 증가)</div>
               <div class="weekday-checks" id="repeatWeekdayChecks">
                 <label class="wd-chip"><input type="checkbox" value="0"><span>일</span></label>
                 <label class="wd-chip"><input type="checkbox" value="1"><span>월</span></label>
@@ -799,7 +801,9 @@
                 <option value="스터디">스터디</option>
                 <option value="잡담">잡담</option>
               </select>
-              <input type="text" id="postRound" placeholder="회차 (예: 1회차, 2회차)">
+              <select id="postRound" aria-label="게시물 회차 선택">
+                <option value="">회차 없음</option>
+              </select>
               <input type="text" id="postTitle" placeholder="게시물 제목" required>
             </div>
 
@@ -1068,8 +1072,9 @@
       renderSessionHeader();
       document.getElementById('schDate').value = selectedDateStr;
 
-      // 캘린더와 시계를 네트워크 대기 없이 즉시 렌더링
+      // 캘린더, 회차 목록, 시계를 네트워크 대기 없이 즉시 렌더링
       updateClockDisplays();
+      refreshRoundDropdowns();
       renderCalendar();
       setupPostDropzone();
 
@@ -1110,6 +1115,181 @@
       const bdayBadge = session.isBirthdayToday ? ' · 오늘 생일 축하합니다!' : '';
       document.getElementById('sessionInfoText').textContent =
         `${session.name} · ${session.role === 'admin' ? '관리자' : '스터디원'}${bdayBadge}`;
+    }
+
+    /* ==================== 회차 파싱·반복 증가·드롭다운 관리 ==================== */
+    function parseRoundNumber(label) {
+      const m = String(label || '').trim().match(/(\d+)\s*회차/);
+      return m ? Number(m[1]) : 0;
+    }
+
+    function formatRoundLabel(num) {
+      const n = Number(num || 0);
+      return n > 0 ? `${n}회차` : '';
+    }
+
+    function addDaysToYmd(ymdStr, days) {
+      const [y, m, d] = String(ymdStr || '').split('-').map(Number);
+      if (!y || !m || !d) return '';
+      const dt = new Date(y, m - 1, d + Number(days || 0));
+      return hub.toDateYmd(dt);
+    }
+
+    /**
+     * 특정 요일 반복 일정에서 ymdStr 날짜가 몇 번째 발생인지 반환 (1-based).
+     * 해당 날짜에 발생하지 않으면 0 반환.
+     * 주차가 아닌 발생 횟수 기준이므로 같은 주에 여러 요일이 반복되면 1, 2, 3회차...로 증가.
+     */
+    function getOccurrenceIndexOnDate(sch, ymdStr) {
+      if (!sch || !sch.date || !ymdStr) return 0;
+      const repeatDays = Array.isArray(sch.repeatDays)
+        ? Array.from(new Set(sch.repeatDays.map(Number))).sort((a, b) => a - b)
+        : [];
+
+      if (repeatDays.length === 0) {
+        return sch.date === ymdStr ? 1 : 0;
+      }
+
+      if (ymdStr < sch.date) return 0;
+      if (sch.repeatEndDate && ymdStr > sch.repeatEndDate) return 0;
+
+      const [ty, tm, td] = ymdStr.split('-').map(Number);
+      const targetDay = new Date(ty, tm - 1, td).getDay();
+      if (!repeatDays.includes(targetDay)) return 0;
+
+      const [sy, sm, sd] = sch.date.split('-').map(Number);
+      const startDt = new Date(sy, sm - 1, sd);
+      const targetDt = new Date(ty, tm - 1, td);
+      const diffDays = Math.round((targetDt - startDt) / (1000 * 60 * 60 * 24));
+      if (diffDays < 0) return 0;
+
+      const fullWeeks = Math.floor(diffDays / 7);
+      const remainderDays = diffDays % 7;
+      const startDow = startDt.getDay();
+
+      let count = fullWeeks * repeatDays.length;
+      for (let offset = 0; offset <= remainderDays; offset++) {
+        const dow = (startDow + offset) % 7;
+        if (repeatDays.includes(dow)) count += 1;
+      }
+      return count;
+    }
+
+    /**
+     * 특정 날짜 ymdStr에서의 일정 회차 문자열 반환.
+     * 반복 일정이면 시작 회차(기본 1회차)부터 발생 순서대로 자동 증가.
+     */
+    function getScheduleRoundForDate(sch, ymdStr) {
+      if (!sch) return '';
+      const repeatDays = Array.isArray(sch.repeatDays) ? sch.repeatDays : [];
+      const baseNum = parseRoundNumber(sch.roundLabel);
+
+      if (repeatDays.length === 0) {
+        return sch.roundLabel || '';
+      }
+
+      const occIdx = getOccurrenceIndexOnDate(sch, ymdStr);
+      if (occIdx <= 0) return sch.roundLabel || '';
+
+      const startRoundNum = baseNum > 0 ? baseNum : 1;
+      return formatRoundLabel(startRoundNum + (occIdx - 1));
+    }
+
+    /**
+     * 반복 일정이 생성하는 최대 회차 번호 계산 (반복 종료일이 있으면 종료일까지, 없으면 시작일 기준 12주 범위까지 고려)
+     */
+    function getMaxRoundFromSchedule(sch) {
+      if (!sch) return 0;
+      const repeatDays = Array.isArray(sch.repeatDays) ? sch.repeatDays : [];
+      const baseNum = parseRoundNumber(sch.roundLabel);
+
+      if (repeatDays.length === 0) {
+        return baseNum;
+      }
+
+      const startRoundNum = baseNum > 0 ? baseNum : 1;
+      const endLimit = sch.repeatEndDate || addDaysToYmd(sch.date, 84);
+      if (!endLimit || endLimit < sch.date) return startRoundNum;
+
+      const [sy, sm, sd] = sch.date.split('-').map(Number);
+      const [ey, em, ed] = endLimit.split('-').map(Number);
+      const startDt = new Date(sy, sm - 1, sd);
+      const endDt = new Date(ey, em - 1, ed);
+      const spanDays = Math.max(0, Math.round((endDt - startDt) / (1000 * 60 * 60 * 24)));
+
+      const daySet = new Set(repeatDays.map(Number));
+      let occurrences = 0;
+      for (let i = 0; i <= spanDays; i++) {
+        const d = new Date(sy, sm - 1, sd + i);
+        if (daySet.has(d.getDay())) occurrences += 1;
+      }
+      if (occurrences <= 0) return startRoundNum;
+      return startRoundNum + occurrences - 1;
+    }
+
+    /**
+     * 현재 저장된 일정 및 게시물에서 마지막(가장 큰) n회차를 구함
+     */
+    function getLatestRoundNumber() {
+      let maxN = 0;
+      schedules.forEach((s) => {
+        maxN = Math.max(maxN, parseRoundNumber(s.roundLabel), getMaxRoundFromSchedule(s));
+      });
+      sheetPosts.forEach((p) => {
+        maxN = Math.max(maxN, parseRoundNumber(p.sessionRound));
+      });
+      return maxN;
+    }
+
+    /**
+     * "회차 없음"을 맨 위에 두고, (n+1)회차부터 시작하는 선택 목록을 렌더링.
+     * 기본 선택값은 (n+1)회차 (preserveValue가 주어지면 해당 값 유지, 단 목록에 없으면 맨 위에 추가).
+     */
+    function populateRoundSelect(selectEl, options = {}) {
+      if (!selectEl) return;
+      const { preserveValue = null, selectNextByDefault = true } = options;
+      const latestN = getLatestRoundNumber();
+      const nextN = latestN + 1;
+      const nextLabel = formatRoundLabel(nextN);
+
+      const listCount = 20;
+      const roundOptions = [];
+      for (let i = 0; i < listCount; i++) {
+        const num = nextN + i;
+        roundOptions.push(`${num}회차`);
+      }
+
+      if (preserveValue && !roundOptions.includes(preserveValue)) {
+        roundOptions.unshift(preserveValue);
+      }
+
+      const html = [
+        '<option value="">회차 없음</option>',
+        ...roundOptions.map((r) => `<option value="${hub.escapeHtml(r)}">${hub.escapeHtml(r)}</option>`)
+      ].join('');
+
+      selectEl.innerHTML = html;
+
+      if (preserveValue !== null) {
+        selectEl.value = preserveValue;
+      } else if (selectNextByDefault) {
+        selectEl.value = nextLabel;
+      } else {
+        selectEl.value = '';
+      }
+    }
+
+    function refreshRoundDropdowns(keepValues = false) {
+      const schSel = document.getElementById('schRound');
+      const postSel = document.getElementById('postRound');
+
+      if (keepValues) {
+        populateRoundSelect(schSel, { preserveValue: schSel ? schSel.value : '' });
+        populateRoundSelect(postSel, { preserveValue: postSel ? postSel.value : '' });
+      } else {
+        populateRoundSelect(schSel, { selectNextByDefault: true });
+        populateRoundSelect(postSel, { selectNextByDefault: true });
+      }
     }
 
     /* 생일 비밀번호 판별 및 필수 변경 */
@@ -1262,19 +1442,7 @@
 
     /* 캘린더 & 특정 요일 반복 일정 */
     function doesScheduleOccurOnDate(sch, ymdStr) {
-      if (!sch || !sch.date || !ymdStr) return false;
-      const repeatDays = Array.isArray(sch.repeatDays) ? sch.repeatDays : [];
-
-      if (repeatDays.length === 0) {
-        return sch.date === ymdStr;
-      }
-
-      if (ymdStr < sch.date) return false;
-      if (sch.repeatEndDate && ymdStr > sch.repeatEndDate) return false;
-
-      const [y, m, d] = ymdStr.split('-').map(Number);
-      const dayOfWeek = new Date(y, m - 1, d).getDay();
-      return repeatDays.indexOf(dayOfWeek) !== -1;
+      return getOccurrenceIndexOnDate(sch, ymdStr) > 0;
     }
 
     function getSchedulesForDate(ymdStr) {
@@ -1332,9 +1500,10 @@
         if (isToday) cls.push('is-today');
         if (isSelected) cls.push('is-selected');
 
-        const badges = dayItems.slice(0, 2).map((item) =>
-          `<div class="cal-dot-item">${item.roundLabel ? `[${hub.escapeHtml(item.roundLabel)}] ` : ''}${hub.escapeHtml(item.title)}</div>`
-        ).join('');
+        const badges = dayItems.slice(0, 2).map((item) => {
+          const occRound = getScheduleRoundForDate(item, ymd);
+          return `<div class="cal-dot-item">${occRound ? `[${hub.escapeHtml(occRound)}] ` : ''}${hub.escapeHtml(item.title)}</div>`;
+        }).join('');
         const extraBadge = dayItems.length > 2
           ? `<div style="font-size:0.66rem; font-weight:900;">+${dayItems.length - 2}건</div>`
           : '';
@@ -1369,13 +1538,14 @@
       container.innerHTML = list.map((s) => {
         const wdLabel = (s.repeatDays || []).map((idx) => wdNames[idx]).join(',');
         const repeatText = wdLabel ? `매주 ${wdLabel} 반복` : `단일(${s.date})`;
+        const occRound = getScheduleRoundForDate(s, selectedDateStr);
         const isHi = highlightedScheduleId && s.id === highlightedScheduleId;
         return `
           <div class="sch-card ${isHi ? 'is-highlight' : ''}">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
               <div>
                 <span class="pill">${hub.escapeHtml(s.category)}</span>
-                ${s.roundLabel ? `<span class="pill round">${hub.escapeHtml(s.roundLabel)}</span>` : ''}
+                ${occRound ? `<span class="pill round">${hub.escapeHtml(occRound)}</span>` : ''}
                 <strong style="font-size:0.88rem; margin-left:4px;">${hub.escapeHtml(s.title)}</strong>
               </div>
               <span style="font-size:0.72rem; font-weight:800;">${hub.escapeHtml(s.time || '')} · ${hub.escapeHtml(repeatText)}</span>
@@ -1396,11 +1566,11 @@
       document.getElementById('schDate').value = selectedDateStr;
       document.getElementById('schTime').value = '';
       document.getElementById('schCategory').value = '스터디';
-      document.getElementById('schRound').value = '';
       document.getElementById('schTitle').value = '';
       document.getElementById('schRepeatEnd').value = '';
       document.getElementById('schMemo').value = '';
       document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach((c) => { c.checked = false; });
+      populateRoundSelect(document.getElementById('schRound'), { selectNextByDefault: true });
     }
 
     function editSchedule(schId) {
@@ -1410,7 +1580,6 @@
       document.getElementById('schDate').value = s.date || selectedDateStr;
       document.getElementById('schTime').value = s.time || '';
       document.getElementById('schCategory').value = s.category || '스터디';
-      document.getElementById('schRound').value = s.roundLabel || '';
       document.getElementById('schTitle').value = s.title || '';
       document.getElementById('schRepeatEnd').value = s.repeatEndDate || '';
       document.getElementById('schMemo').value = s.memo || '';
@@ -1419,6 +1588,9 @@
       document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach((c) => {
         c.checked = set.has(Number(c.value));
       });
+
+      const currentOccRound = getScheduleRoundForDate(s, selectedDateStr) || (s.roundLabel || '');
+      populateRoundSelect(document.getElementById('schRound'), { preserveValue: currentOccRound });
       document.getElementById('schTitle').focus();
     }
 
@@ -1427,12 +1599,18 @@
       const repeatDays = Array.from(document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]:checked'))
         .map((c) => Number(c.value));
 
+      let roundLabel = document.getElementById('schRound').value.trim();
+      if (repeatDays.length > 0 && !roundLabel) {
+        const nextNum = getLatestRoundNumber() + 1;
+        roundLabel = formatRoundLabel(nextNum);
+      }
+
       const payload = {
         id: document.getElementById('schId').value.trim(),
         date: document.getElementById('schDate').value.trim(),
         time: document.getElementById('schTime').value.trim(),
         category: document.getElementById('schCategory').value,
-        roundLabel: document.getElementById('schRound').value.trim(),
+        roundLabel,
         title: document.getElementById('schTitle').value.trim(),
         repeatDays,
         repeatEndDate: document.getElementById('schRepeatEnd').value.trim(),
@@ -1466,6 +1644,7 @@
 
     async function loadSchedulesFromSheet() {
       if (!hub.isGasConfigured()) {
+        refreshRoundDropdowns();
         renderCalendar();
         return;
       }
@@ -1474,6 +1653,7 @@
         if (res && res.ok) {
           schedules = Array.isArray(res.schedules) ? res.schedules : [];
           refreshMentionMembers();
+          refreshRoundDropdowns();
           renderCalendar();
           populatePostScheduleSelect();
         }
@@ -1485,8 +1665,9 @@
       const prev = sel.value;
       const options = ['<option value="">연결할 스터디 일정 선택 (선택)</option>'];
       schedules.forEach((s) => {
-        const label = `${s.date}${s.roundLabel ? ` · ${s.roundLabel}` : ''} — ${s.title}`;
-        options.push(`<option value="${hub.escapeHtml(s.id)}" data-date="${hub.escapeHtml(s.date)}" data-round="${hub.escapeHtml(s.roundLabel || '')}">${hub.escapeHtml(label)}</option>`);
+        const displayRound = getScheduleRoundForDate(s, selectedDateStr) || s.roundLabel || '';
+        const label = `${s.date}${displayRound ? ` · ${displayRound}` : ''} — ${s.title}`;
+        options.push(`<option value="${hub.escapeHtml(s.id)}" data-date="${hub.escapeHtml(s.date)}" data-round="${hub.escapeHtml(displayRound)}">${hub.escapeHtml(label)}</option>`);
       });
       sel.innerHTML = options.join('');
       if (prev) sel.value = prev;
@@ -1496,22 +1677,28 @@
       const sel = document.getElementById('postScheduleSelect');
       const opt = sel.options[sel.selectedIndex];
       if (!opt || !opt.value) return;
+      const s = schedules.find((x) => x.id === opt.value);
       const d = opt.getAttribute('data-date') || '';
-      const r = opt.getAttribute('data-round') || '';
       if (d) document.getElementById('postScheduleDate').value = d;
-      if (r && !document.getElementById('postRound').value.trim()) {
-        document.getElementById('postRound').value = r;
+      const r = s ? (getScheduleRoundForDate(s, d || selectedDateStr) || s.roundLabel || '') : (opt.getAttribute('data-round') || '');
+      if (r) {
+        populateRoundSelect(document.getElementById('postRound'), { preserveValue: r });
       }
     }
 
     function applyScheduleToPost(schId, ymdStr) {
       const s = schedules.find((x) => x.id === schId);
       if (!s) return;
+      const targetYmd = ymdStr || s.date;
+      const occRound = getScheduleRoundForDate(s, targetYmd) || s.roundLabel || '';
+
       switchView('feed', document.querySelector('.nav-card-btn[data-view="feed"]'));
       document.getElementById('postScheduleSelect').value = s.id;
-      document.getElementById('postScheduleDate').value = ymdStr || s.date;
-      if (s.roundLabel) document.getElementById('postRound').value = s.roundLabel;
-      hub.showNotice(`"${s.title}" 일정(${ymdStr || s.date})이 게시물 작성에 연결되었습니다.`, 'ok');
+      document.getElementById('postScheduleDate').value = targetYmd;
+      if (occRound) {
+        populateRoundSelect(document.getElementById('postRound'), { preserveValue: occRound });
+      }
+      hub.showNotice(`"${s.title}" 일정(${targetYmd}${occRound ? ` · ${occRound}` : ''})이 게시물 작성에 연결되었습니다.`, 'ok');
       document.getElementById('postTitle').focus();
     }
 
@@ -2030,6 +2217,7 @@
     async function loadPostsFromSheet() {
       const container = document.getElementById('feedList');
       if (!hub.isGasConfigured()) {
+        refreshRoundDropdowns();
         container.innerHTML = '<div class="post-card">아직 등록된 게시물이 없습니다. 위 폼에서 첫 게시물을 작성해 보세요.</div>';
         document.getElementById('feedOnlyList').innerHTML = '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
         renderMyFeedback();
@@ -2043,6 +2231,7 @@
         if (res && res.ok) {
           sheetPosts = Array.isArray(res.posts) ? res.posts : [];
           refreshMentionMembers();
+          refreshRoundDropdowns();
           renderFeed();
           renderFeedOnly();
           renderMyFeedback();
@@ -2100,12 +2289,12 @@
       }
 
       clearStagedPostFiles();
-      document.getElementById('postRound').value = '';
       document.getElementById('postTitle').value = '';
       document.getElementById('postContent').value = '';
       document.getElementById('postScheduleSelect').value = '';
       document.getElementById('postScheduleDate').value = '';
       document.getElementById('postAnon').checked = false;
+      refreshRoundDropdowns();
 
       hub.showNotice('게시물이 저장되었습니다.', 'ok');
       if (hub.isGasConfigured()) {
@@ -2130,6 +2319,7 @@
       } else {
         sheetPosts = sheetPosts.filter((p) => p.id !== postId);
         hub.showNotice('게시물이 삭제되었습니다.', 'ok');
+        refreshRoundDropdowns();
         renderFeed();
         renderFeedOnly();
         renderMyFeedback();
