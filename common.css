@@ -1,145 +1,150 @@
-/* 임용 2차 대비 LibTEACHER+ 공통 스타일 */
-:root {
-  --bg: #fdfbf7;
-  --black: #111111;
-  --bg-card: #ffffff;
-  --bg-subtle: #f4f1ea;
-  --ink-muted: #4a4a4a;
-  --yellow: #ffd83b;
-  --pink: #ffa6c9;
-  --cyan: #7ce7ff;
-  --green: #9bf685;
-  --orange: #ffb36b;
-  --purple: #d4b3ff;
-  --red: #ff7b7b;
-  --border: 3px solid #111111;
-  --border-thick: 4px solid #111111;
-  --shadow-lg: 6px 6px 0px #111111;
-  --shadow-md: 4px 4px 0px #111111;
-  --shadow-sm: 2px 2px 0px #111111;
-}
-
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
 }
 
+:root {
+  --bg: #f8f6f0;
+  --bg-subtle: #fffdf8;
+  --black: #111111;
+  --yellow: #ffe666;
+  --cyan: #7ce7ff;
+  --green: #9bf685;
+  --pink: #ffa6c9;
+  --orange: #ffb36b;
+  --purple: #d4b3ff;
+  --red: #ff7b7b;
+  --border: 2.5px solid #111111;
+  --border-thick: 3.5px solid #111111;
+  --shadow-sm: 2.5px 2.5px 0 #111111;
+  --shadow-md: 4.5px 4.5px 0 #111111;
+  --shadow-lg: 7px 7px 0 #111111;
+}
+
 body {
-  background-color: var(--bg);
+  font-family: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  background: var(--bg);
   color: var(--black);
-  font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, sans-serif;
-  line-height: 1.5;
   min-height: 100vh;
+  line-height: 1.45;
   overflow-x: hidden;
 }
 
 .lib-grid-bg {
   position: fixed;
   inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(17, 17, 17, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 17, 17, 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
   pointer-events: none;
   z-index: 0;
-  background-image:
-    linear-gradient(to right, rgba(17, 17, 17, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(17, 17, 17, 0.04) 1px, transparent 1px);
-  background-size: 28px 28px;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #14a44d;
+  border: 1.5px solid var(--black);
+  display: inline-block;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="tel"],
+input[type="date"],
+select,
+textarea {
+  width: 100%;
+  border: 2px solid var(--black);
+  background: #ffffff;
+  color: var(--black);
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  border-radius: 0;
+}
+
+input[type="text"]:focus,
+input[type="password"]:focus,
+input[type="tel"]:focus,
+input[type="date"]:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  background: #fffbe0;
+  box-shadow: 2px 2px 0 var(--black);
 }
 
 .btn {
+  background: #ffffff;
+  color: var(--black);
+  border: 2px solid var(--black);
+  box-shadow: var(--shadow-sm);
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 900;
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border: var(--border);
-  box-shadow: var(--shadow-sm);
-  background: #ffffff;
-  color: var(--black);
-  font-family: inherit;
-  font-size: 0.85rem;
-  font-weight: 800;
-  text-decoration: none;
-  cursor: pointer;
-  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.12s ease;
+  gap: 5px;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background 0.1s ease;
 }
 
 .btn:hover:not(:disabled) {
-  transform: translate(-1px, -1px);
+  transform: translate(-1.5px, -1.5px);
   box-shadow: var(--shadow-md);
 }
 
-.btn:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 var(--black);
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
-.btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
+.btn.sm {
+  padding: 5px 9px;
+  font-size: 0.76rem;
 }
 
 .btn.primary { background: var(--yellow); }
 .btn.yellow { background: var(--yellow); }
 .btn.cyan { background: var(--cyan); }
 .btn.green { background: var(--green); }
-.btn.pink { background: var(--pink); }
 .btn.orange { background: var(--orange); }
-.btn.purple { background: var(--purple); }
+.btn.pink { background: var(--pink); }
 .btn.red { background: var(--red); }
-.btn.sm { padding: 5px 10px; font-size: 0.78rem; box-shadow: var(--shadow-sm); }
-.btn.is-active { background: var(--yellow); }
 
-input[type="text"],
-input[type="password"],
-input[type="number"],
-select,
-textarea {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  border: var(--border);
-  background: #ffffff;
-  color: var(--black);
-  font-family: inherit;
-  font-size: 0.88rem;
-  font-weight: 700;
-  padding: 9px 12px;
-  border-radius: 0;
+.btn.is-active {
+  background: var(--yellow);
+  box-shadow: inset 0 0 0 1px var(--black), 2px 2px 0 var(--black);
 }
 
-input:focus,
-select:focus,
-textarea:focus {
-  outline: none;
-  background: #fffdf5;
-  box-shadow: var(--shadow-sm);
-}
-
-.lib-toast-container {
+.lib-toast-host {
   position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: 9999;
+  right: 18px;
+  bottom: 18px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: min(360px, calc(100vw - 32px));
+  z-index: 10000;
+  max-width: 360px;
 }
 
 .lib-toast {
-  background: var(--yellow);
+  background: #ffffff;
   color: var(--black);
-  border: var(--border);
+  border: 2.5px solid var(--black);
   box-shadow: var(--shadow-md);
-  padding: 11px 14px;
-  font-size: 0.84rem;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  padding: 10px 14px;
+  font-size: 0.82rem;
+  font-weight: 900;
 }
 
-.lib-toast.is-err { background: var(--red); }
-.lib-toast.is-ok { background: var(--green); }
-.lib-toast.is-info { background: var(--cyan); }
+.lib-toast.ok { background: var(--green); }
+.lib-toast.err { background: var(--red); }
+.lib-toast.info { background: var(--cyan); }
