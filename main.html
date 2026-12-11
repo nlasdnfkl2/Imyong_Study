@@ -2359,7 +2359,7 @@
     /* ==================== API 다운로드·미리보기 URL 조회 ==================== */
     async function requestRemoteFileUrl(fileObj, fileId, fileName, fallbackUrl = '') {
       const targetFileId = String(
-        (fileObj && (fileObj.fileId || fileObj.resourceId || fileObj.id)) || fileId || ''
+        (fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || fileId || ''
       ).trim();
 
       if (typeof hub.getMyboxDownloadUrl === 'function') {
@@ -2367,6 +2367,7 @@
           const urlFromHub = await hub.getMyboxDownloadUrl(
             Object.assign({}, fileObj || {}, {
               id: targetFileId,
+              resourceId: targetFileId,
               fileId: targetFileId,
               name: fileName || (fileObj && fileObj.name) || '',
               url: fallbackUrl || (fileObj && fileObj.url) || ''
@@ -2414,8 +2415,7 @@
         localFileStore.get((fileObj && (fileObj.id || fileObj.resourceId || fileObj.fileId)) || '') ||
         null;
       if (localFileObj instanceof File || localFileObj instanceof Blob) {
-        const objUrl = URL.createObjectURL(localFileObj);
-        return { url: objUrl, isObjectUrl: true, blobOrFile: localFileObj };
+        return { url: URL.createObjectURL(localFileObj), isObjectUrl: true, blobOrFile: localFileObj };
       }
 
       if (fileObj) {
@@ -2425,8 +2425,7 @@
         if (fileObj.base64) {
           const blob = base64ToBlob(fileObj.base64, mime);
           if (blob) {
-            const objUrl = URL.createObjectURL(blob);
-            return { url: objUrl, isObjectUrl: true, blobOrFile: blob };
+            return { url: URL.createObjectURL(blob), isObjectUrl: true, blobOrFile: blob };
           }
         }
       }
@@ -2437,13 +2436,21 @@
           const resp = await fetch(resolvedUrl, { mode: 'cors' });
           if (resp.ok) {
             const rawBlob = await resp.blob();
-            const typedBlob = mime && !rawBlob.type
-              ? new Blob([rawBlob], { type: mime })
-              : rawBlob;
-            const objUrl = URL.createObjectURL(typedBlob);
-            return { url: objUrl, isObjectUrl: true, blobOrFile: typedBlob };
+            const typedBlob = mime && !rawBlob.type ? new Blob([rawBlob], { type: mime }) : rawBlob;
+            return { url: URL.createObjectURL(typedBlob), isObjectUrl: true, blobOrFile: typedBlob };
           }
-        } catch (_) {}
+        } catch (_) {
+          // 외부 스토리지 CORS 차단 시 GAS 프록시(proxyMyboxFileContent)로 본문 수령
+          if (typeof hub.getMyboxFileBlob === 'function') {
+            const proxied = await hub.getMyboxFileBlob(fileObj || { id: fileId, resourceId: fileId, fileId: fileId });
+            if (proxied && proxied.blob) {
+              const typedProxiedBlob = mime && !proxied.blob.type
+                ? new Blob([proxied.blob], { type: mime })
+                : proxied.blob;
+              return { url: URL.createObjectURL(typedProxiedBlob), isObjectUrl: true, blobOrFile: typedProxiedBlob };
+            }
+          }
+        }
       }
 
       return { url: resolvedUrl, isObjectUrl: false, blobOrFile: null };
@@ -2601,7 +2608,7 @@
       return wrap;
     }
 
-    /* 파일 업로드 & 로컬 미리보기 캐시 등록 (stagedEntry 또는 File 지원) */
+    /* 파일 업로드 & 로컬 미리보기 캐시 등록 (실패 시 즉시 예외 발생시켜 가짜 저장 방지) */
     async function uploadFileListToStudy(entriesOrFiles, isAnonymous, categoryLabel) {
       const uploadedList = [];
       for (const raw of Array.from(entriesOrFiles || [])) {
@@ -2614,34 +2621,45 @@
           ? new File([originalFile], targetName, { type: originalFile.type, lastModified: originalFile.lastModified })
           : originalFile;
 
-        let uploaded = null;
-        if (typeof hub.uploadFileToMyboxStudy === 'function') {
-          try {
-            uploaded = await hub.uploadFileToMyboxStudy(fileForUpload, {
-              author: session.name,
-              isAnonymous,
-              category: categoryLabel,
-              slot: slotName
-            });
-          } catch (_) {}
+        if (hub.isGasConfigured()) {
+          if (typeof hub.uploadFileToMyboxStudy !== 'function') {
+            throw new Error('common.js에 uploadFileToMyboxStudy 함수가 연결되지 않았습니다.');
+          }
+          const uploaded = await hub.uploadFileToMyboxStudy(fileForUpload, {
+            author: session.name,
+            isAnonymous,
+            category: categoryLabel,
+            slot: slotName
+          });
+
+          const fileId = String(uploaded.resourceId || uploaded.fileId || uploaded.id || '').trim();
+          if (!fileId) {
+            throw new Error(`"${targetName}" 업로드 응답에 Mybox 파일 ID가 없습니다.`);
+          }
+          localFileStore.set(fileId, fileForUpload);
+
+          uploadedList.push(Object.assign({}, uploaded, {
+            id: fileId,
+            resourceId: fileId,
+            fileId: fileId,
+            name: targetName,
+            slot: slotName
+          }));
+        } else {
+          const localId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          localFileStore.set(localId, fileForUpload);
+          uploadedList.push({
+            id: localId,
+            name: targetName,
+            size: fileForUpload.size,
+            mimeType: fileForUpload.type || '',
+            uploadedBy: session.name,
+            uploadedById: session.userId,
+            isAnonymous: Boolean(isAnonymous),
+            slot: slotName,
+            createdAt: hub.formatNow()
+          });
         }
-
-        const fileId = (uploaded && (uploaded.id || uploaded.resourceId || uploaded.fileId)) ||
-          `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        localFileStore.set(fileId, fileForUpload);
-
-        uploadedList.push(Object.assign({
-          id: fileId,
-          name: targetName,
-          size: fileForUpload.size,
-          mimeType: fileForUpload.type || '',
-          folderPath: '/study',
-          uploadedBy: session.name,
-          uploadedById: session.userId,
-          isAnonymous: Boolean(isAnonymous),
-          slot: slotName,
-          createdAt: hub.formatNow()
-        }, uploaded || {}, { id: fileId, name: targetName, slot: slotName }));
       }
       return uploadedList;
     }
@@ -2893,31 +2911,36 @@
       const post = sheetPosts.find((p) => p.id === postId);
       if (!post) return;
 
-      const targetSlot = slotName || (post.memberSplit ? '공통' : '');
-      const entries = files.map((f) => buildStagedEntry(f, targetSlot));
-      const uploaded = await uploadFileListToStudy(entries, false, post.category || '본문추가');
-      post.files = (post.files || []).concat(uploaded);
-      syncPostFilesBySlot(post);
+      try {
+        const targetSlot = slotName || (post.memberSplit ? '공통' : '');
+        const entries = files.map((f) => buildStagedEntry(f, targetSlot));
+        const uploaded = await uploadFileListToStudy(entries, false, post.category || '본문추가');
+        post.files = (post.files || []).concat(uploaded);
+        syncPostFilesBySlot(post);
 
-      if (hub.isGasConfigured()) {
-        try {
-          await hub.callGasApi('updatePostFiles', {
+        if (hub.isGasConfigured()) {
+          const updRes = await hub.callGasApi('updatePostFiles', {
             postId,
             commentId: '',
             files: post.files,
             filesBySlot: post.memberSplit ? post.filesBySlot : undefined
           }, 'POST');
-        } catch (_) {}
-      }
+          if (!updRes || !updRes.ok) {
+            throw new Error((updRes && updRes.error) || '게시물 파일 목록 저장에 실패했습니다.');
+          }
+        }
 
-      hub.showNotice(
-        targetSlot
-          ? `[${targetSlot}] 칸에 파일 ${uploaded.length}건이 추가되었습니다.`
-          : `본문에 파일 ${uploaded.length}건이 추가되었습니다. (이름 수정 가능)`,
-        'ok'
-      );
-      renderFeed();
-      renderFeedOnly();
+        hub.showNotice(
+          targetSlot
+            ? `[${targetSlot}] 칸에 파일 ${uploaded.length}건이 추가되었습니다.`
+            : `본문에 파일 ${uploaded.length}건이 추가되었습니다. (이름 수정 가능)`,
+          'ok'
+        );
+        renderFeed();
+        renderFeedOnly();
+      } catch (err) {
+        hub.showNotice((err && err.message) || '파일 추가 업로드 중 오류가 발생했습니다.', 'err');
+      }
     }
 
     async function loadPostsFromSheet() {
@@ -2971,71 +2994,74 @@
       if (!title || !content) return;
       submitBtn.disabled = true;
 
-      let attachedFiles = [];
-      let filesBySlot = undefined;
+      try {
+        let attachedFiles = [];
+        let filesBySlot = undefined;
 
-      if (memberSplit) {
-        filesBySlot = createEmptyMemberSplitMap();
-        for (const slotName of MEMBER_SPLIT_SLOTS) {
-          const slotEntries = stagedMemberSplitFiles[slotName] || [];
-          const uploadedSlotFiles = await uploadFileListToStudy(slotEntries, isAnonymous, `${category}:${slotName}`);
-          filesBySlot[slotName] = uploadedSlotFiles;
-          attachedFiles = attachedFiles.concat(uploadedSlotFiles);
+        if (memberSplit) {
+          filesBySlot = createEmptyMemberSplitMap();
+          for (const slotName of MEMBER_SPLIT_SLOTS) {
+            const slotEntries = stagedMemberSplitFiles[slotName] || [];
+            const uploadedSlotFiles = await uploadFileListToStudy(slotEntries, isAnonymous, `${category}:${slotName}`);
+            filesBySlot[slotName] = uploadedSlotFiles;
+            attachedFiles = attachedFiles.concat(uploadedSlotFiles);
+          }
+        } else {
+          attachedFiles = await uploadFileListToStudy(stagedPostFiles, isAnonymous, category);
         }
-      } else {
-        attachedFiles = await uploadFileListToStudy(stagedPostFiles, isAnonymous, category);
-      }
 
-      const payload = {
-        category,
-        sessionRound,
-        title,
-        content,
-        scheduleId,
-        scheduleDate,
-        memberSplit,
-        filesBySlot,
-        isAnonymous,
-        files: attachedFiles
-      };
+        const payload = {
+          category,
+          sessionRound,
+          title,
+          content,
+          scheduleId,
+          scheduleDate,
+          memberSplit,
+          filesBySlot,
+          isAnonymous,
+          files: attachedFiles
+        };
 
-      if (hub.isGasConfigured()) {
-        const res = await hub.callGasApi('createPost', payload, 'POST');
-        submitBtn.disabled = false;
-        if (!res || !res.ok) {
-          hub.showNotice((res && res.error) || '게시물 등록에 실패했습니다.', 'err');
-          return;
+        if (hub.isGasConfigured()) {
+          const res = await hub.callGasApi('createPost', payload, 'POST');
+          if (!res || !res.ok) {
+            throw new Error((res && res.error) || '게시물 등록에 실패했습니다.');
+          }
+        } else {
+          sheetPosts.unshift(Object.assign({
+            id: `post_${Date.now()}`,
+            author: session.name,
+            authorId: session.userId,
+            createdAt: hub.formatNow(),
+            comments: []
+          }, payload));
         }
-      } else {
-        sheetPosts.unshift(Object.assign({
-          id: `post_${Date.now()}`,
-          author: session.name,
-          authorId: session.userId,
-          createdAt: hub.formatNow(),
-          comments: []
-        }, payload));
+
         submitBtn.disabled = false;
-      }
+        clearStagedPostFiles();
+        clearAllMemberSplitFiles();
+        document.getElementById('postMemberSplit').checked = false;
+        onTogglePostMemberSplit(false);
+        document.getElementById('postTitle').value = '';
+        document.getElementById('postContent').value = '';
+        document.getElementById('postScheduleSelect').value = '';
+        document.getElementById('postScheduleDate').value = '';
+        document.getElementById('postAnon').checked = false;
+        refreshRoundDropdowns();
 
-      clearStagedPostFiles();
-      clearAllMemberSplitFiles();
-      document.getElementById('postMemberSplit').checked = false;
-      onTogglePostMemberSplit(false);
-      document.getElementById('postTitle').value = '';
-      document.getElementById('postContent').value = '';
-      document.getElementById('postScheduleSelect').value = '';
-      document.getElementById('postScheduleDate').value = '';
-      document.getElementById('postAnon').checked = false;
-      refreshRoundDropdowns();
-
-      hub.showNotice('게시물이 저장되었습니다.', 'ok');
-      if (hub.isGasConfigured()) {
-        await loadPostsFromSheet();
-      } else {
-        refreshMentionMembers();
-        renderFeed();
-        renderFeedOnly();
-        renderMyFeedback();
+        hub.showNotice('게시물이 저장되었습니다.', 'ok');
+        if (hub.isGasConfigured()) {
+          await loadPostsFromSheet();
+        } else {
+          refreshMentionMembers();
+          renderFeed();
+          renderFeedOnly();
+          renderMyFeedback();
+        }
+      } catch (err) {
+        submitBtn.disabled = false;
+        hub.showNotice((err && err.message) || '게시물 업로드 중 오류가 발생했습니다.', 'err');
       }
     }
 
@@ -3069,63 +3095,72 @@
       const isAnonymous = Boolean(anonChk && anonChk.checked);
       const isSecret = Boolean(secretChk && secretChk.checked);
       const pendingEntries = stagedCommentFiles.get(postId) || [];
-      const attachedFiles = pendingEntries.length
-        ? await uploadFileListToStudy(pendingEntries, isAnonymous, '댓글첨부')
-        : [];
 
-      let text = textInput.value.trim();
-      if (!text && attachedFiles.length) {
-        text = attachedFiles.map((f) => `[첨부파일: ${f.name}]`).join(' ');
-      }
-      if (!text) return;
+      if (!textInput.value.trim() && !pendingEntries.length) return;
 
       btn.disabled = true;
-      if (hub.isGasConfigured()) {
-        const res = await hub.callGasApi('addComment', {
-          postId,
-          text,
-          isAnonymous,
-          isSecret,
-          files: attachedFiles
-        }, 'POST');
-        btn.disabled = false;
-        if (!res || !res.ok) {
-          hub.showNotice((res && res.error) || '댓글 등록에 실패했습니다.', 'err');
+      try {
+        const attachedFiles = pendingEntries.length
+          ? await uploadFileListToStudy(pendingEntries, isAnonymous, '댓글첨부')
+          : [];
+
+        let text = textInput.value.trim();
+        if (!text && attachedFiles.length) {
+          text = attachedFiles.map((f) => `[첨부파일: ${f.name}]`).join(' ');
+        }
+        if (!text) {
+          btn.disabled = false;
           return;
         }
-      } else {
-        const targetPost = sheetPosts.find((p) => p.id === postId);
-        if (targetPost) {
-          targetPost.comments = targetPost.comments || [];
-          targetPost.comments.push({
-            id: `cmt_${Date.now()}`,
-            author: session.name,
-            authorId: session.userId,
+
+        if (hub.isGasConfigured()) {
+          const res = await hub.callGasApi('addComment', {
+            postId,
             text,
             isAnonymous,
             isSecret,
-            canView: true,
-            files: attachedFiles,
-            createdAt: hub.formatNow()
-          });
+            files: attachedFiles
+          }, 'POST');
+          if (!res || !res.ok) {
+            throw new Error((res && res.error) || '댓글 등록에 실패했습니다.');
+          }
+        } else {
+          const targetPost = sheetPosts.find((p) => p.id === postId);
+          if (targetPost) {
+            targetPost.comments = targetPost.comments || [];
+            targetPost.comments.push({
+              id: `cmt_${Date.now()}`,
+              author: session.name,
+              authorId: session.userId,
+              text,
+              isAnonymous,
+              isSecret,
+              canView: true,
+              files: attachedFiles,
+              createdAt: hub.formatNow()
+            });
+          }
         }
+
         btn.disabled = false;
-      }
+        textInput.value = '';
+        stagedCommentFiles.delete(postId);
+        renderStagedCommentFiles(postId);
+        const bar = document.getElementById(`mentionBar_${postId}`);
+        if (bar) bar.classList.remove('is-show');
+        hub.showNotice('댓글이 저장되었습니다.', 'ok');
 
-      textInput.value = '';
-      stagedCommentFiles.delete(postId);
-      renderStagedCommentFiles(postId);
-      const bar = document.getElementById(`mentionBar_${postId}`);
-      if (bar) bar.classList.remove('is-show');
-      hub.showNotice('댓글이 저장되었습니다.', 'ok');
-
-      if (hub.isGasConfigured()) {
-        await loadPostsFromSheet();
-      } else {
-        refreshMentionMembers();
-        renderFeed();
-        renderFeedOnly();
-        renderMyFeedback();
+        if (hub.isGasConfigured()) {
+          await loadPostsFromSheet();
+        } else {
+          refreshMentionMembers();
+          renderFeed();
+          renderFeedOnly();
+          renderMyFeedback();
+        }
+      } catch (err) {
+        btn.disabled = false;
+        hub.showNotice((err && err.message) || '댓글 업로드 중 오류가 발생했습니다.', 'err');
       }
     }
 
