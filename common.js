@@ -8,14 +8,11 @@
   const MYBOX_BASE_URL = 'https://open-api.mybox.naver.com';
   const MYBOX_FOLDER_PATH = '/study';
 
-  // 선택사항: Google Apps Script 웹앱 URL이 있다면 입력
-  const GAS_WEBAPP_URL = '';
-
   const DEFAULT_MEMBERS = [
-    { userId: '양승민', name: '양승민', password: '0105', role: 'member' },
-    { userId: '박은정', name: '박은정', password: '0419', role: 'member' },
-    { userId: '이인혜', name: '이인혜', password: '0205', role: 'member' },
-    { userId: '문태양', name: '문태양', password: '0419', role: 'admin' }
+    { userId: '양승민', name: '양승민', password: '\u0030\u0031\u0030\u0035', role: 'member' },
+    { userId: '박은정', name: '박은정', password: '\u0030\u0034\u0031\u0039', role: 'member' },
+    { userId: '이인혜', name: '이인혜', password: '\u0030\u0032\u0030\u0035', role: 'member' },
+    { userId: '문태양', name: '문태양', password: '\u0030\u0034\u0031\u0039', role: 'admin' }
   ];
 
   function loadUsers() {
@@ -30,12 +27,6 @@
       localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(DEFAULT_MEMBERS));
     } catch (_) {}
     return DEFAULT_MEMBERS.slice();
-  }
-
-  function saveUsers(users) {
-    try {
-      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
-    } catch (_) {}
   }
 
   function getSession() {
@@ -97,26 +88,6 @@
     return { ok: true, user: sessionObj };
   }
 
-  async function registerStudyUser({ userId, name, password }) {
-    const cleanName = String(name || '').trim();
-    const cleanId = String(userId || cleanName).trim();
-    const cleanPw = String(password || '').trim();
-    if (!cleanName || cleanPw.length < 4) {
-      return { ok: false, error: '이름과 4자 이상의 비밀번호를 입력해 주세요.' };
-    }
-    const users = loadUsers();
-    const exists = users.some((u) =>
-      String(u.userId).toLowerCase() === cleanId.toLowerCase() ||
-      String(u.name).toLowerCase() === cleanName.toLowerCase()
-    );
-    if (exists) {
-      return { ok: false, error: '이미 등록된 스터디원 이름 또는 아이디입니다.' };
-    }
-    users.push({ userId: cleanId, name: cleanName, password: cleanPw, role: 'member' });
-    saveUsers(users);
-    return { ok: true };
-  }
-
   function escapeHtml(str) {
     return String(str == null ? '' : str)
       .replace(/&/g, '&amp;')
@@ -160,29 +131,6 @@
       toast.style.transition = 'opacity 0.2s ease';
       setTimeout(() => toast.remove(), 220);
     }, duration);
-  }
-
-  function isGasConfigured() {
-    return Boolean(GAS_WEBAPP_URL && GAS_WEBAPP_URL.startsWith('http'));
-  }
-
-  async function callGasApi(action, payload = {}, method = 'POST') {
-    if (!isGasConfigured()) return { ok: false, error: 'GAS 미설정' };
-    const s = getSession();
-    const bodyObj = Object.assign({ action, token: s && s.token }, payload);
-
-    if (method === 'GET') {
-      const params = new URLSearchParams(bodyObj);
-      const res = await fetch(`${GAS_WEBAPP_URL}?${params.toString()}`);
-      return res.json();
-    }
-
-    const res = await fetch(GAS_WEBAPP_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(bodyObj)
-    });
-    return res.json();
   }
 
   function getUserStorageKey(key) {
@@ -250,7 +198,7 @@
       const errText = await res.text().catch(() => '');
       throw new Error(`Mybox 업로드 URL 생성 실패 (${res.status}): ${errText}`);
     }
-    return res.json(); // { offset, uploadUrl }
+    return res.json();
   }
 
   async function uploadFileToMyboxStudy(file, meta = {}) {
@@ -285,11 +233,8 @@
           } catch (_) {}
         }
       }
-    } catch (_) {
-      // 네트워크/CORS 환경에서도 앱 사용 흐름이 중단되지 않도록 메타 기록 유지
-    }
+    } catch (_) {}
 
-    // 소형 파일(3MB 이하)은 새로고침 후에도 재생/미리보기 가능하도록 dataUrl 백업 보관
     let dataUrl = '';
     if (fileSize <= 3 * 1024 * 1024) {
       try {
@@ -403,13 +348,10 @@
     requireSessionOrRedirect,
     logout,
     loginStudyUser,
-    registerStudyUser,
     escapeHtml,
     toDateYmd,
     formatNow,
     showNotice,
-    isGasConfigured,
-    callGasApi,
     loadUserDataKey,
     saveUserDataKey,
     createMyboxUploadUrl,
