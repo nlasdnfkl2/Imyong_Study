@@ -833,7 +833,7 @@
         <div class="topbar-sub" id="sessionInfoText">세션 확인 중...</div>
       </div>
       <div class="row-actions">
-        <button type="button" class="btn sm" onclick="refreshAllData()">전체 새로고침</button>
+        <button type="button" class="btn sm" onclick="refreshAllData({ showCompleteNotice: true })">전체 새로고침</button>
         <button type="button" class="btn green sm" onclick="openPasswordModal(false)">비밀번호 변경</button>
         <button type="button" class="btn cyan sm" onclick="openBigClockModal()">큰 화면 타이머/스톱워치</button>
         <button type="button" class="btn sm" onclick="window.ImyongHub.logout()">로그아웃</button>
@@ -1008,7 +1008,7 @@
           </form>
 
           <div class="feed-list" id="feedList">
-            <div class="post-card">게시물을 불러오는 중입니다...</div>
+            <div class="post-card">첫 게시물을 불러오는 중입니다...</div>
           </div>
         </section>
 
@@ -1024,7 +1024,9 @@
               <button type="button" class="btn sm cyan" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=\"feed\"]'))">글쓰기 열기</button>
             </div>
           </div>
-          <div class="feed-list" id="feedOnlyList"></div>
+          <div class="feed-list" id="feedOnlyList">
+            <div class="post-card">첫 게시물을 불러오는 중입니다...</div>
+          </div>
         </section>
 
         <!-- 뷰 3: 내 피드백 모음 -->
@@ -1215,6 +1217,7 @@
     let currentFeedbackTab = 'received';
     let isForcedPasswordChange = false;
     let lastLoginPasswordUsed = '';
+    let hasLoadedPostsOnce = false;
 
     const nowObj = new Date();
     let calYear = nowObj.getFullYear();
@@ -1273,11 +1276,17 @@
         openPasswordModal(true, lastLoginPasswordUsed);
       }
 
-      await refreshAllData();
+      await refreshAllData({ showCompleteNotice: true });
     })();
 
-    async function refreshAllData() {
-      await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet(), loadMemosFromSheet(), loadTempMemosFromSheet()]);
+    async function refreshAllData(options = {}) {
+      const { showCompleteNotice = false } = options;
+      await Promise.all([
+        loadSchedulesFromSheet(),
+        loadPostsFromSheet({ showCompleteNotice }),
+        loadMemosFromSheet(),
+        loadTempMemosFromSheet()
+      ]);
     }
 
     function renderSessionHeader() {
@@ -2091,17 +2100,25 @@
       return PREVIEWABLE_EXTS.includes(getFileExt(name));
     }
 
-    function findFileRecord(fileId, commentId = '') {
+    function findFileRecord(fileId, fileName = '', commentId = '') {
+      const targetId = String(fileId || '').trim();
+      const targetName = String(fileName || '').trim();
+
       for (const p of sheetPosts) {
+        const postFiles = Array.isArray(p.files) ? p.files : [];
         if (!commentId) {
-          const hit = (p.files || []).find((f) => String(f.id) === String(fileId));
-          if (hit) return hit;
-        } else {
-          for (const c of (p.comments || [])) {
-            if (String(c.id) === String(commentId)) {
-              const hit = (c.files || []).find((f) => String(f.id) === String(fileId));
-              if (hit) return hit;
-            }
+          const byId = targetId ? postFiles.find((f) => String(f.id || '') === targetId) : null;
+          if (byId) return byId;
+          const byName = targetName ? postFiles.find((f) => String(f.name || '') === targetName) : null;
+          if (byName) return byName;
+        }
+        for (const c of (p.comments || [])) {
+          if (!commentId || String(c.id || '') === String(commentId)) {
+            const cFiles = Array.isArray(c.files) ? c.files : [];
+            const byId = targetId ? cFiles.find((f) => String(f.id || '') === targetId) : null;
+            if (byId) return byId;
+            const byName = targetName ? cFiles.find((f) => String(f.name || '') === targetName) : null;
+            if (byName) return byName;
           }
         }
       }
@@ -2160,7 +2177,9 @@
     }
 
     async function resolveFileSource(fileObj, fileId, fileName, fallbackUrl = '') {
-      const ext = getFileExt(fileName || (fileObj && fileObj.name) || '');
+      const cleanId = String(fileId || (fileObj && fileObj.id) || '').trim();
+      const cleanName = String(fileName || (fileObj && fileObj.name) || '').trim();
+      const ext = getFileExt(cleanName);
       const defaultMimeMap = {
         txt: 'text/plain; charset=utf-8',
         jpg: 'image/jpeg',
@@ -2173,12 +2192,22 @@
       };
       const mime = (fileObj && (fileObj.mimeType || fileObj.type)) || defaultMimeMap[ext] || '';
 
-      const localFileObj = localFileStore.get(fileId) || null;
+      // 1. 현재 세션 메모리에 있는 로컬 File/Blob 확인
+      let localFileObj = cleanId ? localFileStore.get(cleanId) : null;
+      if (!localFileObj && cleanName) {
+        for (const v of localFileStore.values()) {
+          if (v && v.name === cleanName) {
+            localFileObj = v;
+            break;
+          }
+        }
+      }
       if (localFileObj instanceof File || localFileObj instanceof Blob) {
         const objUrl = URL.createObjectURL(localFileObj);
         return { url: objUrl, isObjectUrl: true, blobOrFile: localFileObj };
       }
 
+      // 2. 객체에 직접 포함된 dataUrl / base64 확인
       if (fileObj) {
         if (fileObj.dataUrl && String(fileObj.dataUrl).startsWith('data:')) {
           return { url: String(fileObj.dataUrl), isObjectUrl: false, blobOrFile: null };
@@ -2192,28 +2221,44 @@
         }
       }
 
-      let resolvedUrl = '';
-      if (typeof hub.getMyboxDownloadUrl === 'function') {
+      // 3. ImyongHub의 URL 조회 메서드 순차 시도
+      const candidateObj = fileObj || { id: cleanId, name: cleanName, url: fallbackUrl };
+      const urlGetters = [
+        hub.getMyboxDownloadUrl,
+        hub.getMyboxFileUrl,
+        hub.getMyboxPreviewUrl,
+        hub.getFileDownloadUrl,
+        hub.getFileUrl
+      ].filter((fn) => typeof fn === 'function');
+
+      for (const getter of urlGetters) {
         try {
-          resolvedUrl = await hub.getMyboxDownloadUrl(
-            fileObj || { id: fileId, name: fileName, url: fallbackUrl }
-          ) || '';
+          const got = await getter.call(hub, candidateObj);
+          if (got && typeof got === 'string' && got.trim()) {
+            return { url: got.trim(), isObjectUrl: false, blobOrFile: null };
+          }
+          if (got && typeof got === 'object' && got.url && String(got.url).trim()) {
+            return { url: String(got.url).trim(), isObjectUrl: false, blobOrFile: null };
+          }
         } catch (_) {}
       }
 
-      if (!resolvedUrl && fileObj) {
-        resolvedUrl = fileObj.url || fileObj.downloadUrl || fileObj.webContentLink || '';
-      }
-      if (!resolvedUrl && fallbackUrl) {
-        resolvedUrl = fallbackUrl;
-      }
+      // 4. 객체 필드 및 전달받은 fallbackUrl 확인
+      const directUrl = (fileObj && (
+        fileObj.url ||
+        fileObj.downloadUrl ||
+        fileObj.previewUrl ||
+        fileObj.streamUrl ||
+        fileObj.webContentLink ||
+        fileObj.fileUrl
+      )) || fallbackUrl || '';
 
-      return { url: resolvedUrl, isObjectUrl: false, blobOrFile: null };
+      return { url: String(directUrl || '').trim(), isObjectUrl: false, blobOrFile: null };
     }
 
     async function downloadAttachedFile(fileId, fileName, fallbackUrl = '', commentId = '') {
-      const fileObj = findFileRecord(fileId, commentId);
-      const targetName = fileName || (fileObj && fileObj.name) || 'download_file';
+      const targetName = fileName || 'download_file';
+      const fileObj = findFileRecord(fileId, targetName, commentId);
       const resolved = await resolveFileSource(fileObj, fileId, targetName, fallbackUrl);
 
       if (!resolved.url) {
@@ -2423,7 +2468,7 @@
       dlLink.style.display = 'none';
       modal.style.display = 'flex';
 
-      const fileObj = findFileRecord(fileId, commentId);
+      const fileObj = findFileRecord(fileId, fileName, commentId);
       const resolved = await resolveFileSource(fileObj, fileId, fileName, fallbackUrl);
       const sourceUrl = resolved.url;
       if (resolved.isObjectUrl) {
@@ -2644,20 +2689,43 @@
       renderFeedOnly();
     }
 
-    async function loadPostsFromSheet() {
+    function renderLoadingFeedState() {
+      const loadingHtml = '<div class="post-card">첫 게시물을 불러오는 중입니다...</div>';
+      const feedEl = document.getElementById('feedList');
+      const feedOnlyEl = document.getElementById('feedOnlyList');
+      if (feedEl && (!hasLoadedPostsOnce || sheetPosts.length === 0)) {
+        feedEl.innerHTML = loadingHtml;
+      }
+      if (feedOnlyEl && (!hasLoadedPostsOnce || sheetPosts.length === 0)) {
+        feedOnlyEl.innerHTML = loadingHtml;
+      }
+    }
+
+    async function loadPostsFromSheet(options = {}) {
+      const { showCompleteNotice = false } = options;
       const container = document.getElementById('feedList');
+      const feedOnlyEl = document.getElementById('feedOnlyList');
+
       if (!hub.isGasConfigured()) {
+        hasLoadedPostsOnce = true;
         refreshRoundDropdowns();
         container.innerHTML = '<div class="post-card">아직 등록된 게시물이 없습니다. 위 폼에서 첫 게시물을 작성해 보세요.</div>';
-        document.getElementById('feedOnlyList').innerHTML = '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
+        feedOnlyEl.innerHTML = '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
         renderMyFeedback();
+        if (showCompleteNotice) {
+          hub.showNotice('동기화가 완료되었습니다.', 'ok');
+        }
         return;
       }
+
+      renderLoadingFeedState();
+
       try {
         const res = await hub.callGasApi('listPosts', {
           category: 'ALL',
           viewerId: session.userId
         }, 'GET');
+        hasLoadedPostsOnce = true;
         if (res && res.ok) {
           sheetPosts = Array.isArray(res.posts) ? res.posts : [];
           refreshMentionMembers();
@@ -2665,11 +2733,17 @@
           renderFeed();
           renderFeedOnly();
           renderMyFeedback();
+          if (showCompleteNotice) {
+            hub.showNotice('동기화가 완료되었습니다.', 'ok');
+          }
         } else {
           container.innerHTML = `<div class="post-card">조회 오류: ${hub.escapeHtml((res && res.error) || '')}</div>`;
+          feedOnlyEl.innerHTML = `<div class="post-card">조회 오류: ${hub.escapeHtml((res && res.error) || '')}</div>`;
         }
       } catch (_) {
+        hasLoadedPostsOnce = true;
         container.innerHTML = '<div class="post-card">게시물을 불러오지 못했습니다.</div>';
+        feedOnlyEl.innerHTML = '<div class="post-card">게시물을 불러오지 못했습니다.</div>';
       }
     }
 
@@ -2728,7 +2802,7 @@
 
       hub.showNotice('게시물이 저장되었습니다.', 'ok');
       if (hub.isGasConfigured()) {
-        await loadPostsFromSheet();
+        await loadPostsFromSheet({ showCompleteNotice: true });
       } else {
         refreshMentionMembers();
         renderFeed();
@@ -2745,7 +2819,7 @@
           return;
         }
         hub.showNotice('게시물이 삭제되었습니다.', 'ok');
-        await loadPostsFromSheet();
+        await loadPostsFromSheet({ showCompleteNotice: true });
       } else {
         sheetPosts = sheetPosts.filter((p) => p.id !== postId);
         hub.showNotice('게시물이 삭제되었습니다.', 'ok');
@@ -2818,7 +2892,7 @@
       hub.showNotice('댓글이 저장되었습니다.', 'ok');
 
       if (hub.isGasConfigured()) {
-        await loadPostsFromSheet();
+        await loadPostsFromSheet({ showCompleteNotice: true });
       } else {
         refreshMentionMembers();
         renderFeed();
@@ -2942,6 +3016,10 @@
 
     function renderFeed() {
       const container = document.getElementById('feedList');
+      if (!hasLoadedPostsOnce && hub.isGasConfigured()) {
+        container.innerHTML = '<div class="post-card">첫 게시물을 불러오는 중입니다...</div>';
+        return;
+      }
       const list = sheetPosts.filter(
         (p) => currentFeedFilter === 'ALL' || p.category === currentFeedFilter
       );
@@ -2956,6 +3034,10 @@
 
     function renderFeedOnly() {
       const container = document.getElementById('feedOnlyList');
+      if (!hasLoadedPostsOnce && hub.isGasConfigured()) {
+        container.innerHTML = '<div class="post-card">첫 게시물을 불러오는 중입니다...</div>';
+        return;
+      }
       const list = sheetPosts.filter(
         (p) => currentFeedOnlyFilter === 'ALL' || p.category === currentFeedOnlyFilter
       );
