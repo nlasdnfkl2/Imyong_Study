@@ -190,22 +190,60 @@ function getMaxRoundFromSchedule(sch) {
   return occurrences > 0 ? startRoundNum + occurrences - 1 : startRoundNum;
 }
 
-function getLatestRoundNumber() {
+// 캘린더 일정에서만 회차 최대값 계산 (피드와 분리)
+function getLatestScheduleRoundNumber() {
   let maxN = 0;
   (Array.isArray(schedules) ? schedules : []).forEach((s) => {
     maxN = Math.max(maxN, parseRoundNumber(s && s.roundLabel), getMaxRoundFromSchedule(s));
   });
-  (Array.isArray(sheetPosts) ? sheetPosts : []).forEach((p) => {
-    maxN = Math.max(maxN, parseRoundNumber(p && p.sessionRound));
-  });
   return Number.isFinite(maxN) && maxN >= 0 ? maxN : 0;
 }
 
-function populateRoundSelect(selectEl, { preserveValue = null, selectNextByDefault = true } = {}) {
+// 회차 라벨에 매칭되는 캘린더 일정(및 해당 날짜) 탐색
+function findScheduleByRoundLabel(roundLabel, preferredDate = '') {
+  const target = String(roundLabel || '').trim();
+  if (!target) return null;
+
+  const matches = [];
+  (Array.isArray(schedules) ? schedules : []).forEach((sch) => {
+    if (!sch) return;
+    if (String(sch.roundLabel || '').trim() === target) {
+      matches.push({ schedule: sch, date: sch.date || '' });
+    }
+    const repeatDays = Array.isArray(sch.repeatDays) ? sch.repeatDays : [];
+    if (repeatDays.length && sch.date) {
+      const endLimit = sch.repeatEndDate || addDaysToYmd(sch.date, 180);
+      const [sy, sm, sd] = sch.date.split('-').map(Number);
+      const [ey, em, ed] = endLimit.split('-').map(Number);
+      const spanDays = Math.max(0, Math.min(365, Math.round((new Date(ey, em - 1, ed) - new Date(sy, sm - 1, sd)) / 86400000)));
+      for (let i = 0; i <= spanDays; i++) {
+        const ymd = addDaysToYmd(sch.date, i);
+        if (getScheduleRoundForDate(sch, ymd) === target) {
+          matches.push({ schedule: sch, date: ymd });
+        }
+      }
+    }
+  });
+
+  if (!matches.length) return null;
+  if (preferredDate) {
+    const exactDate = matches.find((m) => m.date === preferredDate || m.schedule.date === preferredDate);
+    if (exactDate) return exactDate;
+  }
+  if (selectedDateStr) {
+    const nearSelected = matches.find((m) => m.date === selectedDateStr);
+    if (nearSelected) return nearSelected;
+  }
+  return matches[0];
+}
+
+// 캘린더 전용 회차 셀렉트 (1회차부터 시작)
+function populateScheduleRoundSelect(selectEl, { preserveValue = null, selectNextByDefault = true } = {}) {
   if (!selectEl) return;
-  const nextN = Math.max(1, getLatestRoundNumber() + 1);
+  const nextN = Math.max(1, getLatestScheduleRoundNumber() + 1);
   const nextLabel = formatRoundLabel(nextN);
-  const roundOptions = Array.from({ length: 20 }, (_, i) => `${nextN + i}회차`);
+  const maxShow = Math.max(20, nextN + 15);
+  const roundOptions = Array.from({ length: maxShow }, (_, i) => `${i + 1}회차`);
   if (preserveValue && !roundOptions.includes(preserveValue)) {
     roundOptions.unshift(preserveValue);
   }
@@ -223,11 +261,43 @@ function populateRoundSelect(selectEl, { preserveValue = null, selectNextByDefau
   }
 }
 
+// 피드 전용 회차 셀렉트 (1회차부터 별도 선택/등록, 기본값은 선택 안 함/회차 없음)
+function populatePostRoundSelect(selectEl, { preserveValue = null } = {}) {
+  if (!selectEl) return;
+  const roundSet = new Set();
+  for (let i = 1; i <= 30; i++) roundSet.add(`${i}회차`);
+  (Array.isArray(schedules) ? schedules : []).forEach((s) => {
+    if (s && s.roundLabel) roundSet.add(String(s.roundLabel).trim());
+  });
+  (Array.isArray(sheetPosts) ? sheetPosts : []).forEach((p) => {
+    if (p && p.sessionRound) roundSet.add(String(p.sessionRound).trim());
+  });
+  if (preserveValue) roundSet.add(String(preserveValue).trim());
+
+  const sortedRounds = Array.from(roundSet).sort((a, b) => {
+    const na = parseRoundNumber(a);
+    const nb = parseRoundNumber(b);
+    if (na && nb && na !== nb) return na - nb;
+    return a.localeCompare(b, 'ko');
+  });
+
+  selectEl.innerHTML = [
+    '<option value="">회차 없음</option>',
+    ...sortedRounds.map((r) => `<option value="${hub.escapeHtml(r)}">${hub.escapeHtml(r)}</option>`)
+  ].join('');
+
+  if (preserveValue !== null && preserveValue !== '') {
+    selectEl.value = preserveValue;
+  } else {
+    selectEl.value = '';
+  }
+}
+
 function refreshRoundDropdowns(keepValues = false) {
   const schSel = document.getElementById('schRound');
   const postSel = document.getElementById('postRound');
-  populateRoundSelect(schSel, keepValues ? { preserveValue: schSel ? schSel.value : '' } : { selectNextByDefault: true });
-  populateRoundSelect(postSel, keepValues ? { preserveValue: postSel ? postSel.value : '' } : { selectNextByDefault: true });
+  populateScheduleRoundSelect(schSel, keepValues ? { preserveValue: schSel ? schSel.value : '' } : { selectNextByDefault: true });
+  populatePostRoundSelect(postSel, keepValues ? { preserveValue: postSel ? postSel.value : '' } : { preserveValue: '' });
 }
 
 /* ==================== 비밀번호 변경 ==================== */
@@ -430,7 +500,7 @@ function startNewSchedule() {
   ['schTime', 'schTitle', 'schRepeatEnd', 'schMemo'].forEach((id) => { document.getElementById(id).value = ''; });
   document.getElementById('schCategory').value = '스터디';
   document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach((c) => { c.checked = false; });
-  populateRoundSelect(document.getElementById('schRound'), { selectNextByDefault: true });
+  populateScheduleRoundSelect(document.getElementById('schRound'), { selectNextByDefault: true });
 }
 
 function editSchedule(schId) {
@@ -445,7 +515,7 @@ function editSchedule(schId) {
   document.getElementById('schMemo').value = s.memo || '';
   const set = new Set(s.repeatDays || []);
   document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach((c) => { c.checked = set.has(Number(c.value)); });
-  populateRoundSelect(document.getElementById('schRound'), { preserveValue: getScheduleRoundForDate(s, selectedDateStr) || s.roundLabel || '' });
+  populateScheduleRoundSelect(document.getElementById('schRound'), { preserveValue: getScheduleRoundForDate(s, selectedDateStr) || s.roundLabel || '' });
   document.getElementById('schTitle').focus();
 }
 
@@ -453,7 +523,7 @@ async function handleSaveSchedule(e) {
   e.preventDefault();
   const repeatDays = Array.from(document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]:checked')).map((c) => Number(c.value));
   let roundLabel = document.getElementById('schRound').value.trim();
-  if (repeatDays.length > 0 && !roundLabel) roundLabel = formatRoundLabel(getLatestRoundNumber() + 1);
+  if (repeatDays.length > 0 && !roundLabel) roundLabel = formatRoundLabel(getLatestScheduleRoundNumber() + 1);
 
   const btn = document.getElementById('schSaveBtn');
   btn.disabled = true;
@@ -515,7 +585,22 @@ function syncScheduleDateFromSelect() {
   const d = opt.getAttribute('data-date') || '';
   if (d) document.getElementById('postScheduleDate').value = d;
   const r = s ? (getScheduleRoundForDate(s, d || selectedDateStr) || s.roundLabel || '') : (opt.getAttribute('data-round') || '');
-  if (r) populateRoundSelect(document.getElementById('postRound'), { preserveValue: r });
+  if (r) populatePostRoundSelect(document.getElementById('postRound'), { preserveValue: r });
+}
+
+// 피드 회차 선택 시: 이미 등록된 일정 회차면 해당 일정/날짜 정보 자동 불러오기
+function onPostRoundChange() {
+  const roundVal = document.getElementById('postRound')?.value.trim() || '';
+  const schSel = document.getElementById('postScheduleSelect');
+  const schDateEl = document.getElementById('postScheduleDate');
+  if (!roundVal || !schSel || !schDateEl) return;
+
+  const matched = findScheduleByRoundLabel(roundVal, schDateEl.value);
+  if (matched && matched.schedule) {
+    schSel.value = matched.schedule.id;
+    if (matched.date) schDateEl.value = matched.date;
+    hub.showNotice(`${roundVal} 일정("${matched.schedule.title}") 정보를 불러왔습니다.`, 'info', 2000);
+  }
 }
 
 function applyScheduleToPost(schId, ymdStr) {
@@ -526,7 +611,7 @@ function applyScheduleToPost(schId, ymdStr) {
   switchView('feed', document.querySelector('.nav-card-btn[data-view="feed"]'));
   document.getElementById('postScheduleSelect').value = s.id;
   document.getElementById('postScheduleDate').value = targetYmd;
-  if (occRound) populateRoundSelect(document.getElementById('postRound'), { preserveValue: occRound });
+  if (occRound) populatePostRoundSelect(document.getElementById('postRound'), { preserveValue: occRound });
   hub.showNotice(`"${s.title}" 일정(${targetYmd}${occRound ? ` · ${occRound}` : ''})이 연결되었습니다.`, 'ok');
   document.getElementById('postTitle').focus();
 }
@@ -703,6 +788,8 @@ function setupPostDropzone() {
   ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('is-dragover'); }));
   ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('is-dragover'); }));
   dz.addEventListener('drop', (e) => { if (e.dataTransfer?.files) addPostFiles(e.dataTransfer.files); });
+  const postRoundEl = document.getElementById('postRound');
+  if (postRoundEl) postRoundEl.addEventListener('change', onPostRoundChange);
 }
 
 function triggerCommentFilePicker(postId) { document.getElementById(`commentFileInput_${postId}`)?.click(); }
