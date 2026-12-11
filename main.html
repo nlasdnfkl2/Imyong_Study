@@ -120,9 +120,7 @@
       gap: 8px;
     }
 
-    .study-file-box.is-visible {
-      display: flex;
-    }
+    .study-file-box.is-visible { display: flex; }
 
     .composer-options {
       display: flex;
@@ -214,22 +212,31 @@
 
     .attached-files-wrap {
       display: flex;
-      flex-wrap: wrap;
+      flex-direction: column;
       gap: 6px;
-      align-items: center;
     }
 
     .file-chip {
-      display: inline-flex;
+      display: flex;
       align-items: center;
-      gap: 5px;
+      justify-content: space-between;
+      gap: 8px;
       background: #ffffff;
       border: 2px solid var(--black);
       box-shadow: 2px 2px 0 var(--black);
-      padding: 4px 8px;
-      font-size: 0.75rem;
+      padding: 6px 10px;
+      font-size: 0.76rem;
       font-weight: 800;
       flex-wrap: wrap;
+    }
+
+    .file-path-tag {
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: #444;
+      background: #f2f2f2;
+      border: 1px solid #bbb;
+      padding: 1px 6px;
     }
 
     .comments-box {
@@ -404,6 +411,7 @@
       </div>
       <div class="row-actions">
         <button type="button" class="btn sm cyan" onclick="openBigClockModal()">큰 화면 타이머/스톱워치</button>
+        <button type="button" class="btn sm yellow" onclick="openPasswordModal()">비밀번호 변경</button>
         <button type="button" class="btn sm" onclick="window.ImyongHub.logout()">로그아웃</button>
       </div>
     </header>
@@ -415,7 +423,7 @@
       </button>
       <button type="button" class="nav-card-btn" data-view="files" onclick="switchView('files', this)">
         <span class="nav-card-title">2. 업로드 파일 모음</span>
-        <span class="nav-card-desc">Mybox /study 파일 미리보기·관리</span>
+        <span class="nav-card-desc">저장 경로·미리보기·다운로드·관리</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="myfeedback" onclick="switchView('myfeedback', this)">
         <span class="nav-card-title">3. 내 피드백 모음</span>
@@ -438,6 +446,7 @@
               <button type="button" class="btn sm" data-cat="스터디" onclick="filterFeed('스터디', this)">스터디</button>
               <button type="button" class="btn sm" data-cat="면접" onclick="filterFeed('면접', this)">면접</button>
               <button type="button" class="btn sm" data-cat="수업실연" onclick="filterFeed('수업실연', this)">수업실연</button>
+              <button type="button" class="btn sm cyan" onclick="refreshAllFromServer()">새로고침</button>
             </div>
           </div>
 
@@ -454,10 +463,10 @@
 
             <textarea id="postContent" rows="3" placeholder="연습 내용, 질문, 피드백 요청 내용을 입력하세요. (@이름 멘션 가능)" required></textarea>
 
-            <!-- "스터디" 선택 시 별도로 보이는 파일 첨부 칸 -->
+            <!-- "스터디" 선택 시 별도로 표시되는 파일 첨부 칸 -->
             <div class="study-file-box is-visible" id="studyFileAttachmentBox">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <strong style="font-size:0.84rem;">스터디 자료 파일 첨부 (Mybox /study 업로드)</strong>
+                <strong style="font-size:0.84rem;">스터디 자료 파일 첨부 (Mybox /study 업로드 및 불러오기 경로 저장)</strong>
                 <div class="row-actions">
                   <button type="button" class="btn sm yellow" onclick="document.getElementById('studyPostFiles').click()">+ 파일 선택</button>
                   <button type="button" class="btn sm" onclick="clearStagedStudyFiles()">비우기</button>
@@ -484,9 +493,11 @@
         <!-- 2. 업로드 파일 모음 -->
         <section class="panel hidden-view" id="view-files">
           <div class="panel-head">
-            <h2>업로드 파일 모음</h2>
-            <button type="button" class="btn sm green" onclick="document.getElementById('directUploadInput').click()">+ 바로 업로드</button>
-            <input type="file" id="directUploadInput" multiple style="display:none;" onchange="handleDirectUpload(this)">
+            <h2>업로드 파일 모음 (저장 경로 및 리소스 연동)</h2>
+            <div class="row-actions">
+              <button type="button" class="btn sm green" onclick="document.getElementById('directUploadInput').click()">+ 바로 업로드</button>
+              <input type="file" id="directUploadInput" multiple style="display:none;" onchange="handleDirectUpload(this)">
+            </div>
           </div>
           <div id="uploadedFilesCollection"></div>
         </section>
@@ -543,7 +554,7 @@
         <section class="panel">
           <div class="panel-head">
             <h2>피드백 메모</h2>
-            <span style="font-size:0.75rem; font-weight:800;">개인 메모 저장</span>
+            <span style="font-size:0.75rem; font-weight:800;">시트 개인 저장</span>
           </div>
 
           <form onsubmit="handleAddMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
@@ -572,6 +583,21 @@
         </div>
       </div>
       <div class="preview-stage" id="previewModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 비밀번호 변경 모달 -->
+  <div id="passwordModal" style="display:none; position:fixed; inset:0; background:rgba(17,17,17,0.75); z-index:9998; align-items:center; justify-content:center; padding:20px;" onclick="if(event.target===this)closePasswordModal()">
+    <div style="width:100%; max-width:420px; background:#fff; border:4px solid #111; box-shadow:8px 8px 0 #111; padding:20px; display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #111; padding-bottom:8px;">
+        <strong>비밀번호 변경</strong>
+        <button type="button" class="btn sm" onclick="closePasswordModal()">닫기</button>
+      </div>
+      <form onsubmit="handleChangePasswordSubmit(event)" style="display:flex; flex-direction:column; gap:10px;">
+        <input type="password" id="curPwInput" placeholder="현재 비밀번호" required>
+        <input type="password" id="newPwInput" minlength="4" placeholder="새 비밀번호 (4자 이상)" required>
+        <button type="submit" class="btn green">비밀번호 저장</button>
+      </form>
     </div>
   </div>
 
@@ -609,12 +635,12 @@
   <script src="common.js"></script>
   <script>
     const hub = window.ImyongHub;
-    const session = hub.requireSessionOrRedirect();
+    let session = hub.requireSessionOrRedirect();
 
-    const POSTS_STORAGE_KEY = 'study_feed_posts_v1';
     const localFileBlobStore = new Map();
 
     let posts = [];
+    let savedFileIndex = [];
     let stagedStudyFiles = [];
     let memos = [];
     let currentFeedFilter = 'ALL';
@@ -630,19 +656,34 @@
 
     let previewObjectUrl = '';
     let previewAudioEl = null;
-    let previewRafId = null;
 
     const PREVIEWABLE_EXTS = ['txt', 'jpg', 'jpeg', 'png', 'mp3', 'wav', 'm4a', 'mp4'];
 
-    (function init() {
+    (async function init() {
       if (!session) return;
       document.getElementById('sessionInfoText').textContent = `${session.name} · 임용 2차 스터디`;
       toggleStudyFileBox();
       updateClockDisplays();
-      loadPosts();
-      loadMemos();
-      renderUploadedFilesCollection();
+
+      const verified = await hub.verifySessionWithServer();
+      if (!verified.ok) {
+        window.location.href = 'index.html';
+        return;
+      }
+      session = verified.user;
+      document.getElementById('sessionInfoText').textContent = `${session.name} · 임용 2차 스터디`;
+
+      await refreshAllFromServer();
     })();
+
+    async function refreshAllFromServer() {
+      await Promise.all([
+        loadPostsFromServer(),
+        loadMemosFromServer(),
+        loadFileIndexFromServer()
+      ]);
+      renderUploadedFilesCollection();
+    }
 
     function switchView(viewName, btnEl) {
       ['feed', 'files', 'myfeedback', 'timer'].forEach((v) => {
@@ -694,21 +735,19 @@
       renderStagedStudyFiles();
     }
 
-    function loadPosts() {
-      try {
-        const raw = localStorage.getItem(POSTS_STORAGE_KEY);
-        posts = raw ? JSON.parse(raw) : [];
-      } catch (_) {
+    async function loadPostsFromServer() {
+      const res = await hub.listPosts('ALL');
+      if (res && res.ok && Array.isArray(res.posts)) {
+        posts = res.posts;
+      } else {
         posts = [];
       }
       renderFeed();
       renderMyFeedback();
     }
 
-    function savePosts() {
-      try {
-        localStorage.setItem(POSTS_STORAGE_KEY, JSON.stringify(posts));
-      } catch (_) {}
+    async function loadFileIndexFromServer() {
+      savedFileIndex = await hub.getSavedMyboxFileIndex();
     }
 
     async function handleCreatePost(e) {
@@ -722,43 +761,46 @@
       if (!title || !content) return;
       btn.disabled = true;
 
-      const attachedFiles = [];
-      if (category === '스터디' && stagedStudyFiles.length) {
-        for (const file of stagedStudyFiles) {
-          const uploaded = await hub.uploadFileToMyboxStudy(file, {
-            author: session.name,
-            isAnonymous,
-            category: '스터디'
-          });
-          localFileBlobStore.set(uploaded.id, file);
-          attachedFiles.push(uploaded);
+      try {
+        const attachedFiles = [];
+        if (category === '스터디' && stagedStudyFiles.length) {
+          hub.showNotice('스터디 파일을 Mybox에 업로드하고 경로를 저장 중입니다...', 'info');
+          for (const file of stagedStudyFiles) {
+            const uploaded = await hub.uploadFileToMyboxStudy(file, {
+              author: session.name,
+              isAnonymous,
+              category: '스터디',
+              folderPath: '/study'
+            });
+            localFileBlobStore.set(uploaded.resourceId, file);
+            attachedFiles.push(uploaded);
+          }
         }
+
+        const res = await hub.createPost({
+          category,
+          title,
+          content,
+          isAnonymous,
+          files: attachedFiles
+        });
+
+        if (!res || !res.ok) {
+          throw new Error((res && res.error) || '게시물 등록에 실패했습니다.');
+        }
+
+        clearStagedStudyFiles();
+        document.getElementById('postTitle').value = '';
+        document.getElementById('postContent').value = '';
+        document.getElementById('postAnon').checked = false;
+
+        hub.showNotice('게시물과 파일 경로가 저장되었습니다.', 'ok');
+        await refreshAllFromServer();
+      } catch (err) {
+        hub.showNotice(err.message || '오류가 발생했습니다.', 'err', 3500);
+      } finally {
+        btn.disabled = false;
       }
-
-      posts.unshift({
-        id: `post_${Date.now()}`,
-        category,
-        title,
-        content,
-        author: session.name,
-        authorId: session.userId || session.name,
-        isAnonymous,
-        files: attachedFiles,
-        comments: [],
-        createdAt: hub.formatNow()
-      });
-
-      savePosts();
-      clearStagedStudyFiles();
-      document.getElementById('postTitle').value = '';
-      document.getElementById('postContent').value = '';
-      document.getElementById('postAnon').checked = false;
-      btn.disabled = false;
-
-      hub.showNotice('게시물이 등록되었습니다.', 'ok');
-      renderFeed();
-      renderUploadedFilesCollection();
-      renderMyFeedback();
     }
 
     async function handleAddComment(e, postId) {
@@ -770,25 +812,32 @@
       const text = input.value.trim();
       if (!text) return;
 
-      const target = posts.find((p) => p.id === postId);
-      if (!target) return;
-
-      target.comments = target.comments || [];
-      target.comments.push({
-        id: `cmt_${Date.now()}`,
-        author: session.name,
-        authorId: session.userId || session.name,
+      const res = await hub.addComment({
+        postId,
         text,
         isSecret,
-        isAnonymous,
-        createdAt: hub.formatNow()
+        isAnonymous
       });
 
-      savePosts();
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '댓글 등록에 실패했습니다.', 'err');
+        return;
+      }
+
       input.value = '';
       hub.showNotice(isSecret ? '비밀 댓글이 등록되었습니다.' : '댓글이 등록되었습니다.', 'ok');
-      renderFeed();
-      renderMyFeedback();
+      await loadPostsFromServer();
+    }
+
+    async function handleDeletePostItem(postId) {
+      if (!confirm('이 게시물을 삭제하시겠습니까?')) return;
+      const res = await hub.deletePost(postId);
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '삭제 권한이 없거나 실패했습니다.', 'err');
+        return;
+      }
+      hub.showNotice('게시물이 삭제되었습니다.', 'ok');
+      await refreshAllFromServer();
     }
 
     function filterFeed(cat, btnEl) {
@@ -804,14 +853,6 @@
       );
     }
 
-    function canViewSecretComment(post, comment) {
-      if (!comment.isSecret) return true;
-      const me = String(session.name || '').trim();
-      const postAuthor = String(post.author || '').trim();
-      const cmtAuthor = String(comment.author || '').trim();
-      return me === postAuthor || me === cmtAuthor || session.role === 'admin';
-    }
-
     function getFileExt(name) {
       const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
       return m ? m[1] : '';
@@ -820,14 +861,21 @@
     function renderFileChips(files) {
       if (!Array.isArray(files) || !files.length) return '';
       return `<div class="attached-files-wrap">${files.map((f) => {
+        const rid = f.resourceId || f.fileId || f.id || '';
+        const savedPath = f.path || `${f.folderPath || '/study'}/${f.name}`;
         const ext = getFileExt(f.name);
         const canPreview = PREVIEWABLE_EXTS.includes(ext);
         return `
-          <span class="file-chip">
-            <span>${hub.escapeHtml(f.name)}</span>
-            ${canPreview ? `<button type="button" class="btn sm cyan" style="padding:2px 6px;" onclick="openPreview('${hub.escapeHtml(f.id)}', '${hub.escapeHtml(f.name)}')">미리보기</button>` : ''}
-            <button type="button" class="btn sm green" style="padding:2px 6px;" onclick="downloadFile('${hub.escapeHtml(f.id)}', '${hub.escapeHtml(f.name)}')">저장</button>
-          </span>
+          <div class="file-chip">
+            <div style="display:flex; flex-direction:column; gap:2px;">
+              <strong>${hub.escapeHtml(f.name)}</strong>
+              <span class="file-path-tag">저장경로: ${hub.escapeHtml(savedPath)} · ID: ${hub.escapeHtml(rid)}</span>
+            </div>
+            <div class="row-actions">
+              ${canPreview ? `<button type="button" class="btn sm cyan" style="padding:2px 7px;" onclick="openPreview('${hub.escapeHtml(rid)}', '${hub.escapeHtml(f.name)}', '${hub.escapeHtml(savedPath)}')">미리보기</button>` : ''}
+              <button type="button" class="btn sm green" style="padding:2px 7px;" onclick="downloadFile('${hub.escapeHtml(rid)}', '${hub.escapeHtml(f.name)}')">다운로드</button>
+            </div>
+          </div>
         `;
       }).join('')}</div>`;
     }
@@ -843,8 +891,8 @@
 
       listEl.innerHTML = filtered.map((post) => {
         const authorLabel = post.isAnonymous ? '익명' : post.author;
+        const canDelete = session.role === 'admin' || String(post.authorId) === String(session.userId);
         const commentsHtml = (post.comments || []).map((c) => {
-          const allowed = canViewSecretComment(post, c);
           const cAuthor = c.isAnonymous ? '익명' : c.author;
           return `
             <div class="comment-item">
@@ -854,7 +902,7 @@
                 <strong>${hub.escapeHtml(cAuthor)}</strong> · <span style="color:#666;">${hub.escapeHtml(c.createdAt)}</span>
               </div>
               <div style="margin-top:3px;">
-                ${allowed ? formatMentions(c.text) : '<em style="color:#666;">비밀 댓글입니다.</em>'}
+                ${c.canView === false ? '<em style="color:#666;">비밀 댓글입니다.</em>' : formatMentions(c.text)}
               </div>
             </div>
           `;
@@ -868,7 +916,10 @@
                 ${post.isAnonymous ? '<span class="pill anon">익명</span>' : ''}
                 <strong style="font-size:0.86rem;">${hub.escapeHtml(authorLabel)}</strong>
               </div>
-              <span style="font-size:0.75rem; color:#555; font-weight:700;">${hub.escapeHtml(post.createdAt)}</span>
+              <div class="row-actions">
+                <span style="font-size:0.75rem; color:#555; font-weight:700;">${hub.escapeHtml(post.createdAt)}</span>
+                ${canDelete ? `<button type="button" class="btn sm red" style="padding:2px 6px;" onclick="handleDeletePostItem('${post.id}')">삭제</button>` : ''}
+              </div>
             </div>
             <div class="post-title">${hub.escapeHtml(post.title)}</div>
             <div class="post-body">${formatMentions(post.content)}</div>
@@ -888,31 +939,63 @@
       }).join('');
     }
 
-    /* 업로드 파일 모음 */
+    /* 업로드 파일 모음: 게시물 첨부 파일 + user_data 저장 경로 인덱스 통합 */
+    function getMergedUploadedFiles() {
+      const map = new Map();
+      savedFileIndex.forEach((f) => {
+        const rid = f.resourceId || f.fileId || f.id;
+        if (rid) map.set(rid, f);
+      });
+      posts.forEach((p) => {
+        (p.files || []).forEach((f) => {
+          const rid = f.resourceId || f.fileId || f.id;
+          if (rid && !map.has(rid)) {
+            map.set(rid, Object.assign({
+              uploadedBy: p.isAnonymous ? '익명' : p.author,
+              createdAt: p.createdAt,
+              category: p.category
+            }, f));
+          }
+        });
+      });
+      return Array.from(map.values());
+    }
+
     async function handleDirectUpload(inputEl) {
       const files = Array.from(inputEl.files || []);
       inputEl.value = '';
-      for (const f of files) {
-        const up = await hub.uploadFileToMyboxStudy(f, {
-          author: session.name,
-          isAnonymous: false,
-          category: '자료실'
-        });
-        localFileBlobStore.set(up.id, f);
+      if (!files.length) return;
+
+      try {
+        hub.showNotice('Mybox에 파일을 업로드하고 경로를 저장 중입니다...', 'info');
+        for (const f of files) {
+          const up = await hub.uploadFileToMyboxStudy(f, {
+            author: session.name,
+            isAnonymous: false,
+            category: '자료실',
+            folderPath: '/study'
+          });
+          localFileBlobStore.set(up.resourceId, f);
+        }
+        await loadFileIndexFromServer();
+        renderUploadedFilesCollection();
+        hub.showNotice('업로드 및 경로 저장이 완료되었습니다.', 'ok');
+      } catch (err) {
+        hub.showNotice(err.message || '업로드 실패', 'err', 3500);
       }
-      hub.showNotice('파일이 업로드되었습니다.', 'ok');
-      renderUploadedFilesCollection();
     }
 
     function renderUploadedFilesCollection() {
       const el = document.getElementById('uploadedFilesCollection');
-      const files = hub.getAllMyboxFiles();
+      const files = getMergedUploadedFiles();
       if (!files.length) {
         el.innerHTML = '<div class="file-row-card">업로드된 파일이 아직 없습니다.</div>';
         return;
       }
 
       el.innerHTML = files.map((f) => {
+        const rid = f.resourceId || f.fileId || f.id || '';
+        const savedPath = f.path || `${f.folderPath || '/study'}/${f.name}`;
         const ext = getFileExt(f.name);
         const canPreview = PREVIEWABLE_EXTS.includes(ext);
         return `
@@ -924,64 +1007,66 @@
               </div>
               <span style="font-size:0.74rem; color:#555; font-weight:700;">${hub.escapeHtml(f.uploadedBy || '')} · ${hub.escapeHtml(f.createdAt || '')}</span>
             </div>
+            <div>
+              <span class="file-path-tag">불러오기 경로: ${hub.escapeHtml(savedPath)} · resourceId: ${hub.escapeHtml(rid)}</span>
+            </div>
             <div class="row-actions">
-              ${canPreview ? `<button type="button" class="btn sm cyan" onclick="openPreview('${hub.escapeHtml(f.id)}', '${hub.escapeHtml(f.name)}')">미리보기</button>` : ''}
-              <button type="button" class="btn sm green" onclick="downloadFile('${hub.escapeHtml(f.id)}', '${hub.escapeHtml(f.name)}')">다운로드</button>
-              <button type="button" class="btn sm yellow" onclick="renameFileItem('${hub.escapeHtml(f.id)}', '${hub.escapeHtml(f.name)}')">이름변경</button>
-              <button type="button" class="btn sm red" onclick="deleteFileItem('${hub.escapeHtml(f.id)}')">삭제</button>
+              ${canPreview ? `<button type="button" class="btn sm cyan" onclick="openPreview('${hub.escapeHtml(rid)}', '${hub.escapeHtml(f.name)}', '${hub.escapeHtml(savedPath)}')">미리보기</button>` : ''}
+              <button type="button" class="btn sm green" onclick="downloadFile('${hub.escapeHtml(rid)}', '${hub.escapeHtml(f.name)}')">다운로드</button>
+              <button type="button" class="btn sm yellow" onclick="renameFileItem('${hub.escapeHtml(rid)}', '${hub.escapeHtml(f.name)}')">이름변경</button>
+              <button type="button" class="btn sm red" onclick="deleteFileItem('${hub.escapeHtml(rid)}')">삭제</button>
             </div>
           </div>
         `;
       }).join('');
     }
 
-    async function renameFileItem(fileId, oldName) {
+    async function renameFileItem(resourceId, oldName) {
       const next = prompt('새 파일 이름을 입력하세요:', oldName);
       if (!next || !next.trim()) return;
-      await hub.renameMyboxResource({ id: fileId }, next.trim());
-      posts.forEach((p) => {
-        (p.files || []).forEach((f) => {
-          if (f.id === fileId) f.name = next.trim();
-        });
-      });
-      savePosts();
-      renderFeed();
+      const res = await hub.renameMyboxResource({ resourceId }, next.trim());
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '이름 변경에 실패했습니다.', 'err');
+        return;
+      }
+      await loadFileIndexFromServer();
       renderUploadedFilesCollection();
-      hub.showNotice('파일 이름이 변경되었습니다.', 'ok');
+      hub.showNotice('파일 이름과 경로가 갱신되었습니다.', 'ok');
     }
 
-    async function deleteFileItem(fileId) {
-      await hub.deleteMyboxResource({ id: fileId });
-      localFileBlobStore.delete(fileId);
-      posts.forEach((p) => {
-        p.files = (p.files || []).filter((f) => f.id !== fileId);
-      });
-      savePosts();
-      renderFeed();
+    async function deleteFileItem(resourceId) {
+      if (!confirm('Mybox에서 이 파일을 삭제하시겠습니까?')) return;
+      const res = await hub.deleteMyboxResource({ resourceId });
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '삭제에 실패했습니다.', 'err');
+        return;
+      }
+      localFileBlobStore.delete(resourceId);
+      await loadFileIndexFromServer();
       renderUploadedFilesCollection();
       hub.showNotice('파일이 삭제되었습니다.', 'ok');
     }
 
-    async function resolvePlayableUrl(fileId, fileName) {
-      const localBlob = localFileBlobStore.get(fileId);
+    async function resolvePlayableUrl(resourceId) {
+      const localBlob = localFileBlobStore.get(resourceId);
       if (localBlob instanceof File || localBlob instanceof Blob) {
         return { url: URL.createObjectURL(localBlob), isObjectUrl: true, blob: localBlob };
       }
-      const all = hub.getAllMyboxFiles();
-      const found = all.find((x) => x.id === fileId || x.name === fileName);
-      const url = await hub.getMyboxDownloadUrl(found || { id: fileId, name: fileName });
-      return { url: String(url || '').trim(), isObjectUrl: false, blob: null };
+      const downloadUrl = await hub.getMyboxDownloadUrl({ resourceId });
+      return { url: String(downloadUrl || '').trim(), isObjectUrl: false, blob: null };
     }
 
-    async function downloadFile(fileId, fileName) {
-      const resolved = await resolvePlayableUrl(fileId, fileName);
+    async function downloadFile(resourceId, fileName) {
+      const resolved = await resolvePlayableUrl(resourceId);
       if (!resolved.url) {
-        hub.showNotice('다운로드할 소스를 찾지 못했습니다.', 'err');
+        hub.showNotice('다운로드 URL을 가져오지 못했습니다.', 'err');
         return;
       }
       const a = document.createElement('a');
       a.href = resolved.url;
       a.download = fileName || 'download';
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -989,10 +1074,6 @@
     }
 
     function cleanupPreview() {
-      if (previewRafId) {
-        cancelAnimationFrame(previewRafId);
-        previewRafId = null;
-      }
       if (previewAudioEl) {
         try { previewAudioEl.pause(); previewAudioEl.src = ''; } catch (_) {}
         previewAudioEl = null;
@@ -1009,7 +1090,7 @@
       return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
     }
 
-    async function openPreview(fileId, fileName) {
+    async function openPreview(resourceId, fileName, savedPath) {
       const ext = getFileExt(fileName);
       cleanupPreview();
 
@@ -1020,12 +1101,12 @@
       const dlLink = document.getElementById('previewDownloadLink');
 
       titleEl.textContent = fileName;
-      metaEl.textContent = `형식: .${ext.toUpperCase()} · 사이트 내장 팝업`;
-      bodyEl.innerHTML = '불러오는 중...';
+      metaEl.textContent = `경로: ${savedPath || '/study/' + fileName} · 형식: .${ext.toUpperCase()}`;
+      bodyEl.innerHTML = 'Mybox에서 파일을 불러오는 중...';
       dlLink.style.display = 'none';
       modal.style.display = 'flex';
 
-      const resolved = await resolvePlayableUrl(fileId, fileName);
+      const resolved = await resolvePlayableUrl(resourceId);
       if (resolved.isObjectUrl) previewObjectUrl = resolved.url;
 
       if (resolved.url) {
@@ -1046,7 +1127,7 @@
 
       if (['jpg', 'jpeg', 'png'].includes(ext)) {
         if (!resolved.url) {
-          bodyEl.innerHTML = '이미지를 표시할 소스를 찾지 못했습니다.';
+          bodyEl.innerHTML = '이미지를 불러올 수 없습니다.';
           return;
         }
         bodyEl.innerHTML = `<img src="${hub.escapeHtml(resolved.url)}" alt="${hub.escapeHtml(fileName)}" class="preview-img">`;
@@ -1055,7 +1136,7 @@
 
       if (['mp3', 'wav', 'm4a'].includes(ext)) {
         if (!resolved.url) {
-          bodyEl.innerHTML = '오디오 파일을 재생할 소스를 찾지 못했습니다.';
+          bodyEl.innerHTML = '오디오 파일을 불러올 수 없습니다.';
           return;
         }
         const audio = new Audio(resolved.url);
@@ -1110,7 +1191,7 @@
 
       if (ext === 'mp4') {
         if (!resolved.url) {
-          bodyEl.innerHTML = '동영상 파일을 재생할 소스를 찾지 못했습니다.';
+          bodyEl.innerHTML = '동영상 파일을 불러올 수 없습니다.';
           return;
         }
         bodyEl.innerHTML = `<video src="${hub.escapeHtml(resolved.url)}" controls autoplay class="preview-video"></video>`;
@@ -1133,6 +1214,7 @@
 
     function renderMyFeedback() {
       const el = document.getElementById('myFeedbackList');
+      const myId = String(session.userId || '').trim().toLowerCase();
       const myName = String(session.name || '').trim().toLowerCase();
       const rows = [];
 
@@ -1143,9 +1225,9 @@
           let m;
           while ((m = re.exec(c.text || '')) !== null) mentions.push(m[1].toLowerCase());
 
-          const isMentioned = mentions.includes(myName);
-          const isMyPost = String(p.author || '').trim().toLowerCase() === myName;
-          const isMyCmt = String(c.author || '').trim().toLowerCase() === myName;
+          const isMentioned = mentions.includes(myName) || mentions.includes(myId);
+          const isMyPost = String(p.authorId || '').trim().toLowerCase() === myId || String(p.author || '').trim().toLowerCase() === myName;
+          const isMyCmt = String(c.authorId || '').trim().toLowerCase() === myId || String(c.author || '').trim().toLowerCase() === myName;
 
           if (
             (currentFeedbackTab === 'received' && isMyPost && !isMyCmt) ||
@@ -1199,8 +1281,8 @@
       }, 60);
     }
 
-    /* 피드백 메모 */
-    async function loadMemos() {
+    /* 피드백 메모 (user_data 시트 연동) */
+    async function loadMemosFromServer() {
       const saved = await hub.loadUserDataKey('feedback_memos');
       memos = Array.isArray(saved) ? saved : [];
       renderMemos();
@@ -1218,11 +1300,15 @@
         body,
         createdAt: hub.formatNow()
       });
-      await hub.saveUserDataKey('feedback_memos', memos);
+      const res = await hub.saveUserDataKey('feedback_memos', memos);
+      if (res && res.ok === false) {
+        hub.showNotice(res.error || '메모 저장 실패', 'err');
+        return;
+      }
       document.getElementById('memoTitle').value = '';
       document.getElementById('memoBody').value = '';
       renderMemos();
-      hub.showNotice('피드백 메모가 저장되었습니다.', 'ok');
+      hub.showNotice('피드백 메모가 시트에 저장되었습니다.', 'ok');
     }
 
     async function deleteMemo(id) {
@@ -1247,6 +1333,28 @@
           <span style="font-size:0.72rem; color:#555;">${hub.escapeHtml(m.createdAt)}</span>
         </div>
       `).join('');
+    }
+
+    /* 비밀번호 변경 */
+    function openPasswordModal() {
+      document.getElementById('passwordModal').style.display = 'flex';
+    }
+    function closePasswordModal() {
+      document.getElementById('passwordModal').style.display = 'none';
+    }
+    async function handleChangePasswordSubmit(e) {
+      e.preventDefault();
+      const cur = document.getElementById('curPwInput').value;
+      const next = document.getElementById('newPwInput').value;
+      const res = await hub.changeMyPassword(cur, next);
+      if (!res || !res.ok) {
+        hub.showNotice((res && res.error) || '비밀번호 변경에 실패했습니다.', 'err');
+        return;
+      }
+      document.getElementById('curPwInput').value = '';
+      document.getElementById('newPwInput').value = '';
+      closePasswordModal();
+      hub.showNotice('비밀번호가 변경되었습니다.', 'ok');
     }
 
     /* 타이머 · 스톱워치 */
