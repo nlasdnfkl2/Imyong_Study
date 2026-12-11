@@ -3,35 +3,33 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>임용 2차 스터디 로그인 // LibTEACHER+</title>
+  <title>로그인 // 임용 2차 대비 LibTEACHER+</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="common.css">
   <style>
-    body {
+    .login-page-wrap {
       min-height: 100vh;
+      padding: 20px;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
       position: relative;
-      overflow-x: hidden;
+      z-index: 1;
     }
 
     .login-shell {
       width: 100%;
-      max-width: 450px;
+      max-width: 470px;
       display: flex;
       flex-direction: column;
       gap: 14px;
-      position: relative;
-      z-index: 1;
     }
 
     .brand-header {
       background: #ffffff;
       border: var(--border-thick);
       box-shadow: var(--shadow-md);
-      padding: 15px 18px;
+      padding: 14px 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -46,13 +44,14 @@
       background: var(--green);
       border: 2px solid var(--black);
       padding: 2px 9px;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 900;
     }
 
     .brand-title {
-      font-size: 1.22rem;
+      font-size: 1.18rem;
       font-weight: 900;
+      letter-spacing: -0.02em;
       margin-top: 6px;
     }
 
@@ -60,36 +59,67 @@
       background: #ffffff;
       border: var(--border-thick);
       box-shadow: var(--shadow-lg);
-      padding: 20px;
+      padding: 22px 20px;
       display: flex;
       flex-direction: column;
-      gap: 13px;
+      gap: 14px;
     }
 
-    .member-chips {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
+    .card-heading {
+      border-bottom: 2px solid var(--black);
+      padding-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 8px;
     }
 
-    .member-chip {
-      border: 2px solid var(--black);
-      background: var(--bg-subtle);
-      padding: 7px 10px;
-      font-family: inherit;
-      font-size: 0.82rem;
-      font-weight: 800;
-      text-align: left;
-      cursor: pointer;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+    .card-heading h2 {
+      font-size: 1.05rem;
+      font-weight: 900;
     }
 
-    .member-chip:hover,
-    .member-chip.is-selected {
-      background: var(--cyan);
-      box-shadow: var(--shadow-sm);
+    .sub-badge {
+      background: var(--yellow);
+      border: 2px solid var(--black);
+      padding: 2px 8px;
+      font-size: 0.72rem;
+      font-weight: 900;
+    }
+
+    .member-quick-box {
+      background: var(--bg-subtle);
+      border: 2px solid var(--black);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .member-quick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .member-chip-btn {
+      background: #ffffff;
+      color: var(--black);
+      border: 2px solid var(--black);
+      box-shadow: 2px 2px 0 var(--black);
+      padding: 6px 8px;
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 900;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .member-chip-btn:hover {
+      background: var(--yellow);
+      transform: translate(-1px, -1px);
     }
 
     .field {
@@ -98,9 +128,37 @@
       gap: 5px;
     }
 
+    .field-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 440px) {
+      .field-row-2, .member-quick-grid { grid-template-columns: 1fr; }
+    }
+
     .field label {
       font-size: 0.8rem;
       font-weight: 900;
+    }
+
+    .secondary-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 2px;
+    }
+
+    .signup-trigger-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-top: 2px solid var(--black);
+      padding-top: 12px;
+      font-size: 0.8rem;
+      font-weight: 800;
     }
 
     .feedback-box {
@@ -109,110 +167,255 @@
       padding: 9px 12px;
       font-size: 0.8rem;
       font-weight: 800;
+      line-height: 1.4;
+    }
+    .feedback-box.is-show { display: block; }
+    .feedback-box.is-error { background: #fff0f3; color: #7a0019; }
+    .feedback-box.is-ok { background: #e8fbe4; color: #114718; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 17, 17, 0.62);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 9990;
+    }
+    .modal-backdrop.is-open { display: flex; }
+
+    .modal-window {
+      width: 100%;
+      max-width: 460px;
+      max-height: 92vh;
+      background: #ffffff;
+      border: var(--border-thick);
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
     }
 
-    .feedback-box.is-show { display: block; }
-    .feedback-box.is-err { background: #fff0f3; color: #7a0019; }
-    .feedback-box.is-ok { background: #e8fbe4; color: #114718; }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 16px;
+      border-bottom: var(--border-thick);
+      flex-shrink: 0;
+    }
+    .modal-head.is-signup { background: var(--cyan); }
+
+    .modal-title { font-size: 0.98rem; font-weight: 900; }
+    .modal-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      overflow-y: auto;
+    }
+
+    .mini-footer {
+      text-align: center;
+      font-size: 0.76rem;
+      font-weight: 800;
+      color: #444;
+    }
   </style>
 </head>
 <body>
   <div class="lib-grid-bg" aria-hidden="true"></div>
 
-  <main class="login-shell">
-    <header class="brand-header">
-      <div>
-        <span class="brand-pill">LibTEACHER+ · 스터디 워크스페이스</span>
-        <h1 class="brand-title">임용 2차 대비 스터디 작업실</h1>
-      </div>
-      <span style="font-size:0.75rem; font-weight:800;">회원 전용</span>
-    </header>
-
-    <section class="login-card">
-      <div class="feedback-box" id="loginFeedback"></div>
-
-      <div class="member-chips">
-        <button type="button" class="member-chip" onclick="selectMember('양승민', this)">
-          <span>양승민</span><span>스터디원</span>
-        </button>
-        <button type="button" class="member-chip" onclick="selectMember('박은정', this)">
-          <span>박은정</span><span>스터디원</span>
-        </button>
-        <button type="button" class="member-chip" onclick="selectMember('이인혜', this)">
-          <span>이인혜</span><span>스터디원</span>
-        </button>
-        <button type="button" class="member-chip" onclick="selectMember('문태양', this)">
-          <span>문태양</span><span>관리자</span>
-        </button>
-      </div>
-
-      <form onsubmit="handleLogin(event)" style="display:flex; flex-direction:column; gap:10px;">
-        <div class="field">
-          <label for="loginUserId">아이디 (이름)</label>
-          <input type="text" id="loginUserId" placeholder="본인 이름 입력 (예: 문태양)" required>
+  <main class="login-page-wrap">
+    <div class="login-shell">
+      <header class="brand-header">
+        <div>
+          <span class="brand-pill">
+            <span class="live-dot" aria-hidden="true"></span>
+            LibTEACHER+ · 임용 2차 스터디
+          </span>
+          <h1 class="brand-title">임용 2차 대비 스터디 // LibTEACHER+</h1>
         </div>
-        <div class="field">
-          <label for="loginPassword">비밀번호 (초기값: 생일 4자리)</label>
-          <input type="password" id="loginPassword" placeholder="초기 비밀번호: 생일 4자리" required>
+        <span style="font-size:0.74rem; font-weight:800; color:#444;">피드·파일·피드백·타이머</span>
+      </header>
+
+      <section class="login-card" aria-label="스터디 계정 로그인">
+        <div class="card-heading">
+          <h2>스터디원 로그인</h2>
+          <span class="sub-badge">초기 PW: 생일 4자리</span>
         </div>
-        <button type="submit" class="btn primary" id="loginSubmitBtn">로그인</button>
-      </form>
-    </section>
+
+        <div class="member-quick-box">
+          <span style="font-size:0.75rem; font-weight:900;">스터디원 빠른 입력 (이름 / 초기 PW)</span>
+          <div class="member-quick-grid">
+            <button type="button" class="member-chip-btn" onclick="fillMemberLogin('양승민', '0105')">
+              <span>양승민</span>
+              <span>0105</span>
+            </button>
+            <button type="button" class="member-chip-btn" onclick="fillMemberLogin('박은정', '0419')">
+              <span>박은정</span>
+              <span>0419</span>
+            </button>
+            <button type="button" class="member-chip-btn" onclick="fillMemberLogin('이인혜', '0205')">
+              <span>이인혜</span>
+              <span>0205</span>
+            </button>
+            <button type="button" class="member-chip-btn" onclick="fillMemberLogin('문태양', '0419')">
+              <span>문태양</span>
+              <span>0419</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="feedback-box" id="mainFeedback"></div>
+
+        <form id="personalLoginForm" onsubmit="handlePersonalLogin(event)" style="display:flex; flex-direction:column; gap:11px;">
+          <div class="field">
+            <label for="personalUserId">이름 또는 아이디</label>
+            <input type="text" id="personalUserId" autocomplete="username" placeholder="예: 문태양 또는 mty" required>
+          </div>
+          <div class="field">
+            <label for="personalPassword">비밀번호</label>
+            <input type="password" id="personalPassword" autocomplete="current-password" placeholder="예: 0419 (또는 변경한 비밀번호)" required>
+          </div>
+          <button type="submit" class="btn primary" id="personalLoginBtn">로그인하고 스터디 열기</button>
+        </form>
+
+        <div class="secondary-actions">
+          <button type="button" class="btn cyan" onclick="quickEnterMember('문태양', '0419')">문태양 바로 입장</button>
+          <button type="button" class="btn" style="background:#f3efe6;" onclick="enterGuestMode()">익명/공용 모드</button>
+        </div>
+
+        <div class="signup-trigger-row">
+          <span>새 스터디원 등록이 필요하신가요?</span>
+          <button type="button" class="btn sm cyan" onclick="openSignupModal()">계정 추가</button>
+        </div>
+      </section>
+
+      <footer class="mini-footer">
+        임용 2차 대비 스터디 워크스페이스 · LibTEACHER+
+      </footer>
+    </div>
   </main>
+
+  <div class="modal-backdrop" id="signupModal" role="dialog" aria-modal="true" aria-labelledby="signupTitle">
+    <div class="modal-window">
+      <div class="modal-head is-signup">
+        <span class="modal-title" id="signupTitle">스터디 계정 추가</span>
+        <button type="button" class="btn sm" onclick="closeSignupModal()">닫기</button>
+      </div>
+      <form class="modal-body" onsubmit="handleSignupSubmit(event)">
+        <div class="feedback-box" id="signupFeedback"></div>
+        <div class="field">
+          <label for="signupName">이름 *</label>
+          <input type="text" id="signupName" placeholder="예: 홍길동" required>
+        </div>
+        <div class="field-row-2">
+          <div class="field">
+            <label for="signupUserId">아이디 (미입력 시 이름 사용)</label>
+            <input type="text" id="signupUserId" placeholder="예: hong">
+          </div>
+          <div class="field">
+            <label for="signupPassword">비밀번호 (4자 이상) *</label>
+            <input type="password" id="signupPassword" minlength="4" placeholder="예: 1234" required>
+          </div>
+        </div>
+        <button type="submit" class="btn green" id="signupSubmitBtn">등록하고 바로 시작</button>
+      </form>
+    </div>
+  </div>
 
   <script src="common.js"></script>
   <script>
     const hub = window.ImyongHub;
 
-    (function init() {
-      if (hub.getSession()) {
-        window.location.replace('main.html');
-      }
-    })();
-
-    function setFeedback(msg, type = 'ok') {
-      const box = document.getElementById('loginFeedback');
+    function setBoxMessage(id, msg, type = 'ok') {
+      const el = document.getElementById(id);
+      if (!el) return;
       if (!msg) {
-        box.className = 'feedback-box';
-        box.textContent = '';
+        el.className = 'feedback-box';
+        el.textContent = '';
         return;
       }
-      box.className = `feedback-box is-show ${type === 'err' ? 'is-err' : 'is-ok'}`;
-      box.textContent = msg;
+      el.className = `feedback-box is-show ${type === 'error' ? 'is-error' : 'is-ok'}`;
+      el.textContent = msg;
     }
 
-    function selectMember(name, btnEl) {
-      document.getElementById('loginUserId').value = name;
-      document.querySelectorAll('.member-chip').forEach((c) => c.classList.remove('is-selected'));
-      if (btnEl) btnEl.classList.add('is-selected');
-      document.getElementById('loginPassword').focus();
+    function fillMemberLogin(name, pw) {
+      document.getElementById('personalUserId').value = name;
+      document.getElementById('personalPassword').value = pw;
+      setBoxMessage('mainFeedback', `${name} 계정이 선택되었습니다. 로그인 버튼을 누르세요.`, 'ok');
     }
 
-    async function handleLogin(e) {
+    async function quickEnterMember(name, pw) {
+      const res = await hub.loginStudyUser(name, pw);
+      if (!res.ok) {
+        setBoxMessage('mainFeedback', res.error || '로그인에 실패했습니다.', 'error');
+        return;
+      }
+      window.location.href = 'main.html';
+    }
+
+    async function handlePersonalLogin(e) {
       e.preventDefault();
-      const userId = document.getElementById('loginUserId').value.trim();
-      const password = document.getElementById('loginPassword').value.trim();
-      const btn = document.getElementById('loginSubmitBtn');
+      const userId = document.getElementById('personalUserId').value.trim();
+      const password = document.getElementById('personalPassword').value;
+      const btn = document.getElementById('personalLoginBtn');
 
       btn.disabled = true;
-      setFeedback('인증 확인 중...', 'ok');
-      try {
-        const res = await hub.loginWithGas(userId, password, 'user');
-        if (!res.ok) {
-          setFeedback(res.error, 'err');
-          btn.disabled = false;
-          return;
-        }
-        try {
-          sessionStorage.setItem('imyong_last_pw', password);
-        } catch (_) {}
-        setFeedback(`${res.session.name}님 환영합니다! 작업실로 이동합니다...`, 'ok');
-        setTimeout(() => { window.location.href = 'main.html'; }, 200);
-      } catch (err) {
-        setFeedback('로그인 처리 중 오류가 발생했습니다.', 'err');
-        btn.disabled = false;
+      setBoxMessage('mainFeedback', '로그인을 확인하는 중입니다...', 'ok');
+
+      const res = await hub.loginStudyUser(userId, password);
+      btn.disabled = false;
+
+      if (!res.ok) {
+        setBoxMessage('mainFeedback', res.error || '이름/아이디 또는 비밀번호를 확인해 주세요.', 'error');
+        return;
       }
+      window.location.href = 'main.html';
     }
+
+    function enterGuestMode() {
+      hub.saveSession({
+        mode: 'guest',
+        canSave: true,
+        token: '',
+        userId: 'guest',
+        name: '스터디원(익명/공용)',
+        role: 'member'
+      });
+      window.location.href = 'main.html';
+    }
+
+    function openSignupModal() {
+      setBoxMessage('signupFeedback', '');
+      document.getElementById('signupModal').classList.add('is-open');
+    }
+
+    function closeSignupModal() {
+      document.getElementById('signupModal').classList.remove('is-open');
+    }
+
+    async function handleSignupSubmit(e) {
+      e.preventDefault();
+      const name = document.getElementById('signupName').value.trim();
+      const userId = document.getElementById('signupUserId').value.trim() || name;
+      const password = document.getElementById('signupPassword').value.trim();
+
+      const res = await hub.registerStudyUser({ userId, name, password });
+      if (!res.ok) {
+        setBoxMessage('signupFeedback', res.error || '계정 추가에 실패했습니다.', 'error');
+        return;
+      }
+      await hub.loginStudyUser(name, password);
+      window.location.href = 'main.html';
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeSignupModal();
+    });
   </script>
 </body>
 </html>
