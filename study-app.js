@@ -6,6 +6,10 @@ let userMemos = [];
 let tempMemos = [];
 let studyMembers = ['양승민', '박은정', '이인혜', '문태양'];
 const MEMBER_SPLIT_SLOTS = ['양승민', '박은정', '이인혜', '문태양', '공통'];
+const QUESTION_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
+const Q_ANS_PREFIX_RE = /^\[\[Q_ANS::([^\]]+)\]\]\s*([\s\S]*)$/;
+const Q_FB_PREFIX_RE = /^\[\[Q_FB::([^\]]+)\]\]\s*([\s\S]*)$/;
+const activeQuestionEditors = new Set();
 
 const localFileStore = new Map();
 let stagedPostFiles = [];
@@ -74,6 +78,7 @@ function ensureValidCalendarState() {
     renderCalendar();
     setupPostDropzone();
     renderMemberSplitComposerSlots();
+    onPostCategoryChange();
 
     try {
       lastLoginPasswordUsed = sessionStorage.getItem('imyong_last_pw') || '';
@@ -190,7 +195,6 @@ function getMaxRoundFromSchedule(sch) {
   return occurrences > 0 ? startRoundNum + occurrences - 1 : startRoundNum;
 }
 
-// 캘린더 일정에서만 회차 최대값 계산 (피드와 분리)
 function getLatestScheduleRoundNumber() {
   let maxN = 0;
   (Array.isArray(schedules) ? schedules : []).forEach((s) => {
@@ -199,7 +203,6 @@ function getLatestScheduleRoundNumber() {
   return Number.isFinite(maxN) && maxN >= 0 ? maxN : 0;
 }
 
-// 회차 라벨에 매칭되는 캘린더 일정(및 해당 날짜) 탐색
 function findScheduleByRoundLabel(roundLabel, preferredDate = '') {
   const target = String(roundLabel || '').trim();
   if (!target) return null;
@@ -237,7 +240,6 @@ function findScheduleByRoundLabel(roundLabel, preferredDate = '') {
   return matches[0];
 }
 
-// 캘린더 전용 회차 셀렉트 (1회차부터 시작)
 function populateScheduleRoundSelect(selectEl, { preserveValue = null, selectNextByDefault = true } = {}) {
   if (!selectEl) return;
   const nextN = Math.max(1, getLatestScheduleRoundNumber() + 1);
@@ -261,7 +263,6 @@ function populateScheduleRoundSelect(selectEl, { preserveValue = null, selectNex
   }
 }
 
-// 피드 전용 회차 셀렉트 (1회차부터 별도 선택/등록, 기본값은 선택 안 함/회차 없음)
 function populatePostRoundSelect(selectEl, { preserveValue = null } = {}) {
   if (!selectEl) return;
   const roundSet = new Set();
@@ -590,7 +591,6 @@ function syncScheduleDateFromSelect() {
   if (r) populatePostRoundSelect(document.getElementById('postRound'), { preserveValue: r });
 }
 
-// 피드 회차 선택 시: 이미 등록된 일정 회차면 해당 일정/날짜 정보 자동 불러오기
 function onPostRoundChange() {
   const roundVal = document.getElementById('postRound')?.value.trim() || '';
   const schSel = document.getElementById('postScheduleSelect');
@@ -638,13 +638,44 @@ function jumpToPost(postId) {
   }, 60);
 }
 
-/* ==================== 뷰 전환 & 파일 스테이징 ==================== */
+/* ==================== 뷰 전환 & 질문 작성 안내 ==================== */
+function onPostCategoryChange() {
+  const cat = document.getElementById('postCategory')?.value || '';
+  const isQuestion = cat === '질문';
+  const hintBox = document.getElementById('questionComposerHint');
+  const contentEl = document.getElementById('postContent');
+  if (hintBox) hintBox.style.display = isQuestion ? 'block' : 'none';
+  if (contentEl) {
+    contentEl.placeholder = isQuestion
+      ? '임용 면접 질문을 입력하세요. (등록 후 본문에 멤버 4명 각자의 답변 칸과 개별 익명 피드백 칸이 생성됩니다.)'
+      : '연습 내용, 질문, 공유할 생각을 입력하세요.';
+  }
+}
+
+function openQuestionComposer() {
+  switchView('feed', document.querySelector('.nav-card-btn[data-view="feed"]'));
+  const catEl = document.getElementById('postCategory');
+  if (catEl) {
+    catEl.value = '질문';
+    onPostCategoryChange();
+  }
+  const contentEl = document.getElementById('postContent');
+  if (contentEl) {
+    contentEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    contentEl.focus();
+  }
+}
+
 function switchView(viewName, btnEl) {
-  ['feed', 'feedonly', 'myfeedback', 'timer'].forEach((v) => document.getElementById(`view-${v}`).classList.toggle('hidden-view', v !== viewName));
+  ['feed', 'feedonly', 'questions', 'myfeedback', 'timer'].forEach((v) => {
+    const el = document.getElementById(`view-${v}`);
+    if (el) el.classList.toggle('hidden-view', v !== viewName);
+  });
   document.querySelectorAll('.nav-card-btn').forEach((b) => b.classList.remove('is-active'));
   if (btnEl) btnEl.classList.add('is-active');
   if (viewName === 'feed') renderFeed();
   if (viewName === 'feedonly') renderFeedOnly();
+  if (viewName === 'questions') renderQuestionsOnly();
   if (viewName === 'myfeedback') renderMyFeedback();
 }
 
@@ -662,6 +693,14 @@ function filterFeedOnly(cat, btnEl) {
   renderFeedOnly();
 }
 
+function renderAllPostViews() {
+  renderFeed();
+  renderFeedOnly();
+  renderQuestionsOnly();
+  renderMyFeedback();
+}
+
+/* ==================== 파일 스테이징 ==================== */
 const getFileExt = (name) => String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
 const isPreviewSupported = (name) => PREVIEWABLE_EXTS.includes(getFileExt(name));
 const formatFileSize = (bytes) => {
@@ -1122,7 +1161,7 @@ async function handleRenameAttachedFile(postId, commentId, fileId) {
     try { await hub.updatePostFiles({ postId, commentId: commentId || '', files: targetFiles, filesBySlot: !commentId && post.memberSplit ? post.filesBySlot : undefined }); } catch (_) {}
   }
   hub.showNotice(`파일 이름이 "${nextName}"(으)로 수정되었습니다.`, 'ok');
-  renderFeed(); renderFeedOnly();
+  renderAllPostViews();
 }
 
 async function handleDeleteAttachedFile(postId, commentId, fileId) {
@@ -1148,7 +1187,7 @@ async function handleDeleteAttachedFile(postId, commentId, fileId) {
     } catch (_) {}
   }
   hub.showNotice(`"${targetFile.name}" 파일이 삭제되었습니다.`, 'ok');
-  renderFeed(); renderFeedOnly();
+  renderAllPostViews();
 }
 
 function triggerAppendPostFilePicker(postId, slotIdx = '') {
@@ -1172,10 +1211,232 @@ async function onAppendPostFilesChange(inputEl, postId, slotName = '') {
       if (!updRes?.ok) throw new Error(updRes?.error || '게시물 파일 목록 저장에 실패했습니다.');
     }
     hub.showNotice(targetSlot ? `[${targetSlot}] 칸에 파일 ${uploaded.length}건이 추가되었습니다.` : `본문에 파일 ${uploaded.length}건이 추가되었습니다.`, 'ok');
-    renderFeed(); renderFeedOnly();
+    renderAllPostViews();
   } catch (err) {
     hub.showNotice(err?.message || '파일 추가 업로드 중 오류가 발생했습니다.', 'err');
   }
+}
+
+/* ==================== 질문 탭 4인 답변 · 개별 익명 피드백 파싱/저장 ==================== */
+function parseQuestionPostData(post) {
+  const answers = {};
+  const feedbacks = {};
+  QUESTION_MEMBERS.forEach((m) => {
+    answers[m] = { text: '', updatedAt: '', editor: '' };
+    feedbacks[m] = [];
+  });
+  const generalComments = [];
+
+  (Array.isArray(post?.comments) ? post.comments : []).forEach((c) => {
+    const raw = String(c.text || '');
+    const ansMatch = raw.match(Q_ANS_PREFIX_RE);
+    if (ansMatch && QUESTION_MEMBERS.includes(ansMatch[1])) {
+      const member = ansMatch[1];
+      answers[member] = {
+        text: String(ansMatch[2] || '').trim(),
+        updatedAt: c.createdAt || '',
+        editor: c.isAnonymous ? '익명' : (c.author || c.authorId || '')
+      };
+      return;
+    }
+    const fbMatch = raw.match(Q_FB_PREFIX_RE);
+    if (fbMatch && QUESTION_MEMBERS.includes(fbMatch[1])) {
+      const member = fbMatch[1];
+      feedbacks[member].push({
+        id: c.id,
+        author: c.author,
+        authorId: c.authorId,
+        isAnonymous: Boolean(c.isAnonymous),
+        isSecret: Boolean(c.isSecret),
+        canView: c.canView !== false,
+        text: String(fbMatch[2] || '').trim(),
+        createdAt: c.createdAt || ''
+      });
+      return;
+    }
+    generalComments.push(c);
+  });
+
+  return { answers, feedbacks, generalComments };
+}
+
+function toggleQuestionAnswerEditor(postId, memberName, open) {
+  const key = `${postId}::${memberName}`;
+  if (open) activeQuestionEditors.add(key);
+  else activeQuestionEditors.delete(key);
+  renderFeed();
+  renderFeedOnly();
+  renderQuestionsOnly();
+  if (open) {
+    setTimeout(() => {
+      document.getElementById(`qAnsTextarea_${postId}_${memberName}`)?.focus();
+    }, 30);
+  }
+}
+
+async function handleSaveQuestionAnswer(postId, memberName) {
+  const ta = document.getElementById(`qAnsTextarea_${postId}_${memberName}`);
+  if (!ta) return;
+  const answerText = ta.value.trim();
+  const btn = document.getElementById(`qAnsSaveBtn_${postId}_${memberName}`);
+  if (btn) btn.disabled = true;
+
+  try {
+    const encodedText = `[[Q_ANS::${memberName}]] ${answerText}`;
+    if (hub.isGasConfigured()) {
+      const res = await hub.addComment({ postId, text: encodedText, isAnonymous: false, isSecret: false, files: [] });
+      if (!res?.ok) throw new Error(res?.error || '답변 저장에 실패했습니다.');
+      activeQuestionEditors.delete(`${postId}::${memberName}`);
+      hub.showNotice(`${memberName} 답변이 저장되었습니다.`, 'ok');
+      await loadPostsFromSheet();
+    } else {
+      const post = sheetPosts.find((p) => p.id === postId);
+      if (post) {
+        post.comments = Array.isArray(post.comments) ? post.comments : [];
+        post.comments.push({
+          id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          author: session.name,
+          authorId: session.userId,
+          text: encodedText,
+          isAnonymous: false,
+          isSecret: false,
+          canView: true,
+          files: [],
+          createdAt: hub.formatNow()
+        });
+      }
+      activeQuestionEditors.delete(`${postId}::${memberName}`);
+      hub.showNotice(`${memberName} 답변이 저장되었습니다.`, 'ok');
+      renderAllPostViews();
+    }
+  } catch (err) {
+    hub.showNotice(err?.message || '답변 저장 중 오류가 발생했습니다.', 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function handleAddQuestionFeedback(e, postId, memberName) {
+  e.preventDefault();
+  const form = e.target;
+  const input = form.querySelector('.q-fb-input');
+  const anonChk = form.querySelector('.chk-qfb-anon');
+  const btn = form.querySelector('button[type="submit"]');
+  const fbText = String(input?.value || '').trim();
+  if (!fbText) return;
+
+  const isAnonymous = anonChk ? Boolean(anonChk.checked) : true;
+  if (btn) btn.disabled = true;
+
+  try {
+    const encodedText = `[[Q_FB::${memberName}]] ${fbText}`;
+    if (hub.isGasConfigured()) {
+      const res = await hub.addComment({ postId, text: encodedText, isAnonymous, isSecret: false, files: [] });
+      if (!res?.ok) throw new Error(res?.error || '피드백 등록에 실패했습니다.');
+      hub.showNotice(`${memberName} 답변에 ${isAnonymous ? '익명 ' : ''}피드백이 등록되었습니다.`, 'ok');
+      await loadPostsFromSheet();
+    } else {
+      const post = sheetPosts.find((p) => p.id === postId);
+      if (post) {
+        post.comments = Array.isArray(post.comments) ? post.comments : [];
+        post.comments.push({
+          id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          author: session.name,
+          authorId: session.userId,
+          text: encodedText,
+          isAnonymous,
+          isSecret: false,
+          canView: true,
+          files: [],
+          createdAt: hub.formatNow()
+        });
+      }
+      hub.showNotice(`${memberName} 답변에 ${isAnonymous ? '익명 ' : ''}피드백이 등록되었습니다.`, 'ok');
+      renderAllPostViews();
+    }
+  } catch (err) {
+    hub.showNotice(err?.message || '피드백 등록 중 오류가 발생했습니다.', 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderQuestionMembersSection(post, interactive = true) {
+  const { answers, feedbacks } = parseQuestionPostData(post);
+  const myName = String(session?.name || '').trim();
+
+  return `
+    <div class="q-members-wrap">
+      <div class="q-members-header">
+        <span>멤버별 면접 답변 작성 및 개별 익명 피드백 (4인)</span>
+        <span style="font-size:0.72rem; font-weight:700; color:#444;">각 칸에서 답변 작성/수정 및 익명 피드백 등록 가능</span>
+      </div>
+      <div class="q-members-grid">
+        ${QUESTION_MEMBERS.map((memberName) => {
+          const ansObj = answers[memberName] || { text: '', updatedAt: '', editor: '' };
+          const fbList = feedbacks[memberName] || [];
+          const isMe = myName === memberName;
+          const editorKey = `${post.id}::${memberName}`;
+          const isEditing = interactive && activeQuestionEditors.has(editorKey);
+
+          const fbListHtml = fbList.length
+            ? fbList.map((fb) => `
+                <div class="q-fb-item">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; flex-wrap:wrap; margin-bottom:2px;">
+                    <div>
+                      ${fb.isAnonymous ? '<span class="pill anon" style="padding:0 5px; font-size:0.66rem;">익명</span> ' : ''}
+                      <strong>${hub.escapeHtml(fb.isAnonymous ? '익명' : (fb.author || fb.authorId))}</strong>
+                    </div>
+                    <span style="font-size:0.67rem; color:#666;">${hub.escapeHtml(fb.createdAt)}</span>
+                  </div>
+                  <div>${fb.canView !== false ? formatTextWithMentions(fb.text) : `<em style="color:#666;">${hub.escapeHtml(fb.text)}</em>`}</div>
+                </div>`).join('')
+            : '<div style="font-size:0.73rem; color:#666; font-weight:700;">등록된 피드백이 없습니다.</div>';
+
+          const fbFormHtml = interactive ? `
+            <form class="q-fb-form" onsubmit="handleAddQuestionFeedback(event, '${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">
+              <input type="text" class="q-fb-input" placeholder="${hub.escapeHtml(memberName)} 답변에 피드백..." style="flex:1 1 130px; min-width:0; padding:5px 7px; font-size:0.76rem;">
+              <label class="chk-label" style="font-size:0.74rem; gap:4px;"><input type="checkbox" class="chk-qfb-anon" checked><span>익명</span></label>
+              <button type="submit" class="btn sm cyan" style="padding:4px 8px; font-size:0.73rem;">피드백</button>
+            </form>` : '';
+
+          return `
+            <div class="q-member-card ${isMe ? 'is-me' : ''}">
+              <div class="q-member-head">
+                <div class="row-actions" style="gap:5px;">
+                  <span class="member-slot-badge">${hub.escapeHtml(memberName)}</span>
+                  ${isMe ? '<span class="pill study" style="padding:1px 6px; font-size:0.68rem;">내 칸</span>' : ''}
+                  ${ansObj.text
+                    ? '<span class="pill" style="padding:1px 6px; font-size:0.68rem; background:var(--green);">답변 완료</span>'
+                    : '<span class="pill anon" style="padding:1px 6px; font-size:0.68rem;">미작성</span>'}
+                </div>
+                ${interactive && !isEditing
+                  ? `<button type="button" class="btn sm ${ansObj.text ? 'yellow' : 'green'}" style="padding:3px 8px; font-size:0.72rem;" onclick="toggleQuestionAnswerEditor('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">${ansObj.text ? '답변 수정' : '답변 작성'}</button>`
+                  : ''}
+              </div>
+
+              ${isEditing ? `
+                <div style="display:flex; flex-direction:column; gap:6px;">
+                  <textarea id="qAnsTextarea_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" rows="4" placeholder="${hub.escapeHtml(memberName)}의 면접 답변을 작성하세요..." style="font-size:0.83rem; padding:7px 9px;">${hub.escapeHtml(ansObj.text)}</textarea>
+                  <div class="row-actions" style="justify-content:flex-end;">
+                    <button type="button" class="btn sm" onclick="toggleQuestionAnswerEditor('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', false)">취소</button>
+                    <button type="button" class="btn sm green" id="qAnsSaveBtn_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" onclick="handleSaveQuestionAnswer('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">답변 저장</button>
+                  </div>
+                </div>
+              ` : `
+                <div class="q-member-answer-text ${ansObj.text ? '' : 'is-empty'}">${ansObj.text ? formatTextWithMentions(ansObj.text) : '아직 작성된 답변이 없습니다. 우측 상단 버튼으로 답변을 작성해 주세요.'}</div>
+                ${ansObj.updatedAt ? `<div style="font-size:0.68rem; color:#555; font-weight:700; text-align:right;">최근 저장: ${hub.escapeHtml(ansObj.updatedAt)}</div>` : ''}
+              `}
+
+              <div class="q-member-fb-box">
+                <div style="font-size:0.73rem; font-weight:900;">피드백 (${fbList.length})</div>
+                ${fbListHtml}
+                ${fbFormHtml}
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+    </div>`;
 }
 
 /* ==================== 피드 · 댓글 · 메모 · 시계 ==================== */
@@ -1185,6 +1446,7 @@ async function loadPostsFromSheet() {
     refreshRoundDropdowns();
     container.innerHTML = '<div class="post-card">아직 등록된 게시물이 없습니다. 위 폼에서 첫 게시물을 작성해 보세요.</div>';
     document.getElementById('feedOnlyList').innerHTML = '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
+    renderQuestionsOnly();
     return renderMyFeedback();
   }
   try {
@@ -1194,7 +1456,7 @@ async function loadPostsFromSheet() {
         const isSplit = Boolean(p.memberSplit || (Array.isArray(p.files) && p.files.some((f) => Boolean(f.slot))));
         return Object.assign({}, p, { memberSplit: isSplit, filesBySlot: isSplit ? buildFilesBySlotMap(p.files || []) : undefined });
       });
-      refreshMentionMembers(); refreshRoundDropdowns(); renderFeed(); renderFeedOnly(); renderMyFeedback();
+      refreshMentionMembers(); refreshRoundDropdowns(); renderAllPostViews();
     } else {
       container.innerHTML = `<div class="post-card">조회 오류: ${hub.escapeHtml(res?.error || '')}</div>`;
     }
@@ -1205,14 +1467,14 @@ async function handleCreatePost(e) {
   e.preventDefault();
   const category = document.getElementById('postCategory').value;
   const sessionRound = document.getElementById('postRound').value.trim();
-  const title = document.getElementById('postTitle').value.trim();
+  const title = document.getElementById('postTitle').value.trim() || '임용 스터디';
   const content = document.getElementById('postContent').value.trim();
   const scheduleId = document.getElementById('postScheduleSelect').value.trim();
   const scheduleDate = document.getElementById('postScheduleDate').value.trim();
   const memberSplit = document.getElementById('postMemberSplit').checked;
   const isAnonymous = document.getElementById('postAnon').checked;
   const submitBtn = document.getElementById('postSubmitBtn');
-  if (!title || !content) return;
+  if (!content) return;
 
   submitBtn.disabled = true;
   try {
@@ -1242,10 +1504,11 @@ async function handleCreatePost(e) {
     onTogglePostMemberSplit(false);
     ['postTitle', 'postContent', 'postScheduleSelect', 'postScheduleDate'].forEach((id) => { document.getElementById(id).value = ''; });
     document.getElementById('postAnon').checked = false;
+    onPostCategoryChange();
     refreshRoundDropdowns();
     hub.showNotice('게시물이 저장되었습니다.', 'ok');
     if (hub.isGasConfigured()) await loadPostsFromSheet();
-    else { refreshMentionMembers(); renderFeed(); renderFeedOnly(); renderMyFeedback(); }
+    else { refreshMentionMembers(); renderAllPostViews(); }
   } catch (err) {
     hub.showNotice(err?.message || '게시물 업로드 중 오류가 발생했습니다.', 'err');
   } finally {
@@ -1262,7 +1525,7 @@ async function handleDeletePost(postId) {
   } else {
     sheetPosts = sheetPosts.filter((p) => p.id !== postId);
     hub.showNotice('게시물이 삭제되었습니다.', 'ok');
-    refreshRoundDropdowns(); renderFeed(); renderFeedOnly(); renderMyFeedback();
+    refreshRoundDropdowns(); renderAllPostViews();
   }
 }
 
@@ -1297,7 +1560,7 @@ async function handleAddComment(e, postId) {
     document.getElementById(`mentionBar_${postId}`)?.classList.remove('is-show');
     hub.showNotice('댓글이 저장되었습니다.', 'ok');
     if (hub.isGasConfigured()) await loadPostsFromSheet();
-    else { refreshMentionMembers(); renderFeed(); renderFeedOnly(); renderMyFeedback(); }
+    else { refreshMentionMembers(); renderAllPostViews(); }
   } catch (err) {
     hub.showNotice(err?.message || '댓글 업로드 중 오류가 발생했습니다.', 'err');
   } finally {
@@ -1339,8 +1602,13 @@ function buildPostCardHtml(post, showCommentForm = true) {
   const linkLabel = matchedSch ? `일정: ${linkDate} · ${matchedSch.title}` : (linkDate ? `일정: ${linkDate}` : '');
   const scheduleLinkBtn = (post.scheduleId || linkDate) ? `<button type="button" class="schedule-link-badge" onclick="jumpToScheduleLink('${hub.escapeHtml(post.scheduleId || '')}', '${hub.escapeHtml(linkDate)}')">${hub.escapeHtml(linkLabel || '연결 일정 보기')}</button>` : '';
   const isSplitPost = Boolean(post.memberSplit || post.files?.some((f) => Boolean(f.slot)));
+  const isQuestionPost = post.category === '질문';
 
-  const commentsHtml = (post.comments || []).map((c) => `<div class="comment-item"><div>${c.isSecret ? '<span class="pill secret">비밀댓글</span> ' : ''}${c.isAnonymous ? '<span class="pill anon">익명</span> ' : ''}<strong>${hub.escapeHtml(c.isAnonymous ? '익명' : (c.author || c.authorId))}</strong> · <span style="color:#666;">${hub.escapeHtml(c.createdAt)}</span></div><div style="margin-top:3px;">${c.canView !== false ? formatTextWithMentions(c.text) : `<em style="color:#666;">${hub.escapeHtml(c.text)}</em>`}</div>${c.canView !== false ? renderFileChips(c.files, post.id, c.id || '', c.authorId) : ''}</div>`).join('');
+  const visibleComments = isQuestionPost
+    ? parseQuestionPostData(post).generalComments
+    : (post.comments || []);
+
+  const commentsHtml = visibleComments.map((c) => `<div class="comment-item"><div>${c.isSecret ? '<span class="pill secret">비밀댓글</span> ' : ''}${c.isAnonymous ? '<span class="pill anon">익명</span> ' : ''}<strong>${hub.escapeHtml(c.isAnonymous ? '익명' : (c.author || c.authorId))}</strong> · <span style="color:#666;">${hub.escapeHtml(c.createdAt)}</span></div><div style="margin-top:3px;">${c.canView !== false ? formatTextWithMentions(c.text) : `<em style="color:#666;">${hub.escapeHtml(c.text)}</em>`}</div>${c.canView !== false ? renderFileChips(c.files, post.id, c.id || '', c.authorId) : ''}</div>`).join('');
 
   const formHtml = showCommentForm ? `
     <form class="comment-form" id="commentForm_${post.id}" onsubmit="handleAddComment(event, '${post.id}')">
@@ -1352,21 +1620,26 @@ function buildPostCardHtml(post, showCommentForm = true) {
     </form>
     <div class="mention-suggest-bar" id="mentionBar_${post.id}"></div>` : '';
 
+  const catPillClass = post.category === '스터디' ? 'study' : (isQuestionPost ? 'question' : '');
+  const bodyHtml = isQuestionPost
+    ? `<div class="q-question-banner"><div class="q-question-label">Q. 임용 면접 질문</div><div class="post-body">${formatTextWithMentions(post.content)}</div></div>${renderQuestionMembersSection(post, showCommentForm)}`
+    : `<div class="post-body">${formatTextWithMentions(post.content)}</div>`;
+
   return `
     <article class="post-card" id="post_card_${post.id}">
       <div class="post-top">
         <div class="row-actions">
-          <span class="pill ${post.category === '스터디' ? 'study' : ''}">${hub.escapeHtml(post.category)}</span>
+          <span class="pill ${catPillClass}">${hub.escapeHtml(post.category)}</span>
           ${post.sessionRound ? `<span class="pill round">${hub.escapeHtml(post.sessionRound)}</span>` : ''}
           ${isSplitPost ? '<span class="pill split">멤버 구분(5칸)</span>' : ''}${scheduleLinkBtn}
           ${post.isAnonymous ? '<span class="pill anon">익명</span>' : ''}<strong style="font-size:0.86rem;">${hub.escapeHtml(post.isAnonymous ? '익명' : (post.author || post.authorId))}</strong>
         </div>
         <div class="row-actions"><span style="font-size:0.76rem; font-weight:700; color:#555;">${hub.escapeHtml(post.createdAt)}</span>${canDelete ? `<button type="button" class="btn sm red" onclick="handleDeletePost('${post.id}')">삭제</button>` : ''}</div>
       </div>
-      <div class="post-title">${hub.escapeHtml(post.title)}</div>
-      <div class="post-body">${formatTextWithMentions(post.content)}</div>
+      <div class="post-title">${hub.escapeHtml(post.title || '임용 스터디')}</div>
+      ${bodyHtml}
       ${renderPostFilesSection(post, showCommentForm)}
-      <div class="comments-box"><div style="font-size:0.78rem; font-weight:900;">댓글 (${(post.comments || []).length})</div>${commentsHtml || '<div style="font-size:0.78rem; color:#666;">@이름 으로 멘션하거나 피드백·파일을 남겨보세요.</div>'}${formHtml}</div>
+      <div class="comments-box"><div style="font-size:0.78rem; font-weight:900;">${isQuestionPost ? '질문 전체 의견·댓글' : '댓글'} (${visibleComments.length})</div>${commentsHtml || '<div style="font-size:0.78rem; color:#666;">@이름 으로 멘션하거나 피드백·파일을 남겨보세요.</div>'}${formHtml}</div>
     </article>`;
 }
 
@@ -1379,6 +1652,22 @@ function renderFeed() {
 function renderFeedOnly() {
   const list = sheetPosts.filter((p) => currentFeedOnlyFilter === 'ALL' || p.category === currentFeedOnlyFilter);
   document.getElementById('feedOnlyList').innerHTML = list.length ? list.map((p) => buildPostCardHtml(p, false)).join('') : '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
+}
+
+function renderQuestionsOnly() {
+  const container = document.getElementById('questionsOnlyList');
+  if (!container) return;
+  const list = sheetPosts.filter((p) => p.category === '질문');
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="post-card" style="align-items:flex-start;">
+        <div style="font-weight:800;">아직 등록된 임용 면접 질문 게시물이 없습니다.</div>
+        <button type="button" class="btn sm green" onclick="openQuestionComposer()">+ 첫 면접 질문 작성하기</button>
+      </div>`;
+    return;
+  }
+  container.innerHTML = list.map((p) => buildPostCardHtml(p, true)).join('');
+  list.forEach((p) => renderStagedCommentFiles(p.id));
 }
 
 function switchFeedbackTab(tab) {
@@ -1395,12 +1684,26 @@ function renderMyFeedback() {
 
   sheetPosts.forEach((p) => {
     (p.comments || []).forEach((c) => {
-      const mentioned = extractMentionedNames(c.text).map((n) => n.toLowerCase());
+      const rawText = String(c.text || '');
+      if (Q_ANS_PREFIX_RE.test(rawText)) return;
+
+      let displayText = rawText;
+      let targetMember = '';
+      const qFbMatch = rawText.match(Q_FB_PREFIX_RE);
+      if (qFbMatch) {
+        targetMember = qFbMatch[1];
+        displayText = String(qFbMatch[2] || '').trim();
+      }
+
+      const mentioned = extractMentionedNames(displayText).map((n) => n.toLowerCase());
       const isMentionedMe = mentioned.includes(myNameLower) || mentioned.includes(myIdLower);
       const isMyPost = String(p.authorId || '').toLowerCase() === myIdLower;
       const isMyComment = String(c.authorId || '').toLowerCase() === myIdLower;
-      if ((currentFeedbackTab === 'received' && isMyPost && !isMyComment) || (currentFeedbackTab === 'given' && isMyComment) || (currentFeedbackTab === 'mentioned' && isMentionedMe)) {
-        items.push({ postId: p.id, postTitle: p.title, who: c.isAnonymous ? '익명 작성자' : c.author, category: p.category, text: c.text, createdAt: c.createdAt, isMentionedMe });
+      const isMyAnswerTarget = targetMember && targetMember.toLowerCase() === myNameLower;
+
+      const isReceived = !isMyComment && (targetMember ? isMyAnswerTarget : isMyPost);
+      if ((currentFeedbackTab === 'received' && isReceived) || (currentFeedbackTab === 'given' && isMyComment) || (currentFeedbackTab === 'mentioned' && isMentionedMe)) {
+        items.push({ postId: p.id, postTitle: p.title || '임용 스터디', who: c.isAnonymous ? '익명 작성자' : c.author, category: p.category, text: displayText, targetMember, createdAt: c.createdAt, isMentionedMe });
       }
     });
   });
@@ -1410,7 +1713,7 @@ function renderMyFeedback() {
     container.innerHTML = `<div class="fb-item">${emptyMsg}</div>`;
     return;
   }
-  container.innerHTML = items.map((f) => `<div class="fb-item"><div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;"><div class="row-actions"><span class="pill">${hub.escapeHtml(f.category)}</span>${f.isMentionedMe ? '<span class="pill mention">@멘션</span>' : ''}<strong>${hub.escapeHtml(f.who)}</strong></div><span style="font-size:0.75rem; color:#555;">${hub.escapeHtml(f.createdAt)}</span></div><div style="font-size:0.88rem; font-weight:700;">${formatTextWithMentions(f.text)}</div><div class="row-actions" style="justify-content:space-between; margin-top:2px;"><span style="font-size:0.76rem; font-weight:800; color:#444;">게시물: ${hub.escapeHtml(f.postTitle)}</span><button type="button" class="btn sm cyan" onclick="jumpToPost('${f.postId}')">해당 게시물 보기</button></div></div>`).join('');
+  container.innerHTML = items.map((f) => `<div class="fb-item"><div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;"><div class="row-actions"><span class="pill">${hub.escapeHtml(f.category)}</span>${f.targetMember ? `<span class="pill round">대상: ${hub.escapeHtml(f.targetMember)}</span>` : ''}${f.isMentionedMe ? '<span class="pill mention">@멘션</span>' : ''}<strong>${hub.escapeHtml(f.who)}</strong></div><span style="font-size:0.75rem; color:#555;">${hub.escapeHtml(f.createdAt)}</span></div><div style="font-size:0.88rem; font-weight:700;">${formatTextWithMentions(f.text)}</div><div class="row-actions" style="justify-content:space-between; margin-top:2px;"><span style="font-size:0.76rem; font-weight:800; color:#444;">게시물: ${hub.escapeHtml(f.postTitle)}</span><button type="button" class="btn sm cyan" onclick="jumpToPost('${f.postId}')">해당 게시물 보기</button></div></div>`).join('');
 }
 
 async function loadMemosFromSheet() {
