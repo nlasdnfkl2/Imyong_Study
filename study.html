@@ -621,7 +621,63 @@
   <script src="common.js"></script>
   <script src="study-app.js"></script>
   <script>
+    function getLocalTodayIso() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function attachBirthdateDateInputGuards(inputEl, maxDateStr = getLocalTodayIso()) {
+      if (!inputEl || inputEl.dataset.bdayGuardBound === '1') return;
+      inputEl.dataset.bdayGuardBound = '1';
+      inputEl.setAttribute('min', '1900-01-01');
+      if (maxDateStr) {
+        inputEl.setAttribute('max', maxDateStr);
+      }
+
+      inputEl.addEventListener('input', (e) => {
+        const raw = String(inputEl.value || '');
+        const parts = raw.split('-');
+        const yearPart = parts[0] || '';
+
+        if (yearPart.length > 4) {
+          const clampedYear = yearPart.slice(0, 4);
+          const rest = parts.slice(1).join('-');
+          inputEl.value = rest ? `${clampedYear}-${rest}` : clampedYear;
+        }
+
+        const isInsert = !e.inputType || e.inputType.startsWith('insert');
+        if (isInsert && yearPart.length === 4) {
+          requestAnimationFrame(() => {
+            try {
+              inputEl.focus();
+              inputEl.dispatchEvent(new KeyboardEvent('keydown', {
+                key: 'ArrowRight',
+                code: 'ArrowRight',
+                keyCode: 39,
+                which: 39,
+                bubbles: true
+              }));
+            } catch (_) {}
+          });
+        }
+      });
+    }
+
+    window.attachBirthdateDateInputGuards = attachBirthdateDateInputGuards;
+
     window.addEventListener('DOMContentLoaded', function () {
+      ['schDate', 'schRepeatEnd', 'postScheduleDate'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.setAttribute('min', '1900-01-01');
+      });
+
+      document.querySelectorAll('input[type="date"][data-birthdate="true"]').forEach((el) => {
+        attachBirthdateDateInputGuards(el);
+      });
+
       if (typeof window.renderCalendar === 'function') {
         window.renderCalendar();
       }
