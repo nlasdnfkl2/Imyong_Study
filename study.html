@@ -23,6 +23,11 @@
       max-width: 100%;
     }
 
+    #postTitle::placeholder {
+      color: #888;
+      font-weight: 700;
+    }
+
     input[type="date"] {
       appearance: none; -webkit-appearance: none; background: #fff; color: var(--black);
       border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black);
@@ -80,8 +85,9 @@
     }
     .sch-card { min-width: 0; background: #fff; border: 2px solid var(--black); padding: 9px 11px; display: flex; flex-direction: column; gap: 5px; }
     .sch-card.is-highlight { background: #e9fbe7; box-shadow: var(--shadow-sm); }
-    .nav-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
-    @media (max-width: 820px) { .nav-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; } }
+    .nav-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 20px; }
+    @media (max-width: 960px) { .nav-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; } }
+    @media (max-width: 600px) { .nav-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .nav-card-btn {
       min-width: 0; width: 100%; background: #fff; border: var(--border); box-shadow: var(--shadow-md); padding: 12px 13px;
       font-family: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; transition: transform 0.12s ease, box-shadow 0.12s ease;
@@ -89,10 +95,11 @@
     .nav-card-btn:hover { transform: translate(-2px, -2px); box-shadow: var(--shadow-lg); }
     .nav-card-btn.is-active { background: var(--cyan); }
     .nav-card-btn[data-view="feedonly"].is-active { background: var(--yellow); }
+    .nav-card-btn[data-view="questions"].is-active { background: #a5d8ff; }
     .nav-card-btn[data-view="myfeedback"].is-active { background: var(--pink); }
     .nav-card-btn[data-view="timer"].is-active { background: var(--orange); }
-    .nav-card-title { font-size: 0.96rem; font-weight: 900; }
-    .nav-card-desc { font-size: 0.73rem; font-weight: 700; color: #333; }
+    .nav-card-title { font-size: 0.94rem; font-weight: 900; }
+    .nav-card-desc { font-size: 0.72rem; font-weight: 700; color: #333; }
     .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr); gap: 20px; align-items: start; }
     .workspace-grid > div { min-width: 0; max-width: 100%; }
     @media (max-width: 980px) { .workspace-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
@@ -104,6 +111,10 @@
     .composer-row { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 140px) minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
     .composer-link-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
     @media (max-width: 680px) { .composer-row, .composer-link-row { grid-template-columns: minmax(0, 1fr); } }
+    .question-composer-hint {
+      display: none; background: #e7f5ff; border: 2px solid var(--black); padding: 8px 11px; margin-bottom: 10px;
+      font-size: 0.79rem; font-weight: 800; color: var(--black); overflow-wrap: anywhere;
+    }
     .composer-options { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
     .chk-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
     .chk-label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 800; cursor: pointer; }
@@ -140,6 +151,7 @@
     .post-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .pill { display: inline-block; border: 2px solid var(--black); padding: 2px 8px; font-size: 0.72rem; font-weight: 900; background: var(--yellow); }
     .pill.study { background: var(--green); }
+    .pill.question { background: #a5d8ff; }
     .pill.secret { background: var(--purple); }
     .pill.anon { background: #fff; }
     .pill.round { background: var(--cyan); }
@@ -150,6 +162,36 @@
     .post-title { font-size: 1.04rem; font-weight: 900; overflow-wrap: anywhere; }
     .post-body { font-size: 0.9rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
     .mention-tag { background: var(--yellow); border: 1.5px solid var(--black); padding: 0 4px; font-weight: 900; }
+
+    /* 질문 탭 4인 답변 및 개별 익명 피드백 영역 */
+    .q-question-banner {
+      background: #fffbe0; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px 13px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .q-question-label { font-size: 0.76rem; font-weight: 900; color: #333; letter-spacing: -0.01em; }
+    .q-members-wrap { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+    .q-members-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.8rem; font-weight: 900; }
+    .q-members-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 720px) { .q-members-grid { grid-template-columns: minmax(0, 1fr); } }
+    .q-member-card {
+      background: #fff; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px;
+      display: flex; flex-direction: column; gap: 7px; min-width: 0;
+    }
+    .q-member-card.is-me { background: #f4fce3; }
+    .q-member-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .q-member-answer-text {
+      font-size: 0.85rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere;
+      background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 8px 10px; min-height: 54px; line-height: 1.5;
+    }
+    .q-member-answer-text.is-empty { color: #777; font-size: 0.78rem; font-weight: 700; }
+    .q-member-fb-box {
+      border-top: 1.5px dashed var(--black); padding-top: 7px; display: flex; flex-direction: column; gap: 5px;
+    }
+    .q-fb-item {
+      font-size: 0.77rem; font-weight: 700; background: #f8f9fa; border: 1.5px solid #999; padding: 5px 7px; overflow-wrap: anywhere;
+    }
+    .q-fb-form { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+
     .attached-files-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
     .attached-file-chip { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 4px 8px; font-size: 0.75rem; font-weight: 800; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
     .icon-btn {
@@ -242,7 +284,6 @@
       .post-body { font-size: 0.86rem; }
       .composer-options > button[type="submit"] { width: 100%; }
       .modal-card { box-shadow: 6px 6px 0 #111; padding: 15px !important; }
-      /* 모바일 입력 포커스 시 브라우저 자동 줌 방지 및 넉넉한 터치 높이 */
       .page-wrap input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
       .page-wrap select,
       .page-wrap textarea,
@@ -404,11 +445,14 @@
       <button type="button" class="nav-card-btn" data-view="feedonly" onclick="switchView('feedonly', this)">
         <span class="nav-card-title">2. 피드 모아보기</span><span class="nav-card-desc">피드 게시글·댓글만 집중 열람</span>
       </button>
+      <button type="button" class="nav-card-btn" data-view="questions" onclick="switchView('questions', this)">
+        <span class="nav-card-title">3. 질문만 모아보기</span><span class="nav-card-desc">면접 질문·4인 답변·익명 피드백</span>
+      </button>
       <button type="button" class="nav-card-btn" data-view="myfeedback" onclick="switchView('myfeedback', this)">
-        <span class="nav-card-title">3. 내 피드백 모음</span><span class="nav-card-desc">받은·남긴·@멘션 피드백 링크</span>
+        <span class="nav-card-title">4. 내 피드백 모음</span><span class="nav-card-desc">받은·남긴·@멘션 피드백 링크</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="timer" onclick="switchView('timer', this)">
-        <span class="nav-card-title">4. 타이머·스톱워치</span><span class="nav-card-desc">답변/실연 시간 측정</span>
+        <span class="nav-card-title">5. 타이머·스톱워치</span><span class="nav-card-desc">답변/실연 시간 측정</span>
       </button>
     </nav>
 
@@ -422,16 +466,21 @@
               <button type="button" class="btn sm" data-cat="면접" onclick="filterFeed('면접', this)">면접</button>
               <button type="button" class="btn sm" data-cat="수업실연" onclick="filterFeed('수업실연', this)">수업실연</button>
               <button type="button" class="btn sm" data-cat="스터디" onclick="filterFeed('스터디', this)">스터디</button>
+              <button type="button" class="btn sm" data-cat="질문" onclick="filterFeed('질문', this)">질문</button>
+              <button type="button" class="btn sm cyan" onclick="switchView('questions', document.querySelector('.nav-card-btn[data-view=&quot;questions&quot;]'))">질문만 모아보기</button>
             </div>
           </div>
 
           <form id="postForm" onsubmit="handleCreatePost(event)" style="margin-bottom:18px; min-width:0;">
             <div class="composer-row">
-              <select id="postCategory">
-                <option value="면접">면접</option><option value="수업실연">수업실연</option><option value="스터디">스터디</option><option value="잡담">잡담</option>
+              <select id="postCategory" onchange="onPostCategoryChange()">
+                <option value="면접">면접</option><option value="수업실연">수업실연</option><option value="스터디">스터디</option><option value="질문">질문</option><option value="잡담">잡담</option>
               </select>
               <select id="postRound" aria-label="게시물 회차 선택"><option value="">회차 없음</option></select>
-              <input type="text" id="postTitle" placeholder="게시물 제목" required>
+              <input type="text" id="postTitle" placeholder="임용 스터디">
+            </div>
+            <div id="questionComposerHint" class="question-composer-hint">
+              [질문 탭 안내] 임용 면접 질문을 등록하면 본문에 멤버 4명(양승민 · 박은정 · 이인혜 · 문태양) 각자의 답변 작성 칸과 개별 익명 피드백 칸이 생성됩니다.
             </div>
             <textarea id="postContent" rows="3" placeholder="연습 내용, 질문, 공유할 생각을 입력하세요." required></textarea>
             <div class="composer-link-row">
@@ -479,10 +528,22 @@
               <button type="button" class="btn sm" data-feedonly-cat="면접" onclick="filterFeedOnly('면접', this)">면접</button>
               <button type="button" class="btn sm" data-feedonly-cat="수업실연" onclick="filterFeedOnly('수업실연', this)">수업실연</button>
               <button type="button" class="btn sm" data-feedonly-cat="스터디" onclick="filterFeedOnly('스터디', this)">스터디</button>
-              <button type="button" class="btn sm cyan" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=\"feed\"]'))">글쓰기 열기</button>
+              <button type="button" class="btn sm" data-feedonly-cat="질문" onclick="filterFeedOnly('질문', this)">질문</button>
+              <button type="button" class="btn sm cyan" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=&quot;feed&quot;]'))">글쓰기 열기</button>
             </div>
           </div>
           <div class="feed-list" id="feedOnlyList"></div>
+        </section>
+
+        <section class="panel hidden-view" id="view-questions">
+          <div class="panel-head">
+            <h2>질문만 모아보기 (임용 면접 질문 · 4인 답변 & 개별 익명 피드백)</h2>
+            <div class="row-actions">
+              <button type="button" class="btn sm green" onclick="openQuestionComposer()">+ 새 면접 질문 작성</button>
+              <button type="button" class="btn sm" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=&quot;feed&quot;]'))">전체 피드로</button>
+            </div>
+          </div>
+          <div class="feed-list" id="questionsOnlyList"></div>
         </section>
 
         <section class="panel hidden-view" id="view-myfeedback">
