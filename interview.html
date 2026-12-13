@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2026 사서교사 심층면접 현장 체험 (3D)</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div class="viewport-root">
+    <!-- 3D 시험장 캔버스 -->
+    <canvas id="three-canvas"></canvas>
+
+    <!-- 상단 고정 HUD 바 -->
+    <header class="hud-topbar">
+      <div class="hud-group">
+        <a href="myeonjeob_login.html" class="btn btn-sm">← 모드 선택</a>
+        <span id="hud-stage-pill" class="stage-pill">1단계 · 면접 대기실</span>
+        <span id="hud-timer" class="timer-box">⏱ 10:00</span>
+      </div>
+      <div class="hud-group">
+        <span id="hud-user-badge" class="badge">👁 공용 체험 모드</span>
+        <button type="button" id="btn-open-dict" class="btn btn-sm btn-primary">📚 부산 시책 사전 · 커스텀 질문</button>
+        <button type="button" id="btn-open-excel" class="btn btn-sm">📊 엑셀 DB</button>
+        <button type="button" id="btn-toggle-sound" class="btn btn-sm">🔊 효과음 ON</button>
+        <button type="button" id="btn-toggle-theme" class="btn btn-sm">🌓 테마</button>
+      </div>
+    </header>
+
+    <!-- 단계별 오버레이 컨테이너 (대기실 / 구상실 / 면접실 / 6대 루브릭 리포트) -->
+    <main id="stage-overlay" class="stage-overlay"></main>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="storage-excel.js"></script>
+  <script src="scene-core.js"></script>
+  <script src="interview-ui.js"></script>
+  <script>
+    window.addEventListener("DOMContentLoaded", function () {
+      if (window.InterviewApp && window.InterviewApp.InterviewController) {
+        window.InterviewApp.InterviewController.init();
+      }
+    });
+  </script>
+</body>
+</html>

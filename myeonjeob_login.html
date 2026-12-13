@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2026 사서교사 임용 2차 현장 체험 · 로그인 및 모드 선택</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div class="gateway-shell">
+    <!-- 상단 바 -->
+    <header class="gateway-topbar">
+      <div class="brand-block">
+        <div class="brand-mark">2차</div>
+        <div>
+          <div class="brand-title">2026 부산광역시교육청 사서교사 2차 현장 체험</div>
+          <div class="brand-sub">Imyong_Study 연동 · 3D 심층면접 및 수업실연 시뮬레이터</div>
+        </div>
+      </div>
+      <div class="gateway-actions">
+        <a href="study.html" class="btn btn-sm">← Imyong_Study (study.html)</a>
+        <select id="gw-region-select" class="select-field" style="width:auto;padding:5px 9px;font-size:0.8rem;" title="출제 지역 선택"></select>
+        <button type="button" id="gw-btn-excel" class="btn btn-sm">📊 엑셀 DB 관리</button>
+        <button type="button" id="gw-btn-theme" class="btn btn-sm">🌓 테마</button>
+        <span id="gw-user-badge" class="badge hidden"></span>
+        <button type="button" id="gw-btn-logout" class="btn btn-sm hidden">로그아웃</button>
+      </div>
+    </header>
+
+    <!-- 중앙 메인 영역: 미로그인 시 로그인 카드 / 로그인 후 심플 2버튼 선택 화면 -->
+    <main class="gateway-center">
+      <!-- [상태 A] 로그인 카드 (회원가입 원천 차단 + Imyong_Study 토큰 감지 + 공용 체험 모드) -->
+      <section id="login-view" class="auth-card">
+        <div class="auth-card-header">
+          <span class="badge badge-solid">사전 등록 계정 전용 · 회원가입 불가</span>
+          <h1>면접 · 수업실연 현장 체험 로그인</h1>
+          <p>로그인 시 나만의 커스텀 질문 추가 및 즐겨찾기 영구 저장이 활성화됩니다.</p>
+        </div>
+
+        <!-- Imyong_Study 기존 토큰 감지 배너 -->
+        <div id="external-token-banner" class="token-banner hidden">
+          <div>
+            <strong>🔗 Imyong_Study 로그인 토큰 감지됨</strong>
+            <div id="external-token-info" style="font-size:0.78rem;color:var(--ink-muted);"></div>
+          </div>
+          <button type="button" id="btn-sync-token" class="btn btn-sm btn-primary">바로 연동 입장</button>
+        </div>
+
+        <form id="login-form" autocomplete="off">
+          <div class="form-group">
+            <label for="login-id">아이디</label>
+            <input type="text" id="login-id" class="input-field" placeholder="등록된 아이디 입력 (예: taeyang)" required>
+          </div>
+          <div class="form-group">
+            <label for="login-pw">비밀번호</label>
+            <input type="password" id="login-pw" class="input-field" placeholder="비밀번호 입력" required>
+          </div>
+          <div id="login-error" class="auth-error hidden"></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">로그인 후 체험 모드 선택 →</button>
+        </form>
+
+        <div class="auth-divider">또는 인증 없이 둘러보기</div>
+
+        <button type="button" id="btn-guest-enter" class="btn" style="width:100%;padding:11px;">
+          👁 공용 체험 모드로 시작 (커스텀 질문·즐겨찾기 저장 제외)
+        </button>
+
+        <div class="auth-notice">
+          • 신규 회원가입 기능은 비활성화되어 있습니다. (계정 추가는 <code>data.js</code>의 <code>AUTH_CONFIG.accounts</code>에서 관리)<br>
+          • <strong>Imyong_Study</strong>에서 이미 로그인한 경우 토큰이 자동 연동됩니다.
+        </div>
+      </section>
+
+      <!-- [상태 B] 로그인 이후 중앙 2버튼 선택 화면 -->
+      <section id="mode-select-view" class="mode-hub hidden">
+        <div class="mode-hub-header">
+          <span id="hub-role-badge" class="badge badge-solid">로그인 완료</span>
+          <h2>체험할 2차 시험 영역을 선택하세요</h2>
+          <p id="hub-welcome-text">실제 시험장 환경의 3D 시뮬레이션과 2026 부산 시책 사전·엑셀 DB가 즉시 연동됩니다.</p>
+        </div>
+
+        <div class="mode-grid-two">
+          <!-- 버튼 1: 심층면접 현장 체험 -->
+          <a href="interview.html" class="mode-big-btn" style="text-decoration:none;">
+            <div>
+              <div class="mode-big-icon">01 · 심층면접</div>
+              <div class="mode-big-title">심층면접 현장 체험</div>
+              <div class="mode-big-desc">
+                대기실 입실부터 구상실(10분) 메모·뼈대 힌트, 제1면접실(10분) 3인 평가위원 대면,
+                2026 부산 시책 사전(암기 모드) 및 6대 루브릭 자가 채점까지 실전 동일 환경으로 진행합니다.
+              </div>
+            </div>
+            <div class="mode-big-meta">
+              <span>구상형 13선 + 즉답형 13선 + 커스텀 문항</span>
+              <span>입장하기 →</span>
+            </div>
+          </a>
+
+          <!-- 버튼 2: 수업실연 현장 체험 -->
+          <a href="teaching.html" class="mode-big-btn" style="text-decoration:none;">
+            <div>
+              <div class="mode-big-icon">02 · 수업실연</div>
+              <div class="mode-big-title">수업실연 현장 체험</div>
+              <div class="mode-big-desc">
+                수업구상(15/20분) 조건지 분석 후, 마우스·터치·텍스트 도구를 지원하는
+                인터랙티브 칠판(3단 가이드·PNG 저장)과 3D 교실 실시간 연동을 통해 수업실연을 연습합니다.
+              </div>
+            </div>
+            <div class="mode-big-meta">
+              <span>실전 시나리오 6선 + 마우스/터치/텍스트 칠판</span>
+              <span>입장하기 →</span>
+            </div>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="gateway-footer">
+      2026 부산광역시교육청 중등(사서) 임용 2차 대비 · <code>data.js</code> 및 엑셀(<code>.xlsx</code>) 시트 기반 다중 지역 확장 지원
+    </footer>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="storage-excel.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var ns = window.InterviewApp;
+
+      var loginView = document.getElementById("login-view");
+      var modeView = document.getElementById("mode-select-view");
+      var loginForm = document.getElementById("login-form");
+      var loginErr = document.getElementById("login-error");
+      var tokenBanner = document.getElementById("external-token-banner");
+      var tokenInfo = document.getElementById("external-token-info");
+      var userBadge = document.getElementById("gw-user-badge");
+      var logoutBtn = document.getElementById("gw-btn-logout");
+      var regionSel = document.getElementById("gw-region-select");
+
+      function populateRegions() {
+        var regions = ns.Store.getAllRegions();
+        var active = ns.Store.getActiveRegion();
+        regionSel.innerHTML = ['<option value="ALL">전체 지역 통합</option>']
+          .concat(
+            regions.map(function (r) {
+              var sel = active === r.code ? " selected" : "";
+              return '<option value="' + r.code + '"' + sel + ">" + r.label + "</option>";
+            })
+          )
+          .join("");
+      }
+
+      function syncView() {
+        populateRegions();
+        var session = ns.Auth.getSession();
+
+        // 기존 세션이 없으면 Imyong_Study 외부 토큰 자동 감지 및 연동
+        if (!session) {
+          var ext = ns.Auth.detectExternalToken();
+          if (ext) {
+            session = ns.Auth.saveSession(ext);
+          }
+        }
+
+        if (session) {
+          loginView.classList.add("hidden");
+          modeView.classList.remove("hidden");
+          userBadge.classList.remove("hidden");
+          logoutBtn.classList.remove("hidden");
+
+          var isMember = session.role === "member";
+          userBadge.textContent = isMember
+            ? "👤 " + session.name + " (" + session.source + ")"
+            : "👁 공용 체험 모드";
+          document.getElementById("hub-role-badge").textContent = isMember
+            ? "회원 인증 완료 · 커스텀 질문 및 즐겨찾기 활성화"
+            : "공용 체험 모드 · 읽기 및 시뮬레이션 전용";
+          document.getElementById("hub-welcome-text").textContent = isMember
+            ? session.name + " 선생님, 심층면접 또는 수업실연 현장 체험을 선택해 시작하세요."
+            : "공용 체험 모드로 입장했습니다. 개인 질문 추가·즐겨찾기 저장이 필요하면 로그아웃 후 계정으로 로그인하세요.";
+        } else {
+          loginView.classList.remove("hidden");
+          modeView.classList.add("hidden");
+          userBadge.classList.add("hidden");
+          logoutBtn.classList.add("hidden");
+
+          var extCheck = ns.Auth.detectExternalToken();
+          if (extCheck) {
+            tokenBanner.classList.remove("hidden");
+            tokenInfo.textContent = extCheck.name + " (" + extCheck.source + ")";
+          } else {
+            tokenBanner.classList.add("hidden");
+          }
+        }
+      }
+
+      loginForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        loginErr.classList.add("hidden");
+        var idVal = document.getElementById("login-id").value;
+        var pwVal = document.getElementById("login-pw").value;
+        var res = ns.Auth.loginWithCredentials(idVal, pwVal);
+        if (!res.ok) {
+          loginErr.textContent = res.message;
+          loginErr.classList.remove("hidden");
+          return;
+        }
+        syncView();
+      });
+
+      document.getElementById("btn-sync-token").addEventListener("click", function () {
+        var res = ns.Auth.loginWithExternalToken();
+        if (res.ok) syncView();
+      });
+
+      document.getElementById("btn-guest-enter").addEventListener("click", function () {
+        ns.Auth.enterGuestMode();
+        syncView();
+      });
+
+      logoutBtn.addEventListener("click", function () {
+        ns.Auth.logout();
+        syncView();
+      });
+
+      regionSel.addEventListener("change", function (e) {
+        ns.Store.setActiveRegion(e.target.value);
+      });
+
+      document.getElementById("gw-btn-excel").addEventListener("click", function () {
+        ns.ExcelBrowser.open({
+          defaultTab: "questions",
+          onLaunch: function (payload) {
+            if (payload.kind === "scenario") {
+              window.location.href = "teaching.html";
+            } else {
+              window.location.href = "interview.html";
+            }
+          }
+        });
+      });
+
+      document.getElementById("gw-btn-theme").addEventListener("click", function () {
+        document.body.classList.toggle("theme-dark");
+      });
+
+      syncView();
+    })();
+  </script>
+</body>
+</html>

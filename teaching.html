@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2026 사서교사 수업실연 현장 체험 (3D 교실 &amp; 인터랙티브 칠판)</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div class="viewport-root">
+    <!-- 3D 교실 캔버스 (실시간 칠판 텍스처 동기화) -->
+    <canvas id="three-canvas"></canvas>
+
+    <!-- 상단 고정 HUD 바 -->
+    <header class="hud-topbar">
+      <div class="hud-group">
+        <a href="myeonjeob_login.html" class="btn btn-sm">← 모드 선택</a>
+        <span id="hud-stage-pill" class="stage-pill">1단계 · 수업구상 (15분)</span>
+        <span id="hud-timer" class="timer-box">⏱ 15:00</span>
+      </div>
+      <div class="hud-group">
+        <span id="hud-user-badge" class="badge">👁 공용 체험 모드</span>
+        <button type="button" id="btn-open-dict-teaching" class="btn btn-sm">📚 부산 시책 사전</button>
+        <button type="button" id="btn-open-excel" class="btn btn-sm">📊 엑셀 DB</button>
+        <button type="button" id="btn-toggle-sound" class="btn btn-sm">🔊 효과음 ON</button>
+        <button type="button" id="btn-toggle-theme" class="btn btn-sm">🌓 테마</button>
+      </div>
+    </header>
+
+    <!-- 수업구상 / 수업실연 칠판 / 수업나눔 루브릭 루트 -->
+    <main id="teaching-stage-root"></main>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="storage-excel.js"></script>
+  <script src="scene-core.js"></script>
+  <script src="interview-ui.js"></script>
+  <script src="chalkboard-demo.js"></script>
+  <script>
+    window.addEventListener("DOMContentLoaded", function () {
+      var dictBtn = document.getElementById("btn-open-dict-teaching");
+      if (dictBtn && window.InterviewApp && window.InterviewApp.DictionaryDrawer) {
+        dictBtn.addEventListener("click", function () {
+          window.InterviewApp.DictionaryDrawer.open("policies");
+        });
+      }
+      if (window.InterviewApp && window.InterviewApp.TeachingController) {
+        window.InterviewApp.TeachingController.init();
+      }
+    });
+  </script>
+</body>
+</html>
