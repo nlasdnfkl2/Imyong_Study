@@ -10,6 +10,7 @@ const QUESTION_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
 const Q_ANS_PREFIX_RE = /^\[\[Q_ANS::([^\]]+)\]\]\s*([\s\S]*)$/;
 const Q_FB_PREFIX_RE = /^\[\[Q_FB::([^\]]+)\]\]\s*([\s\S]*)$/;
 const UI_DEMO_RESTRICTION_MSG = 'UI 체험 모드로, 피드를 남기거나 볼 수 없습니다.';
+const UI_DEMO_MEMO_RESTRICTION_MSG = 'UI 체험 모드로, 메모를 남기거나 볼 수 없습니다.';
 const activeQuestionEditors = new Set();
 
 const localFileStore = new Map();
@@ -49,16 +50,22 @@ function isUiDemoUser() {
   return uid === 'user' || uname === 'user';
 }
 
+function insertDemoBanner(targetInputId, bannerId, message) {
+  const inputEl = document.getElementById(targetInputId);
+  const formEl = inputEl ? inputEl.closest('form') : null;
+  if (!formEl || document.getElementById(bannerId)) return;
+  const banner = document.createElement('div');
+  banner.id = bannerId;
+  banner.style.cssText = 'padding:8px 12px; border:2px solid #111; background:#fff3cd; font-size:0.82rem; font-weight:900; margin-bottom:8px;';
+  banner.textContent = message;
+  formEl.insertBefore(banner, formEl.firstChild);
+}
+
 function applyUiDemoModeNotice() {
   if (!isUiDemoUser()) return;
-  const contentEl = document.getElementById('postContent');
-  const formEl = contentEl ? contentEl.closest('form') : null;
-  if (!formEl || document.getElementById('uiDemoComposerBanner')) return;
-  const banner = document.createElement('div');
-  banner.id = 'uiDemoComposerBanner';
-  banner.style.cssText = 'padding:8px 12px; border:2px solid #111; background:#fff3cd; font-size:0.82rem; font-weight:900; margin-bottom:8px;';
-  banner.textContent = UI_DEMO_RESTRICTION_MSG;
-  formEl.insertBefore(banner, formEl.firstChild);
+  insertDemoBanner('postContent', 'uiDemoComposerBanner', UI_DEMO_RESTRICTION_MSG);
+  insertDemoBanner('memoTitle', 'uiDemoMemoBanner', UI_DEMO_MEMO_RESTRICTION_MSG);
+  insertDemoBanner('tempMemoInput', 'uiDemoTempMemoBanner', UI_DEMO_MEMO_RESTRICTION_MSG);
 }
 
 function setPageLoading(visible, message = '피드를 불러오는 중...') {
@@ -1832,6 +1839,7 @@ function purgeUnscopedMemoCaches() {
 }
 
 async function loadScopedUserList(dataKey) {
+  if (isUiDemoUser()) return [];
   purgeUnscopedMemoCaches();
   const cacheKey = getScopedUserCacheKey(dataKey);
 
@@ -1858,6 +1866,7 @@ async function loadScopedUserList(dataKey) {
 }
 
 async function saveScopedUserList(dataKey, list) {
+  if (isUiDemoUser()) return;
   purgeUnscopedMemoCaches();
   const safeList = Array.isArray(list) ? list : [];
   const cacheKey = getScopedUserCacheKey(dataKey);
@@ -1869,12 +1878,21 @@ async function saveScopedUserList(dataKey, list) {
 }
 
 async function loadMemosFromSheet() {
+  if (isUiDemoUser()) {
+    userMemos = [];
+    renderMemos();
+    return;
+  }
   userMemos = await loadScopedUserList('imyong2_memos');
   renderMemos();
 }
 
 async function handleAddMemo(e) {
   e.preventDefault();
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_MEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   const title = document.getElementById('memoTitle').value.trim();
   const body = document.getElementById('memoBody').value.trim();
   if (!title || !body) return;
@@ -1887,6 +1905,10 @@ async function handleAddMemo(e) {
 }
 
 async function deleteMemo(id) {
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_MEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   userMemos = userMemos.filter((m) => m.id !== id);
   try { await saveScopedUserList('imyong2_memos', userMemos); } catch (_) {}
   renderMemos();
@@ -1894,18 +1916,32 @@ async function deleteMemo(id) {
 
 function renderMemos() {
   const container = document.getElementById('memoList');
+  if (!container) return;
+  if (isUiDemoUser()) {
+    container.innerHTML = `<div class="memo-item"><strong>${UI_DEMO_MEMO_RESTRICTION_MSG}</strong></div>`;
+    return;
+  }
   container.innerHTML = userMemos.length
     ? userMemos.map((m) => `<div class="memo-item"><div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><div><span class="pill anon">개인 저장용</span><strong style="margin-left:4px;">${hub.escapeHtml(m.title)}</strong></div><button type="button" class="btn sm red" onclick="deleteMemo('${m.id}')">삭제</button></div><div style="font-size:0.82rem; font-weight:600; white-space:pre-line;">${hub.escapeHtml(m.body)}</div><div style="font-size:0.72rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</div></div>`).join('')
     : '<div class="memo-item">저장된 개인 피드백 메모가 없습니다.</div>';
 }
 
 async function loadTempMemosFromSheet() {
+  if (isUiDemoUser()) {
+    tempMemos = [];
+    renderTempMemos();
+    return;
+  }
   tempMemos = await loadScopedUserList('imyong2_temp_memos');
   renderTempMemos();
 }
 
 async function handleAddTempMemo(e) {
   e.preventDefault();
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_MEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   const input = document.getElementById('tempMemoInput');
   const text = input.value.trim();
   if (!text) return;
@@ -1917,12 +1953,20 @@ async function handleAddTempMemo(e) {
 }
 
 async function deleteTempMemo(id) {
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_MEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   tempMemos = tempMemos.filter((m) => m.id !== id);
   try { await saveScopedUserList('imyong2_temp_memos', tempMemos); } catch (_) {}
   renderTempMemos();
 }
 
 async function clearAllTempMemos() {
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_MEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   if (!tempMemos.length) return;
   tempMemos = [];
   try { await saveScopedUserList('imyong2_temp_memos', tempMemos); } catch (_) {}
@@ -1932,6 +1976,11 @@ async function clearAllTempMemos() {
 
 function renderTempMemos() {
   const container = document.getElementById('tempMemoList');
+  if (!container) return;
+  if (isUiDemoUser()) {
+    container.innerHTML = `<div class="temp-memo-box" style="font-size:0.8rem;"><strong>${UI_DEMO_MEMO_RESTRICTION_MSG}</strong></div>`;
+    return;
+  }
   container.innerHTML = tempMemos.length
     ? tempMemos.map((m) => `<div class="temp-memo-box"><div style="font-size:0.84rem; font-weight:700; white-space:pre-line;">${hub.escapeHtml(m.text)}</div><div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="font-size:0.7rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</span><button type="button" class="btn sm red" onclick="deleteTempMemo('${m.id}')">삭제</button></div></div>`).join('')
     : '<div class="temp-memo-box" style="font-size:0.8rem; color:#555;">작성된 개인 임시 메모가 없습니다.</div>';
