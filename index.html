@@ -195,6 +195,10 @@
           </div>
           <button type="submit" class="btn primary" id="personalLoginBtn">로그인하고 스터디 열기</button>
         </form>
+
+        <div style="border-top: 2px dashed var(--black); padding-top: 11px; display: flex; flex-direction: column; gap: 6px;">
+          <button type="button" class="btn yellow" style="width:100%; justify-content:center;" onclick="window.location.href=INTERVIEW_LOGIN_PAGE">임용 면접 로그인창 바로가기</button>
+        </div>
       </section>
 
       <footer class="mini-footer">
@@ -206,8 +210,9 @@
   <script src="common.js"></script>
   <script>
     const hub = window.ImyongHub;
-    const LOGIN_PAGE = 'index_2.html';
+    const LOGIN_PAGE = 'index.html';
     const TARGET_HUB_PAGE = 'study.html';
+    const INTERVIEW_LOGIN_PAGE = 'myeonjeob_login.html';
 
     if (hub) {
       hub.loginPage = LOGIN_PAGE;
