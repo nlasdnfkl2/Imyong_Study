@@ -9,6 +9,7 @@ const MEMBER_SPLIT_SLOTS = ['양승민', '박은정', '이인혜', '문태양', 
 const QUESTION_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
 const Q_ANS_PREFIX_RE = /^\[\[Q_ANS::([^\]]+)\]\]\s*([\s\S]*)$/;
 const Q_FB_PREFIX_RE = /^\[\[Q_FB::([^\]]+)\]\]\s*([\s\S]*)$/;
+const UI_DEMO_RESTRICTION_MSG = 'UI 체험 모드로, 피드를 남기거나 볼 수 없습니다.';
 const activeQuestionEditors = new Set();
 
 const localFileStore = new Map();
@@ -41,6 +42,25 @@ let activePreviewAudioEl = null;
 let activePreviewRafId = null;
 const PREVIEWABLE_EXTS = ['txt', 'jpg', 'jpeg', 'png', 'mp3', 'wav', 'm4a', 'mp4'];
 
+function isUiDemoUser() {
+  if (!session) return false;
+  const uid = String(session.userId || '').trim().toLowerCase();
+  const uname = String(session.name || '').trim().toLowerCase();
+  return uid === 'user' || uname === 'user';
+}
+
+function applyUiDemoModeNotice() {
+  if (!isUiDemoUser()) return;
+  const contentEl = document.getElementById('postContent');
+  const formEl = contentEl ? contentEl.closest('form') : null;
+  if (!formEl || document.getElementById('uiDemoComposerBanner')) return;
+  const banner = document.createElement('div');
+  banner.id = 'uiDemoComposerBanner';
+  banner.style.cssText = 'padding:8px 12px; border:2px solid #111; background:#fff3cd; font-size:0.82rem; font-weight:900; margin-bottom:8px;';
+  banner.textContent = UI_DEMO_RESTRICTION_MSG;
+  formEl.insertBefore(banner, formEl.firstChild);
+}
+
 function setPageLoading(visible, message = '피드를 불러오는 중...') {
   const overlay = document.getElementById('pageLoadingOverlay');
   const textEl = document.getElementById('pageLoadingText');
@@ -71,6 +91,7 @@ function ensureValidCalendarState() {
   setPageLoading(true, '피드를 불러오는 중...');
   try {
     renderSessionHeader();
+    applyUiDemoModeNotice();
     const schDateEl = document.getElementById('schDate');
     if (schDateEl) schDateEl.value = selectedDateStr;
     updateClockDisplays();
@@ -96,6 +117,7 @@ function ensureValidCalendarState() {
         session = Object.assign({}, session, verify.user, { isBirthdayToday: Boolean(verify.isBirthdayToday) });
         hub.saveSession(session);
         renderSessionHeader();
+        applyUiDemoModeNotice();
       } catch (_) {}
     }
 
@@ -120,8 +142,9 @@ async function refreshAllData() {
 
 function renderSessionHeader() {
   const bdayBadge = session.isBirthdayToday ? ' · 오늘 생일 축하합니다!' : '';
+  const roleLabel = isUiDemoUser() ? 'UI 체험 모드' : (session.role === 'admin' ? '관리자' : '스터디원');
   document.getElementById('sessionInfoText').textContent =
-    `${session.name} · ${session.role === 'admin' ? '관리자' : '스터디원'}${bdayBadge}`;
+    `${session.name} · ${roleLabel}${bdayBadge}`;
 }
 
 /* ==================== 회차 · 일정 반복 계산 ==================== */
@@ -358,7 +381,7 @@ async function handleChangePassword(e) {
 /* ==================== 멘션 & 캘린더 ==================== */
 function refreshMentionMembers() {
   const set = new Set(['양승민', '박은정', '이인혜', '문태양']);
-  if (session?.name) set.add(String(session.name).trim());
+  if (session?.name && !isUiDemoUser()) set.add(String(session.name).trim());
   schedules.forEach((s) => { if (s.authorName) set.add(String(s.authorName).trim()); });
   sheetPosts.forEach((p) => {
     if (p.author && !p.isAnonymous) set.add(String(p.author).trim());
@@ -606,6 +629,11 @@ function onPostRoundChange() {
 }
 
 function applyScheduleToPost(schId, ymdStr) {
+  if (isUiDemoUser()) {
+    switchView('feed', document.querySelector('.nav-card-btn[data-view="feed"]'));
+    hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   const s = schedules.find((x) => x.id === schId);
   if (!s) return;
   const targetYmd = ymdStr || s.date;
@@ -625,6 +653,10 @@ function jumpToScheduleLink(scheduleId, scheduleDate) {
 
 function jumpToPost(postId) {
   switchView('feed', document.querySelector('.nav-card-btn[data-view="feed"]'));
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   currentFeedFilter = 'ALL';
   document.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-cat') === 'ALL'));
   renderFeed();
@@ -654,6 +686,10 @@ function onPostCategoryChange() {
 
 function openQuestionComposer() {
   switchView('feed', document.querySelector('.nav-card-btn[data-view="feed"]'));
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   const catEl = document.getElementById('postCategory');
   if (catEl) {
     catEl.value = '질문';
@@ -753,6 +789,10 @@ function renderMemberSplitComposerSlots() {
 }
 
 function addMemberSplitFiles(slotName, fileList) {
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   if (!MEMBER_SPLIT_SLOTS.includes(slotName)) return;
   const incoming = Array.from(fileList || []).map((f) => buildStagedEntry(f, slotName));
   if (!incoming.length) return;
@@ -788,9 +828,19 @@ function clearAllMemberSplitFiles() {
   renderMemberSplitComposerSlots();
 }
 
-const triggerPostFilePicker = () => document.getElementById('postFiles').click();
+const triggerPostFilePicker = () => {
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
+  document.getElementById('postFiles').click();
+};
 
 function addPostFiles(fileList) {
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   const arr = Array.from(fileList || []).map((f) => buildStagedEntry(f, ''));
   if (!arr.length) return;
   stagedPostFiles = stagedPostFiles.concat(arr);
@@ -833,9 +883,16 @@ function setupPostDropzone() {
   if (postRoundEl) postRoundEl.addEventListener('change', onPostRoundChange);
 }
 
-function triggerCommentFilePicker(postId) { document.getElementById(`commentFileInput_${postId}`)?.click(); }
+function triggerCommentFilePicker(postId) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  document.getElementById(`commentFileInput_${postId}`)?.click();
+}
 
 function onCommentFilesChange(inputEl, postId) {
+  if (isUiDemoUser()) {
+    inputEl.value = '';
+    return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  }
   const incoming = Array.from(inputEl.files || []).map((f) => buildStagedEntry(f, ''));
   inputEl.value = '';
   if (!incoming.length) return;
@@ -965,6 +1022,7 @@ async function resolveFileSource(fileObj, fileId, fileName, fallbackUrl = '') {
 }
 
 async function downloadAttachedFile(fileId, fileName, fallbackUrl = '', commentId = '') {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const fileObj = findFileRecord(fileId, commentId);
   const targetName = fileName || fileObj?.name || 'download_file';
   const resolved = await resolveFileSource(fileObj, fileId, targetName, fallbackUrl);
@@ -1042,6 +1100,7 @@ function buildCustomAudioPlayer(srcUrl, fileName) {
 }
 
 async function uploadFileListToStudy(entriesOrFiles, isAnonymous, categoryLabel) {
+  if (isUiDemoUser()) throw new Error(UI_DEMO_RESTRICTION_MSG);
   const uploadedList = [];
   for (const raw of Array.from(entriesOrFiles || [])) {
     const isStaged = raw?.file instanceof File;
@@ -1075,6 +1134,7 @@ function buildFilesBySlotMap(files) {
 }
 
 async function openFilePreviewModal(fileId, fileName, fallbackUrl = '', commentId = '') {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const ext = getFileExt(fileName);
   if (!PREVIEWABLE_EXTS.includes(ext)) return hub.showNotice('txt, jpg, png, mp3, wav, m4a, mp4 파일만 내장 미리보기를 지원합니다.', 'err');
   cleanupPreviewMedia();
@@ -1131,7 +1191,7 @@ function closeFilePreviewModal() {
 function handlePreviewBackdropClick(e) { if (e.target?.id === 'filePreviewModal') closeFilePreviewModal(); }
 
 function canManageAttachedFile(fileObj, fallbackOwnerId) {
-  if (!session) return false;
+  if (!session || isUiDemoUser()) return false;
   if (session.role === 'admin') return true;
   const ownerId = fileObj?.uploadedById || fileObj?.authorId || fallbackOwnerId || '';
   if (ownerId && String(ownerId) === String(session.userId)) return true;
@@ -1142,6 +1202,7 @@ function canManageAttachedFile(fileObj, fallbackOwnerId) {
 const syncPostFilesBySlot = (post) => { if (post?.memberSplit) post.filesBySlot = buildFilesBySlotMap(post.files || []); };
 
 async function handleRenameAttachedFile(postId, commentId, fileId) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const post = sheetPosts.find((p) => p.id === postId);
   if (!post) return;
   const targetFiles = commentId ? (post.comments || []).find((c) => c.id === commentId)?.files : post.files;
@@ -1165,6 +1226,7 @@ async function handleRenameAttachedFile(postId, commentId, fileId) {
 }
 
 async function handleDeleteAttachedFile(postId, commentId, fileId) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const post = sheetPosts.find((p) => p.id === postId);
   if (!post) return;
   const cmt = commentId ? (post.comments || []).find((c) => c.id === commentId) : null;
@@ -1191,10 +1253,15 @@ async function handleDeleteAttachedFile(postId, commentId, fileId) {
 }
 
 function triggerAppendPostFilePicker(postId, slotIdx = '') {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   document.getElementById(`appendPostFileInput_${postId}${slotIdx !== '' ? `_${slotIdx}` : ''}`)?.click();
 }
 
 async function onAppendPostFilesChange(inputEl, postId, slotName = '') {
+  if (isUiDemoUser()) {
+    inputEl.value = '';
+    return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  }
   const files = Array.from(inputEl.files || []);
   inputEl.value = '';
   if (!files.length) return;
@@ -1261,6 +1328,7 @@ function parseQuestionPostData(post) {
 }
 
 function toggleQuestionAnswerEditor(postId, memberName, open) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const key = `${postId}::${memberName}`;
   if (open) activeQuestionEditors.add(key);
   else activeQuestionEditors.delete(key);
@@ -1275,6 +1343,7 @@ function toggleQuestionAnswerEditor(postId, memberName, open) {
 }
 
 async function handleSaveQuestionAnswer(postId, memberName) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const ta = document.getElementById(`qAnsTextarea_${postId}_${memberName}`);
   if (!ta) return;
   const answerText = ta.value.trim();
@@ -1318,6 +1387,7 @@ async function handleSaveQuestionAnswer(postId, memberName) {
 
 async function handleAddQuestionFeedback(e, postId, memberName) {
   e.preventDefault();
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const form = e.target;
   const input = form.querySelector('.q-fb-input');
   const anonChk = form.querySelector('.chk-qfb-anon');
@@ -1441,6 +1511,12 @@ function renderQuestionMembersSection(post, interactive = true) {
 
 /* ==================== 피드 · 댓글 · 메모 · 시계 ==================== */
 async function loadPostsFromSheet() {
+  if (isUiDemoUser()) {
+    sheetPosts = [];
+    refreshRoundDropdowns();
+    renderAllPostViews();
+    return;
+  }
   const container = document.getElementById('feedList');
   if (!hub.isGasConfigured()) {
     refreshRoundDropdowns();
@@ -1465,6 +1541,10 @@ async function loadPostsFromSheet() {
 
 async function handleCreatePost(e) {
   e.preventDefault();
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
   const category = document.getElementById('postCategory').value;
   const sessionRound = document.getElementById('postRound').value.trim();
   const title = document.getElementById('postTitle').value.trim() || '임용 스터디';
@@ -1517,6 +1597,7 @@ async function handleCreatePost(e) {
 }
 
 async function handleDeletePost(postId) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   if (hub.isGasConfigured()) {
     const res = await hub.deletePost(postId);
     if (!res?.ok) return hub.showNotice(res?.error || '삭제 권한이 없습니다.', 'err');
@@ -1531,6 +1612,7 @@ async function handleDeletePost(postId) {
 
 async function handleAddComment(e, postId) {
   e.preventDefault();
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const form = e.target;
   const textInput = form.querySelector('input[type="text"]');
   const isAnonymous = Boolean(form.querySelector('.chk-anon')?.checked);
@@ -1596,7 +1678,7 @@ function renderPostFilesSection(post, showAppendControls = true) {
 }
 
 function buildPostCardHtml(post, showCommentForm = true) {
-  const canDelete = session && (session.role === 'admin' || session.userId === post.authorId);
+  const canDelete = session && !isUiDemoUser() && (session.role === 'admin' || session.userId === post.authorId);
   const matchedSch = schedules.find((s) => s.id === post.scheduleId);
   const linkDate = post.scheduleDate || matchedSch?.date || '';
   const linkLabel = matchedSch ? `일정: ${linkDate} · ${matchedSch.title}` : (linkDate ? `일정: ${linkDate}` : '');
@@ -1644,19 +1726,35 @@ function buildPostCardHtml(post, showCommentForm = true) {
 }
 
 function renderFeed() {
+  const container = document.getElementById('feedList');
+  if (!container) return;
+  if (isUiDemoUser()) {
+    container.innerHTML = `<div class="post-card"><strong>${UI_DEMO_RESTRICTION_MSG}</strong></div>`;
+    return;
+  }
   const list = sheetPosts.filter((p) => currentFeedFilter === 'ALL' || p.category === currentFeedFilter);
-  document.getElementById('feedList').innerHTML = list.length ? list.map((p) => buildPostCardHtml(p, true)).join('') : '<div class="post-card">표시할 게시물이 없습니다.</div>';
+  container.innerHTML = list.length ? list.map((p) => buildPostCardHtml(p, true)).join('') : '<div class="post-card">표시할 게시물이 없습니다.</div>';
   list.forEach((p) => renderStagedCommentFiles(p.id));
 }
 
 function renderFeedOnly() {
+  const container = document.getElementById('feedOnlyList');
+  if (!container) return;
+  if (isUiDemoUser()) {
+    container.innerHTML = `<div class="post-card"><strong>${UI_DEMO_RESTRICTION_MSG}</strong></div>`;
+    return;
+  }
   const list = sheetPosts.filter((p) => currentFeedOnlyFilter === 'ALL' || p.category === currentFeedOnlyFilter);
-  document.getElementById('feedOnlyList').innerHTML = list.length ? list.map((p) => buildPostCardHtml(p, false)).join('') : '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
+  container.innerHTML = list.length ? list.map((p) => buildPostCardHtml(p, false)).join('') : '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
 }
 
 function renderQuestionsOnly() {
   const container = document.getElementById('questionsOnlyList');
   if (!container) return;
+  if (isUiDemoUser()) {
+    container.innerHTML = `<div class="post-card"><strong>${UI_DEMO_RESTRICTION_MSG}</strong></div>`;
+    return;
+  }
   const list = sheetPosts.filter((p) => p.category === '질문');
   if (!list.length) {
     container.innerHTML = `
@@ -1678,6 +1776,11 @@ function switchFeedbackTab(tab) {
 
 function renderMyFeedback() {
   const container = document.getElementById('myFeedbackList');
+  if (!container) return;
+  if (isUiDemoUser()) {
+    container.innerHTML = `<div class="fb-item"><strong>${UI_DEMO_RESTRICTION_MSG}</strong></div>`;
+    return;
+  }
   const myNameLower = String(session.name || '').trim().toLowerCase();
   const myIdLower = String(session.userId || '').trim().toLowerCase();
   const items = [];
@@ -1716,13 +1819,57 @@ function renderMyFeedback() {
   container.innerHTML = items.map((f) => `<div class="fb-item"><div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;"><div class="row-actions"><span class="pill">${hub.escapeHtml(f.category)}</span>${f.targetMember ? `<span class="pill round">대상: ${hub.escapeHtml(f.targetMember)}</span>` : ''}${f.isMentionedMe ? '<span class="pill mention">@멘션</span>' : ''}<strong>${hub.escapeHtml(f.who)}</strong></div><span style="font-size:0.75rem; color:#555;">${hub.escapeHtml(f.createdAt)}</span></div><div style="font-size:0.88rem; font-weight:700;">${formatTextWithMentions(f.text)}</div><div class="row-actions" style="justify-content:space-between; margin-top:2px;"><span style="font-size:0.76rem; font-weight:800; color:#444;">게시물: ${hub.escapeHtml(f.postTitle)}</span><button type="button" class="btn sm cyan" onclick="jumpToPost('${f.postId}')">해당 게시물 보기</button></div></div>`).join('');
 }
 
-async function loadMemosFromSheet() {
-  try {
-    const loaded = await hub.loadUserDataKey('imyong2_memos');
-    userMemos = Array.isArray(loaded) ? loaded : [];
-  } catch (_) {
-    userMemos = [];
+/* ==================== 계정별 개인 메모 격리 저장/로드 ==================== */
+function getScopedUserCacheKey(dataKey) {
+  const uid = String(session?.userId || session?.name || 'guest').trim();
+  return `libteacher_cache_v2_${uid}_${dataKey}`;
+}
+
+function purgeUnscopedMemoCaches() {
+  ['libteacher_cache_v2_imyong2_memos', 'libteacher_cache_v2_imyong2_temp_memos'].forEach((k) => {
+    try { localStorage.removeItem(k); } catch (_) {}
+  });
+}
+
+async function loadScopedUserList(dataKey) {
+  purgeUnscopedMemoCaches();
+  const cacheKey = getScopedUserCacheKey(dataKey);
+
+  if (hub.isGasConfigured() && session?.token) {
+    try {
+      const res = await hub.callGasApi('loadUserData', { token: session.token, dataKey }, 'POST');
+      if (res?.ok) {
+        const rawData = res.items && Object.prototype.hasOwnProperty.call(res.items, dataKey)
+          ? res.items[dataKey]?.data
+          : [];
+        const list = Array.isArray(rawData) ? rawData : [];
+        try { localStorage.setItem(cacheKey, JSON.stringify(list)); } catch (_) {}
+        return list;
+      }
+    } catch (_) {}
   }
+
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+    return Array.isArray(cached) ? cached : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+async function saveScopedUserList(dataKey, list) {
+  purgeUnscopedMemoCaches();
+  const safeList = Array.isArray(list) ? list : [];
+  const cacheKey = getScopedUserCacheKey(dataKey);
+  try { localStorage.setItem(cacheKey, JSON.stringify(safeList)); } catch (_) {}
+
+  if (hub.isGasConfigured() && session?.token) {
+    await hub.callGasApi('saveUserData', { token: session.token, dataKey, data: safeList }, 'POST');
+  }
+}
+
+async function loadMemosFromSheet() {
+  userMemos = await loadScopedUserList('imyong2_memos');
   renderMemos();
 }
 
@@ -1732,15 +1879,16 @@ async function handleAddMemo(e) {
   const body = document.getElementById('memoBody').value.trim();
   if (!title || !body) return;
   userMemos.unshift({ id: `memo_${Date.now()}`, title, body, updatedAt: hub.formatNow() });
-  try { await hub.saveUserDataKey('imyong2_memos', userMemos); } catch (_) {}
-  document.getElementById('memoTitle').value = ''; document.getElementById('memoBody').value = '';
+  try { await saveScopedUserList('imyong2_memos', userMemos); } catch (_) {}
+  document.getElementById('memoTitle').value = '';
+  document.getElementById('memoBody').value = '';
   hub.showNotice('개인 저장용 피드백 메모가 저장되었습니다.', 'ok');
   renderMemos();
 }
 
 async function deleteMemo(id) {
   userMemos = userMemos.filter((m) => m.id !== id);
-  try { await hub.saveUserDataKey('imyong2_memos', userMemos); } catch (_) {}
+  try { await saveScopedUserList('imyong2_memos', userMemos); } catch (_) {}
   renderMemos();
 }
 
@@ -1752,12 +1900,7 @@ function renderMemos() {
 }
 
 async function loadTempMemosFromSheet() {
-  try {
-    const loaded = await hub.loadUserDataKey('imyong2_temp_memos');
-    tempMemos = Array.isArray(loaded) ? loaded : [];
-  } catch (_) {
-    tempMemos = [];
-  }
+  tempMemos = await loadScopedUserList('imyong2_temp_memos');
   renderTempMemos();
 }
 
@@ -1767,7 +1910,7 @@ async function handleAddTempMemo(e) {
   const text = input.value.trim();
   if (!text) return;
   tempMemos.unshift({ id: `tmemo_${Date.now()}`, text, updatedAt: hub.formatNow() });
-  try { await hub.saveUserDataKey('imyong2_temp_memos', tempMemos); } catch (_) {}
+  try { await saveScopedUserList('imyong2_temp_memos', tempMemos); } catch (_) {}
   input.value = '';
   hub.showNotice('개인 임시 메모가 저장되었습니다.', 'ok');
   renderTempMemos();
@@ -1775,14 +1918,14 @@ async function handleAddTempMemo(e) {
 
 async function deleteTempMemo(id) {
   tempMemos = tempMemos.filter((m) => m.id !== id);
-  try { await hub.saveUserDataKey('imyong2_temp_memos', tempMemos); } catch (_) {}
+  try { await saveScopedUserList('imyong2_temp_memos', tempMemos); } catch (_) {}
   renderTempMemos();
 }
 
 async function clearAllTempMemos() {
   if (!tempMemos.length) return;
   tempMemos = [];
-  try { await hub.saveUserDataKey('imyong2_temp_memos', tempMemos); } catch (_) {}
+  try { await saveScopedUserList('imyong2_temp_memos', tempMemos); } catch (_) {}
   hub.showNotice('임시 메모를 모두 비웠습니다.', 'ok');
   renderTempMemos();
 }
