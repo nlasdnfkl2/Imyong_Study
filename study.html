@@ -681,7 +681,7 @@
 
   <script src="common.js"></script>
   <script>
-    const LOGIN_PAGE = 'index_2.html';
+    const LOGIN_PAGE = 'index.html';
 
     function clearStoredStudySession() {
       const patterns = ['imyong', 'session', 'token', 'auth', 'libteacher'];
@@ -714,7 +714,6 @@
 
       hub.loginPage = LOGIN_PAGE;
 
-      // common.js 내부 logout() 호출도 index_2.html로 연결
       hub.logout = function () {
         handleStudyLogout('logout=1');
       };
