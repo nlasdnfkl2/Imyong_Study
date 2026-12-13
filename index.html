@@ -206,15 +206,13 @@
   <script src="common.js"></script>
   <script>
     const hub = window.ImyongHub;
+    const LOGIN_PAGE = 'index_2.html';
     const TARGET_HUB_PAGE = 'study.html';
 
-    (function checkExistingSession() {
-      if (!hub) return;
-      const existing = typeof hub.getSession === 'function' ? hub.getSession() : null;
-      if (existing && (existing.token || existing.userId)) {
-        window.location.replace(TARGET_HUB_PAGE);
-      }
-    })();
+    if (hub) {
+      hub.loginPage = LOGIN_PAGE;
+      hub.hubPage = TARGET_HUB_PAGE;
+    }
 
     function setBoxMessage(id, msg, type = 'ok') {
       const el = document.getElementById(id);
@@ -227,6 +225,23 @@
       el.className = `feedback-box is-show ${type === 'error' ? 'is-error' : 'is-ok'}`;
       el.textContent = msg;
     }
+
+    (function initSessionAndRouteState() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('logout') === '1') {
+        setBoxMessage('mainFeedback', '로그아웃되었습니다. 다시 접속하려면 로그인해 주세요.', 'ok');
+      } else if (params.get('needLogin') === '1') {
+        setBoxMessage('mainFeedback', '스터디 워크스페이스에 접근하려면 먼저 로그인해 주세요.', 'error');
+      } else if (params.get('expired') === '1') {
+        setBoxMessage('mainFeedback', '세션이 만료되었습니다. 다시 로그인해 주세요.', 'error');
+      }
+
+      if (!hub) return;
+      const existing = typeof hub.getSession === 'function' ? hub.getSession() : null;
+      if (existing && (existing.token || existing.userId)) {
+        window.location.replace(TARGET_HUB_PAGE);
+      }
+    })();
 
     function syncMemberChipActive(val) {
       const clean = String(val || '').trim();
@@ -262,15 +277,37 @@
         const res = await hub.loginStudyUser(userId, password);
         if (!res || !res.ok) {
           btn.disabled = false;
-          try { sessionStorage.removeItem('imyong_last_pw'); } catch (_) {}
+          try {
+            sessionStorage.removeItem('imyong_last_pw');
+            sessionStorage.removeItem('imyong_force_pw');
+          } catch (_) {}
           setBoxMessage('mainFeedback', (res && res.error) || '아이디 또는 비밀번호를 확인해 주세요.', 'error');
           return;
         }
+
+        const mustChange = Boolean(
+          res.mustChangePassword ||
+          res.requirePasswordChange ||
+          res.isDefaultPassword ||
+          (res.session && (res.session.mustChangePassword || res.session.isDefaultPassword))
+        );
+
+        try {
+          if (mustChange) {
+            sessionStorage.setItem('imyong_force_pw', '1');
+          } else {
+            sessionStorage.removeItem('imyong_force_pw');
+          }
+        } catch (_) {}
+
         setBoxMessage('mainFeedback', '로그인 성공! 스터디 워크스페이스로 이동합니다...', 'ok');
-        window.location.href = TARGET_HUB_PAGE;
+        window.location.href = mustChange ? `${TARGET_HUB_PAGE}?forcePw=1` : TARGET_HUB_PAGE;
       } catch (err) {
         btn.disabled = false;
-        try { sessionStorage.removeItem('imyong_last_pw'); } catch (_) {}
+        try {
+          sessionStorage.removeItem('imyong_last_pw');
+          sessionStorage.removeItem('imyong_force_pw');
+        } catch (_) {}
         setBoxMessage('mainFeedback', '서버 연결에 실패했습니다. GAS 웹앱 URL과 배포 상태를 확인해 주세요.', 'error');
       }
     }
