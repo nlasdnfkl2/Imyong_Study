@@ -67,8 +67,8 @@
         </button>
 
         <div class="auth-notice">
-          • 신규 회원가입 기능은 비활성화되어 있습니다. (계정 추가는 <code>data.js</code>의 <code>AUTH_CONFIG.accounts</code>에서 관리)<br>
-          • <strong>Imyong_Study</strong>에서 이미 로그인한 경우 토큰이 자동 연동됩니다.
+- 신규 회원가입 기능은 비활성화되어 있습니다. (계정 추가는 <code>data.js</code>의 <code>AUTH_CONFIG.accounts</code>에서 관리)<br>
+- <strong>Imyong_Study</strong>에서 이미 로그인한 경우 토큰이 자동 연동됩니다.
         </div>
       </section>
 
@@ -127,6 +127,80 @@
     (function () {
       "use strict";
       var ns = window.InterviewApp;
+
+      // libteacher_study_session_v2에서 실제 스터디원 이름/아이디 추출
+      function resolveStudyMember() {
+        var keys = ["libteacher_study_session_v2"];
+        try {
+          for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && k.indexOf("libteacher_study_session") !== -1 && keys.indexOf(k) === -1) {
+              keys.push(k);
+            }
+          }
+        } catch (_) {}
+
+        for (var j = 0; j < keys.length; j++) {
+          try {
+            var raw = localStorage.getItem(keys[j]);
+            if (!raw) continue;
+            var parsed = JSON.parse(raw);
+            var target = (parsed && (parsed.session || parsed.user || parsed)) || null;
+            if (!target || typeof target !== "object") continue;
+
+            var realName =
+              target.name ||
+              target.userName ||
+              target.memberName ||
+              target.displayName ||
+              target.userId;
+            var realId = target.userId || target.id || realName;
+
+            if (realName && String(realName).trim() && String(realName).trim() !== "imyong_member") {
+              return {
+                id: String(realId || realName).trim(),
+                name: String(realName).trim(),
+                role: "member",
+                source: "Imyong_Study"
+              };
+            }
+          } catch (_) {}
+        }
+        return null;
+      }
+
+      // 기존 Auth 메서드가 캐시 키(libteacher_cache_v2_imyong2_memos)로 imyong_member를 반환하지 않도록 보정
+      if (ns && ns.Auth) {
+        var origDetect = ns.Auth.detectExternalToken ? ns.Auth.detectExternalToken.bind(ns.Auth) : null;
+        ns.Auth.detectExternalToken = function () {
+          var realMember = resolveStudyMember();
+          if (realMember) return realMember;
+          var fallback = origDetect ? origDetect() : null;
+          if (fallback && fallback.name === "imyong_member") return null;
+          return fallback;
+        };
+
+        var origGetSession = ns.Auth.getSession ? ns.Auth.getSession.bind(ns.Auth) : null;
+        ns.Auth.getSession = function () {
+          var sess = origGetSession ? origGetSession() : null;
+          if (sess && (sess.name === "imyong_member" || sess.id === "imyong_member")) {
+            var realMember = resolveStudyMember();
+            if (realMember) {
+              sess.id = realMember.id;
+              sess.name = realMember.name;
+              sess.source = "Imyong_Study";
+              if (typeof ns.Auth.saveSession === "function") {
+                ns.Auth.saveSession(sess);
+              } else {
+                try {
+                  localStorage.setItem("InterviewApp_Session_v1", JSON.stringify(sess));
+                } catch (_) {}
+              }
+            }
+          }
+          return sess;
+        };
+      }
 
       var loginView = document.getElementById("login-view");
       var modeView = document.getElementById("mode-select-view");
@@ -210,6 +284,12 @@
       });
 
       document.getElementById("btn-sync-token").addEventListener("click", function () {
+        var ext = ns.Auth.detectExternalToken();
+        if (ext) {
+          ns.Auth.saveSession(ext);
+          syncView();
+          return;
+        }
         var res = ns.Auth.loginWithExternalToken();
         if (res.ok) syncView();
       });
