@@ -369,7 +369,7 @@
         <button type="button" class="btn sm" onclick="refreshAllData()">전체 새로고침</button>
         <button type="button" class="btn green sm" onclick="openPasswordModal(false)">비밀번호 변경</button>
         <button type="button" class="btn cyan sm" onclick="openBigClockModal()">큰 화면 타이머/스톱워치</button>
-        <button type="button" class="btn sm" onclick="window.ImyongHub.logout()">로그아웃</button>
+        <button type="button" class="btn sm" onclick="handleStudyLogout()">로그아웃</button>
       </div>
     </header>
 
@@ -680,6 +680,64 @@
   </div>
 
   <script src="common.js"></script>
+  <script>
+    const LOGIN_PAGE = 'index_2.html';
+
+    function clearStoredStudySession() {
+      const patterns = ['imyong', 'session', 'token', 'auth', 'libteacher'];
+      [localStorage, sessionStorage].forEach((store) => {
+        try {
+          Object.keys(store).forEach((key) => {
+            const lower = key.toLowerCase();
+            if (patterns.some((p) => lower.includes(p))) {
+              store.removeItem(key);
+            }
+          });
+        } catch (_) {}
+      });
+    }
+
+    function handleStudyLogout(reasonQuery = 'logout=1') {
+      const hub = window.ImyongHub;
+      if (hub && typeof hub.clearSession === 'function') {
+        try { hub.clearSession(); } catch (_) {}
+      }
+      clearStoredStudySession();
+      window.location.replace(reasonQuery ? `${LOGIN_PAGE}?${reasonQuery}` : LOGIN_PAGE);
+    }
+
+    window.handleStudyLogout = handleStudyLogout;
+
+    (function bindLoginBridge() {
+      const hub = window.ImyongHub;
+      if (!hub) return;
+
+      hub.loginPage = LOGIN_PAGE;
+
+      // common.js 내부 logout() 호출도 index_2.html로 연결
+      hub.logout = function () {
+        handleStudyLogout('logout=1');
+      };
+
+      if (typeof hub.requireSession === 'function') {
+        hub.requireSession = function () {
+          const s = typeof hub.getSession === 'function' ? hub.getSession() : null;
+          if (!s || (!s.token && !s.userId)) {
+            window.location.replace(`${LOGIN_PAGE}?needLogin=1`);
+            return null;
+          }
+          return s;
+        };
+      }
+
+      if (typeof hub.getSession === 'function') {
+        const activeSession = hub.getSession();
+        if (!activeSession || (!activeSession.token && !activeSession.userId)) {
+          window.location.replace(`${LOGIN_PAGE}?needLogin=1`);
+        }
+      }
+    })();
+  </script>
   <script src="study-app.js"></script>
   <script>
     function getLocalTodayIso() {
@@ -741,6 +799,20 @@
 
       if (typeof window.renderCalendar === 'function') {
         window.renderCalendar();
+      }
+
+      // 초기 비밀번호(생일) 로그인 시 강제 변경 모달 연결
+      const params = new URLSearchParams(window.location.search);
+      let forcePw = params.get('forcePw') === '1';
+      try {
+        if (sessionStorage.getItem('imyong_force_pw') === '1') {
+          forcePw = true;
+          sessionStorage.removeItem('imyong_force_pw');
+        }
+      } catch (_) {}
+
+      if (forcePw && typeof window.openPasswordModal === 'function') {
+        window.openPasswordModal(true);
       }
     });
   </script>
