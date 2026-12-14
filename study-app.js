@@ -18,7 +18,7 @@ let activeQuestionModalState = null;
 let qModalFontSize = 'lg';
 let qModalPromptCollapsed = false;
 let qModalSideTab = 'all';
-let questionViewFilterMode = 'all'; // 'all' | 'my_answered'
+let questionViewFilterMode = 'all'; // 'all' | 'past' | 'to_answer' | 'upcoming' | 'my_answered'
 let multiQuestionPickerOpen = false;
 const selectedBulkQuestionIds = new Set();
 
@@ -227,6 +227,87 @@ function getEffectivePostRound(post) {
     return getLinkedScheduleRoundForPost(post);
   }
   return String(post.sessionRound || '').trim();
+}
+
+/* ==================== 지난 질문 / 답할 질문 / 예정된 질문 분류 ==================== */
+function extractYmdFromText(raw) {
+  const m = String(raw || '').match(/(\d{4}[-./]\d{1,2}[-./]\d{1,2})/);
+  if (!m) return '';
+  const parts = m[1].split(/[-./]/).map(Number);
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return '';
+  return `${String(parts[0]).padStart(4, '0')}-${String(parts[1]).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`;
+}
+
+function getQuestionReferenceDate(post) {
+  const linkedSch = getLinkedScheduleForQuestionPost(post);
+  const schDate = extractYmdFromText(post?.scheduleDate) || extractYmdFromText(linkedSch?.date);
+  if (schDate) return schDate;
+  return extractYmdFromText(post?.createdAt) || hub.toDateYmd(new Date());
+}
+
+function getMissingMembersForQuestion(post) {
+  const { answers } = parseQuestionPostData(post);
+  return QUESTION_MEMBERS.filter((m) => {
+    const a = answers[m];
+    const hasText = Boolean((a?.text || '').trim());
+    const hasFiles = Array.isArray(a?.files) && a.files.length > 0;
+    return !hasText && !hasFiles;
+  });
+}
+
+function isQuestionToAnswerNow(post) {
+  const missingMembers = getMissingMembersForQuestion(post);
+  if (!missingMembers.length) return false;
+  if (isUiDemoUser()) return true;
+  const myName = String(session?.name || '').trim();
+  if (QUESTION_MEMBERS.includes(myName)) {
+    return missingMembers.includes(myName);
+  }
+  return true;
+}
+
+function classifyQuestionTimelineBucket(post, todayYmd = hub.toDateYmd(new Date())) {
+  const refDate = getQuestionReferenceDate(post);
+  if (refDate < todayYmd) return 'past';
+  if (refDate > todayYmd) return 'upcoming';
+  return isQuestionToAnswerNow(post) ? 'to_answer' : 'past';
+}
+
+function getQuestionTimelineBuckets() {
+  const todayYmd = hub.toDateYmd(new Date());
+  const allQuestions = getAllQuestionPosts();
+  const past = [];
+  const toAnswer = [];
+  const upcoming = [];
+
+  allQuestions.forEach((post) => {
+    const bucket = classifyQuestionTimelineBucket(post, todayYmd);
+    if (bucket === 'past') {
+      past.push(post);
+    } else if (bucket === 'upcoming') {
+      upcoming.push(post);
+      if (isQuestionToAnswerNow(post)) toAnswer.push(post);
+    } else {
+      if (isQuestionToAnswerNow(post)) toAnswer.push(post);
+      else past.push(post);
+    }
+  });
+
+  return { all: allQuestions, past, toAnswer, upcoming };
+}
+
+function getQuestionBucketBadgeHtml(post) {
+  const todayYmd = hub.toDateYmd(new Date());
+  const refDate = getQuestionReferenceDate(post);
+  const needsAnswer = isQuestionToAnswerNow(post);
+
+  if (refDate > todayYmd) {
+    return `<span class="pill" style="background:#e0f2fe; color:#0c4a6e;">예정된 질문 · ${hub.escapeHtml(refDate)}</span>`;
+  }
+  if (needsAnswer) {
+    return `<span class="pill" style="background:#fef08a; color:#111;">답할 질문 · ${hub.escapeHtml(refDate)}</span>`;
+  }
+  return `<span class="pill" style="background:#e5e7eb; color:#374151;">지난 질문 · ${hub.escapeHtml(refDate)}</span>`;
 }
 
 /* 기존 질문(단일 드롭다운 + 다중 선택) -> 선택된 캘린더 날짜의 기존 일정에 다 대 1 연결 */
@@ -647,13 +728,7 @@ function getUnansweredQuestionsData() {
 
   (Array.isArray(sheetPosts) ? sheetPosts : []).forEach((post) => {
     if (String(post.category || '').trim() !== '질문') return;
-    const { answers } = parseQuestionPostData(post);
-    const missingMembers = QUESTION_MEMBERS.filter((m) => {
-      const a = answers[m];
-      const hasText = Boolean((a?.text || '').trim());
-      const hasFiles = Array.isArray(a?.files) && a.files.length > 0;
-      return !hasText && !hasFiles;
-    });
+    const missingMembers = getMissingMembersForQuestion(post);
 
     if (missingMembers.length > 0) {
       all.push({ post, missingMembers });
@@ -1804,7 +1879,8 @@ function filterFeedOnly(cat, btnEl) {
 }
 
 function setQuestionFilterMode(mode) {
-  questionViewFilterMode = mode === 'my_answered' ? 'my_answered' : 'all';
+  const validModes = ['all', 'past', 'to_answer', 'upcoming', 'my_answered'];
+  questionViewFilterMode = validModes.includes(mode) ? mode : 'all';
   renderQuestionsOnly();
 }
 
@@ -3363,6 +3439,7 @@ function buildPostCardHtml(post, showCommentForm = true) {
   const isQuestionPost = String(post.category || '').trim() === '질문';
   const effectiveRound = getEffectivePostRound(post);
   const isEditingQ = isQuestionPost && showCommentForm && editingQuestionPosts.has(String(post.id));
+  const qBucketBadge = isQuestionPost ? getQuestionBucketBadgeHtml(post) : '';
 
   const visibleComments = isQuestionPost
     ? parseQuestionPostData(post).generalComments
@@ -3413,6 +3490,7 @@ function buildPostCardHtml(post, showCommentForm = true) {
       <div class="post-top">
         <div class="row-actions">
           <span class="pill ${catPillClass}">${hub.escapeHtml(post.category)}</span>
+          ${qBucketBadge}
           ${effectiveRound ? `<span class="pill round">${hub.escapeHtml(effectiveRound)}</span>` : ''}
           ${isSplitPost ? '<span class="pill split">멤버 구분(5칸)</span>' : ''}${scheduleLinkBtn}
           ${post.isAnonymous ? '<span class="pill anon">익명</span>' : ''}<strong style="font-size:0.86rem;">${hub.escapeHtml(post.isAnonymous ? '익명' : (post.author || post.authorId))}</strong>
@@ -3457,20 +3535,31 @@ function renderQuestionsOnly() {
     return;
   }
 
-  const allQuestions = getAllQuestionPosts();
-  const myAnsweredQuestions = allQuestions.filter((p) => hasMyAnswerInQuestion(p));
-  const filteredList = questionViewFilterMode === 'my_answered' ? myAnsweredQuestions : allQuestions;
+  const { all, past, toAnswer, upcoming } = getQuestionTimelineBuckets();
+  const myAnsweredQuestions = all.filter((p) => hasMyAnswerInQuestion(p));
+
+  const modeMap = {
+    all: all,
+    past: past,
+    to_answer: toAnswer,
+    upcoming: upcoming,
+    my_answered: myAnsweredQuestions
+  };
+  const filteredList = modeMap[questionViewFilterMode] || all;
 
   const filterBarHtml = `
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; padding:8px 10px; border:2px solid #111; background:#f8fafc;">
-      <div class="row-actions" style="gap:6px;">
-        <button type="button" class="btn sm ${questionViewFilterMode === 'all' ? 'cyan is-active' : ''}" onclick="setQuestionFilterMode('all')">전체 질문 (${allQuestions.length})</button>
-        <button type="button" class="btn sm ${questionViewFilterMode === 'my_answered' ? 'green is-active' : ''}" onclick="setQuestionFilterMode('my_answered')">내 답변 질문만 (${myAnsweredQuestions.length})</button>
+      <div class="row-actions" style="gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn sm ${questionViewFilterMode === 'all' ? 'cyan is-active' : ''}" onclick="setQuestionFilterMode('all')">전체 질문 (${all.length})</button>
+        <button type="button" class="btn sm ${questionViewFilterMode === 'to_answer' ? 'yellow is-active' : ''}" onclick="setQuestionFilterMode('to_answer')">답할 질문 (${toAnswer.length})</button>
+        <button type="button" class="btn sm ${questionViewFilterMode === 'upcoming' ? 'cyan is-active' : ''}" onclick="setQuestionFilterMode('upcoming')">예정된 질문 (${upcoming.length})</button>
+        <button type="button" class="btn sm ${questionViewFilterMode === 'past' ? 'is-active' : ''}" onclick="setQuestionFilterMode('past')">지난 질문 (${past.length})</button>
+        <button type="button" class="btn sm ${questionViewFilterMode === 'my_answered' ? 'green is-active' : ''}" onclick="setQuestionFilterMode('my_answered')">내 답변 완료 (${myAnsweredQuestions.length})</button>
       </div>
       <button type="button" class="btn sm yellow" onclick="openQuestionComposer()">+ 새 면접 질문 작성</button>
     </div>`;
 
-  if (!allQuestions.length) {
+  if (!all.length) {
     container.innerHTML = `
       ${filterBarHtml}
       <div class="post-card" style="align-items:flex-start;">
@@ -3481,10 +3570,17 @@ function renderQuestionsOnly() {
   }
 
   if (!filteredList.length) {
+    const emptyTextMap = {
+      past: '지난 질문이 없습니다.',
+      to_answer: '현재 답할 질문이 없습니다!',
+      upcoming: '예정된 질문이 없습니다.',
+      my_answered: '아직 답변을 남긴 질문이 없습니다. \'답할 질문\'이나 \'전체 질문\'에서 답변을 작성해 보세요.',
+      all: '표시할 질문이 없습니다.'
+    };
     container.innerHTML = `
       ${filterBarHtml}
       <div class="post-card" style="align-items:flex-start;">
-        <div style="font-weight:800;">아직 답변을 남긴 질문이 없습니다. '전체 질문'에서 답변을 작성해 보세요.</div>
+        <div style="font-weight:800;">${emptyTextMap[questionViewFilterMode] || '표시할 질문이 없습니다.'}</div>
         <button type="button" class="btn sm cyan" onclick="setQuestionFilterMode('all')">전체 질문 보기</button>
       </div>`;
     return;
