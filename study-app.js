@@ -146,23 +146,74 @@ function ensureValidCalendarState() {
   }
 }
 
+/* ==================== 질문-일정 다 대 1(N:1) 연결 & 회차 연동 ==================== */
+function getScheduleLinkedQuestionIds(sch) {
+  if (!sch) return [];
+  const ids = new Set();
+  if (Array.isArray(sch.linkedQuestionIds)) {
+    sch.linkedQuestionIds.forEach((id) => { if (id) ids.add(String(id).trim()); });
+  }
+  if (sch.questionId) ids.add(String(sch.questionId).trim());
+  if (sch.sourceQuestionId) ids.add(String(sch.sourceQuestionId).trim());
+  return Array.from(ids);
+}
+
+function isQuestionAlreadyLinkedToSchedule(post) {
+  if (!post || String(post.category || '').trim() !== '질문') return false;
+  const qId = String(post.id || '').trim();
+  const hasDirectSchedule = Boolean(String(post.scheduleId || '').trim() || String(post.scheduleDate || '').trim());
+  if (hasDirectSchedule) return true;
+
+  const qTitle = String(post.title || '').trim();
+  const qSnippet = String(post.content || '').replace(/\s+/g, ' ').trim().slice(0, 28);
+
+  return (Array.isArray(schedules) ? schedules : []).some((sch) => {
+    if (!sch) return false;
+    const linkedIds = getScheduleLinkedQuestionIds(sch);
+    if (qId && linkedIds.includes(qId)) return true;
+
+    const schTitle = String(sch.title || '').trim();
+    const schMemo = String(sch.memo || '').replace(/\s+/g, ' ').trim();
+    if (qTitle && schTitle === `[질문] ${qTitle}`) return true;
+    if (qSnippet && (schMemo.includes(qSnippet) || schTitle.includes(qSnippet))) return true;
+    return false;
+  });
+}
+
+function getLinkedScheduleForQuestionPost(post) {
+  if (!post) return null;
+  const schId = String(post.scheduleId || '').trim();
+  if (schId) {
+    const byId = schedules.find((s) => String(s.id) === schId);
+    if (byId) return byId;
+  }
+  const qId = String(post.id || '').trim();
+  if (qId) {
+    const byLinkedId = schedules.find((s) => getScheduleLinkedQuestionIds(s).includes(qId));
+    if (byLinkedId) return byLinkedId;
+  }
+  const schDate = String(post.scheduleDate || '').trim();
+  if (schDate) {
+    const daySchs = getSchedulesForDate(schDate);
+    if (daySchs.length) return daySchs[0];
+  }
+  return null;
+}
+
 /* 질문 회차는 연결된 일정의 회차와 연동해서만 반영 */
 function getLinkedScheduleRoundForPost(post) {
   if (!post) return '';
-  const schId = String(post.scheduleId || '').trim();
-  const schDate = String(post.scheduleDate || '').trim();
+  const linkedSch = getLinkedScheduleForQuestionPost(post);
+  const schDate = String(post.scheduleDate || linkedSch?.date || selectedDateStr || '').trim();
 
-  if (schId) {
-    const matchedById = schedules.find((s) => String(s.id) === schId);
-    if (matchedById) {
-      return getScheduleRoundForDate(matchedById, schDate || matchedById.date || selectedDateStr) || matchedById.roundLabel || '';
-    }
+  if (linkedSch) {
+    return getScheduleRoundForDate(linkedSch, schDate) || linkedSch.roundLabel || '';
   }
 
-  if (schDate) {
-    const daySchs = getSchedulesForDate(schDate);
+  if (String(post.scheduleDate || '').trim()) {
+    const daySchs = getSchedulesForDate(post.scheduleDate);
     for (const s of daySchs) {
-      const r = getScheduleRoundForDate(s, schDate) || s.roundLabel || '';
+      const r = getScheduleRoundForDate(s, post.scheduleDate) || s.roundLabel || '';
       if (r) return r;
     }
   }
@@ -178,7 +229,7 @@ function getEffectivePostRound(post) {
   return String(post.sessionRound || '').trim();
 }
 
-/* 기존 질문(단일 드롭다운 + 다중 선택) -> 선택된 캘린더 날짜 일정 바로 추가 UI */
+/* 기존 질문(단일 드롭다운 + 다중 선택) -> 선택된 캘린더 날짜 일정 바로 추가 UI (이미 연결된 질문 제외, 다 대 1 연결) */
 function ensureQuickQuestionScheduleBar() {
   const calSection = document.getElementById('mainCalendarSection');
   if (!calSection) return;
@@ -191,7 +242,7 @@ function ensureQuickQuestionScheduleBar() {
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
         <span style="font-size:0.78rem; font-weight:900; white-space:nowrap;">질문 일정 추가</span>
         <select id="quickQuestionScheduleSelect" style="flex:1 1 180px; min-width:150px; padding:6px 8px; font-size:0.8rem; font-weight:700; border:2px solid #111; background:#fff;">
-          <option value="">등록된 질문 선택 (선택일 기준 추가)</option>
+          <option value="">미연결 질문 선택 (선택일 기준 추가)</option>
         </select>
         <button type="button" class="btn sm green" id="quickQuestionScheduleBtn" style="white-space:nowrap;" onclick="handleQuickAddQuestionToSchedule()">선택일에 추가</button>
         <button type="button" class="btn sm yellow" id="toggleMultiQuestionBtn" style="white-space:nowrap;" onclick="toggleMultiQuestionPicker()">여러 질문 선택</button>
@@ -236,37 +287,42 @@ function getAllQuestionPosts() {
   return (Array.isArray(sheetPosts) ? sheetPosts : []).filter((p) => String(p.category || '').trim() === '질문');
 }
 
+/* 이미 일정에 연결된 질문을 제외한 후보 목록 */
+function getUnlinkedQuestionPosts() {
+  return getAllQuestionPosts().filter((q) => !isQuestionAlreadyLinkedToSchedule(q));
+}
+
 function formatQuestionOptionText(q) {
-  const linkedRound = getLinkedScheduleRoundForPost(q);
-  const roundPart = linkedRound ? `[${linkedRound}] ` : '';
   const cleanSnippet = String(q.content || '').replace(/\s+/g, ' ').trim();
-  const shortSnippet = cleanSnippet.length > 36 ? `${cleanSnippet.slice(0, 36)}...` : cleanSnippet;
-  return `${roundPart}${q.title || '임용 질문'}${shortSnippet ? ` — ${shortSnippet}` : ''}`;
+  const shortSnippet = cleanSnippet.length > 38 ? `${cleanSnippet.slice(0, 38)}...` : cleanSnippet;
+  return `${q.title || '임용 질문'}${shortSnippet ? ` — ${shortSnippet}` : ''}`;
 }
 
 function populateQuickQuestionScheduleSelect() {
   const sel = document.getElementById('quickQuestionScheduleSelect');
   if (!sel) return;
   const prevVal = sel.value;
-  const questions = getAllQuestionPosts();
 
   if (isUiDemoUser()) {
     sel.innerHTML = '<option value="">UI 체험 모드에서는 질문을 불러올 수 없습니다</option>';
     return;
   }
 
-  if (!questions.length) {
-    sel.innerHTML = '<option value="">등록된 질문이 없습니다</option>';
+  const availableQuestions = getUnlinkedQuestionPosts();
+  if (!availableQuestions.length) {
+    sel.innerHTML = '<option value="">추가 가능한 미연결 질문이 없습니다</option>';
     return;
   }
 
   sel.innerHTML = [
-    '<option value="">등록된 질문 선택 (선택일 기준 추가)</option>',
-    ...questions.map((q) => `<option value="${hub.escapeHtml(q.id)}">${hub.escapeHtml(formatQuestionOptionText(q))}</option>`)
+    '<option value="">미연결 질문 선택 (선택일 기준 추가)</option>',
+    ...availableQuestions.map((q) => `<option value="${hub.escapeHtml(q.id)}">${hub.escapeHtml(formatQuestionOptionText(q))}</option>`)
   ].join('');
 
-  if (prevVal && questions.some((q) => String(q.id) === String(prevVal))) {
+  if (prevVal && availableQuestions.some((q) => String(q.id) === String(prevVal))) {
     sel.value = prevVal;
+  } else {
+    sel.value = '';
   }
 }
 
@@ -275,8 +331,8 @@ function renderMultiQuestionPickerList() {
   const countEl = document.getElementById('multiQuestionCountLabel');
   if (!listEl) return;
 
-  const questions = getAllQuestionPosts();
-  const validIds = new Set(questions.map((q) => String(q.id)));
+  const availableQuestions = getUnlinkedQuestionPosts();
+  const validIds = new Set(availableQuestions.map((q) => String(q.id)));
   Array.from(selectedBulkQuestionIds).forEach((id) => {
     if (!validIds.has(id)) selectedBulkQuestionIds.delete(id);
   });
@@ -285,12 +341,12 @@ function renderMultiQuestionPickerList() {
     countEl.textContent = `선택된 질문: ${selectedBulkQuestionIds.size}개`;
   }
 
-  if (!questions.length) {
-    listEl.innerHTML = '<div style="font-size:0.76rem; color:#666; font-weight:700;">등록된 질문이 없습니다.</div>';
+  if (!availableQuestions.length) {
+    listEl.innerHTML = '<div style="font-size:0.76rem; color:#666; font-weight:700;">일정에 연결할 수 있는 미연결 질문이 없습니다.</div>';
     return;
   }
 
-  listEl.innerHTML = questions.map((q) => {
+  listEl.innerHTML = availableQuestions.map((q) => {
     const qId = String(q.id);
     const checked = selectedBulkQuestionIds.has(qId) ? 'checked' : '';
     return `
@@ -312,49 +368,108 @@ function toggleBulkQuestionSelection(qId, checked) {
 function selectAllBulkQuestions(selectAll) {
   selectedBulkQuestionIds.clear();
   if (selectAll) {
-    getAllQuestionPosts().forEach((q) => selectedBulkQuestionIds.add(String(q.id)));
+    getUnlinkedQuestionPosts().forEach((q) => selectedBulkQuestionIds.add(String(q.id)));
   }
   renderMultiQuestionPickerList();
 }
 
-function buildSchedulePayloadFromQuestionPost(post, targetDate) {
-  const titleText = post.title && post.title !== '임용 스터디'
-    ? `[질문] ${post.title}`
-    : `[질문] ${String(post.content || '').replace(/\s+/g, ' ').trim().slice(0, 28) || '면접 질문 연습'}`;
-  const memoText = String(post.content || '').trim();
-  const linkedRound = getLinkedScheduleRoundForPost(post);
-
-  return {
-    id: '',
-    date: targetDate,
-    time: '',
-    category: '질문',
-    roundLabel: linkedRound,
-    title: titleText,
-    repeatDays: [],
-    repeatEndDate: '',
-    memo: memoText
-  };
+function buildQuestionLabelForSchedule(post) {
+  const rawTitle = String(post.title || '').trim();
+  if (rawTitle && rawTitle !== '임용 스터디') return rawTitle;
+  const snippet = String(post.content || '').replace(/\s+/g, ' ').trim();
+  return snippet ? (snippet.length > 26 ? `${snippet.slice(0, 26)}...` : snippet) : '면접 질문';
 }
 
-async function addQuestionPostsToCalendarDate(postsToAdd, targetDate) {
-  const createdIds = [];
-  for (const post of postsToAdd) {
-    const payload = buildSchedulePayloadFromQuestionPost(post, targetDate);
+/* 여러 질문 -> 하나의 일정(다 대 1) 연결 처리 */
+async function linkQuestionsToSingleSchedule(postsToAdd, targetDate) {
+  const validPosts = (Array.isArray(postsToAdd) ? postsToAdd : []).filter((p) => p && !isQuestionAlreadyLinkedToSchedule(p));
+  if (!validPosts.length) return { scheduleId: '', count: 0 };
+
+  const daySchedules = getSchedulesForDate(targetDate);
+  const existingTargetSch = daySchedules.find((s) => String(s.category || '').trim() === '질문') || daySchedules[0] || null;
+  const newPostIds = validPosts.map((p) => String(p.id));
+  const addedLabels = validPosts.map((p) => buildQuestionLabelForSchedule(p));
+
+  let targetScheduleId = '';
+  let targetRound = '';
+
+  if (existingTargetSch) {
+    const mergedIds = Array.from(new Set([...getScheduleLinkedQuestionIds(existingTargetSch), ...newPostIds]));
+    const existingMemo = String(existingTargetSch.memo || '').trim();
+    const addedMemoBlock = validPosts
+      .map((p) => `- [${buildQuestionLabelForSchedule(p)}] ${String(p.content || '').trim()}`)
+      .join('\n');
+    const mergedMemo = existingMemo ? `${existingMemo}\n${addedMemoBlock}` : addedMemoBlock;
+
+    targetRound = getScheduleRoundForDate(existingTargetSch, targetDate) || existingTargetSch.roundLabel || formatRoundLabel(Math.max(1, getLatestScheduleRoundNumber()));
+    const mergedTitle = mergedIds.length > 1
+      ? (String(existingTargetSch.title || '').startsWith('[질문 묶음]')
+        ? existingTargetSch.title
+        : `[질문 묶음 · ${mergedIds.length}개] ${addedLabels[0]}`)
+      : (existingTargetSch.title || `[질문] ${addedLabels[0]}`);
+
+    const updatedPayload = Object.assign({}, existingTargetSch, {
+      id: existingTargetSch.id,
+      date: existingTargetSch.date || targetDate,
+      category: existingTargetSch.category || '질문',
+      roundLabel: existingTargetSch.roundLabel || targetRound,
+      title: mergedTitle,
+      memo: mergedMemo,
+      linkedQuestionIds: mergedIds
+    });
+
     if (hub.isGasConfigured()) {
-      const res = await hub.saveSchedule(payload);
-      if (!res?.ok) throw new Error(res?.error || '일정 추가에 실패했습니다.');
-      if (res.schedule?.id) createdIds.push(res.schedule.id);
+      const res = await hub.saveSchedule(updatedPayload);
+      if (!res?.ok) throw new Error(res?.error || '일정 연결에 실패했습니다.');
+      targetScheduleId = res.schedule?.id || existingTargetSch.id;
     } else {
-      const newSch = Object.assign({}, payload, {
+      const idx = schedules.findIndex((s) => String(s.id) === String(existingTargetSch.id));
+      if (idx >= 0) schedules[idx] = Object.assign({}, schedules[idx], updatedPayload);
+      targetScheduleId = existingTargetSch.id;
+    }
+  } else {
+    targetRound = formatRoundLabel(Math.max(1, getLatestScheduleRoundNumber() + 1));
+    const titleText = validPosts.length > 1
+      ? `[질문 묶음 · ${validPosts.length}개] ${addedLabels[0]}`
+      : `[질문] ${addedLabels[0]}`;
+    const memoText = validPosts
+      .map((p) => `- [${buildQuestionLabelForSchedule(p)}] ${String(p.content || '').trim()}`)
+      .join('\n');
+
+    const newSchPayload = {
+      id: '',
+      date: targetDate,
+      time: '',
+      category: '질문',
+      roundLabel: targetRound,
+      title: titleText,
+      repeatDays: [],
+      repeatEndDate: '',
+      memo: memoText,
+      linkedQuestionIds: newPostIds
+    };
+
+    if (hub.isGasConfigured()) {
+      const res = await hub.saveSchedule(newSchPayload);
+      if (!res?.ok) throw new Error(res?.error || '일정 생성에 실패했습니다.');
+      targetScheduleId = res.schedule?.id || '';
+    } else {
+      const created = Object.assign({}, newSchPayload, {
         id: `sch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         authorName: session?.name || ''
       });
-      schedules.unshift(newSch);
-      createdIds.push(newSch.id);
+      schedules.unshift(created);
+      targetScheduleId = created.id;
     }
   }
-  return createdIds;
+
+  validPosts.forEach((p) => {
+    p.scheduleId = targetScheduleId;
+    p.scheduleDate = targetDate;
+    p.sessionRound = targetRound;
+  });
+
+  return { scheduleId: targetScheduleId, count: validPosts.length };
 }
 
 async function handleQuickAddQuestionToSchedule() {
@@ -365,11 +480,13 @@ async function handleQuickAddQuestionToSchedule() {
   const btn = document.getElementById('quickQuestionScheduleBtn');
   const postId = String(sel?.value || '').trim();
   if (!postId) {
-    return hub.showNotice('일정에 추가할 질문을 먼저 선택해 주세요.', 'err');
+    return hub.showNotice('일정에 추가할 미연결 질문을 먼저 선택해 주세요.', 'err');
   }
   const post = sheetPosts.find((p) => String(p.id) === postId);
-  if (!post) {
-    return hub.showNotice('선택한 질문을 찾지 못했습니다.', 'err');
+  if (!post || isQuestionAlreadyLinkedToSchedule(post)) {
+    populateQuickQuestionScheduleSelect();
+    renderMultiQuestionPickerList();
+    return hub.showNotice('이미 일정에 연결된 질문입니다.', 'err');
   }
 
   ensureValidCalendarState();
@@ -377,8 +494,9 @@ async function handleQuickAddQuestionToSchedule() {
 
   if (btn) btn.disabled = true;
   try {
-    const createdIds = await addQuestionPostsToCalendarDate([post], targetDate);
-    highlightedScheduleId = createdIds[0] || '';
+    const { scheduleId } = await linkQuestionsToSingleSchedule([post], targetDate);
+    highlightedScheduleId = scheduleId || '';
+    if (sel) sel.value = '';
     if (hub.isGasConfigured()) {
       await loadSchedulesFromSheet();
     } else {
@@ -386,8 +504,8 @@ async function handleQuickAddQuestionToSchedule() {
       renderCalendar();
       populatePostScheduleSelect();
     }
-    const titleText = buildSchedulePayloadFromQuestionPost(post, targetDate).title;
-    hub.showNotice(`"${titleText}" 질문이 ${targetDate} 일정에 추가되었습니다.`, 'ok');
+    renderAllPostViews();
+    hub.showNotice(`"${buildQuestionLabelForSchedule(post)}" 질문이 ${targetDate} 일정에 연결되었습니다.`, 'ok');
   } catch (err) {
     hub.showNotice(err?.message || '질문 일정 추가 중 오류가 발생했습니다.', 'err');
   } finally {
@@ -399,9 +517,9 @@ async function handleBulkAddQuestionsToSchedule() {
   if (isUiDemoUser()) {
     return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   }
-  const selectedPosts = getAllQuestionPosts().filter((q) => selectedBulkQuestionIds.has(String(q.id)));
+  const selectedPosts = getUnlinkedQuestionPosts().filter((q) => selectedBulkQuestionIds.has(String(q.id)));
   if (!selectedPosts.length) {
-    return hub.showNotice('한 번에 추가할 질문을 1개 이상 선택해 주세요.', 'err');
+    return hub.showNotice('한 번에 추가할 미연결 질문을 1개 이상 선택해 주세요.', 'err');
   }
 
   ensureValidCalendarState();
@@ -410,8 +528,8 @@ async function handleBulkAddQuestionsToSchedule() {
   if (btn) btn.disabled = true;
 
   try {
-    const createdIds = await addQuestionPostsToCalendarDate(selectedPosts, targetDate);
-    highlightedScheduleId = createdIds[0] || '';
+    const { scheduleId, count } = await linkQuestionsToSingleSchedule(selectedPosts, targetDate);
+    highlightedScheduleId = scheduleId || '';
     selectedBulkQuestionIds.clear();
     multiQuestionPickerOpen = false;
     if (hub.isGasConfigured()) {
@@ -421,7 +539,8 @@ async function handleBulkAddQuestionsToSchedule() {
       renderCalendar();
       populatePostScheduleSelect();
     }
-    hub.showNotice(`질문 ${selectedPosts.length}개가 ${targetDate} 일정에 한 번에 추가되었습니다.`, 'ok');
+    renderAllPostViews();
+    hub.showNotice(`질문 ${count}개가 ${targetDate}의 한 일정에 연결되었습니다.`, 'ok');
   } catch (err) {
     hub.showNotice(err?.message || '여러 질문 일정 추가 중 오류가 발생했습니다.', 'err');
   } finally {
@@ -1491,13 +1610,14 @@ function renderDaySchedules() {
     const wdLabel = (s.repeatDays || []).map((idx) => wdNames[idx]).join(',');
     const occRound = getScheduleRoundForDate(s, selectedDateStr);
     const isHi = highlightedScheduleId && s.id === highlightedScheduleId;
+    const linkedCount = getScheduleLinkedQuestionIds(s).length;
     return `
       <div class="sch-card ${isHi ? 'is-highlight' : ''}">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-          <div><span class="pill">${hub.escapeHtml(s.category)}</span>${occRound ? `<span class="pill round">${hub.escapeHtml(occRound)}</span>` : ''}<strong style="font-size:0.88rem; margin-left:4px;">${hub.escapeHtml(s.title)}</strong></div>
+          <div><span class="pill">${hub.escapeHtml(s.category)}</span>${occRound ? `<span class="pill round">${hub.escapeHtml(occRound)}</span>` : ''}${linkedCount > 0 ? `<span class="pill study">질문 ${linkedCount}개</span>` : ''}<strong style="font-size:0.88rem; margin-left:4px;">${hub.escapeHtml(s.title)}</strong></div>
           <span style="font-size:0.72rem; font-weight:800;">${hub.escapeHtml(s.time || '')} · ${hub.escapeHtml(wdLabel ? `매주 ${wdLabel} 반복` : `단일(${s.date})`)}</span>
         </div>
-        ${s.memo ? `<div style="font-size:0.78rem; font-weight:700; color:#333;">${hub.escapeHtml(s.memo)}</div>` : ''}
+        ${s.memo ? `<div style="font-size:0.78rem; font-weight:700; color:#333; white-space:pre-line;">${hub.escapeHtml(s.memo)}</div>` : ''}
         <div class="row-actions">
           <button type="button" class="btn sm cyan" onclick="editSchedule('${s.id}')">편집</button>
           <button type="button" class="btn sm yellow" onclick="applyScheduleToPost('${s.id}', '${selectedDateStr}')">글쓰기에 연결</button>
@@ -3160,11 +3280,20 @@ async function handleCreatePost(e) {
     }
 
     const payload = { category, sessionRound, title, content, scheduleId, scheduleDate, memberSplit, filesBySlot, isAnonymous, files: attachedFiles };
+    let createdId = `post_${Date.now()}`;
     if (hub.isGasConfigured()) {
       const res = await hub.createPost(payload);
       if (!res?.ok) throw new Error(res?.error || '게시물 등록에 실패했습니다.');
+      if (res.post?.id) createdId = res.post.id;
     } else {
-      sheetPosts.unshift(Object.assign({ id: `post_${Date.now()}`, author: session.name, authorId: session.userId, createdAt: hub.formatNow(), comments: [] }, payload));
+      sheetPosts.unshift(Object.assign({ id: createdId, author: session.name, authorId: session.userId, createdAt: hub.formatNow(), comments: [] }, payload));
+    }
+
+    if (category === '질문' && scheduleId) {
+      const targetSch = schedules.find((s) => String(s.id) === String(scheduleId));
+      if (targetSch) {
+        targetSch.linkedQuestionIds = Array.from(new Set([...getScheduleLinkedQuestionIds(targetSch), String(createdId)]));
+      }
     }
 
     clearStagedPostFiles(); clearAllMemberSplitFiles();
