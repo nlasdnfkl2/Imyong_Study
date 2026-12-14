@@ -13,10 +13,12 @@ const UI_DEMO_RESTRICTION_MSG = 'UI 체험 모드로, 피드를 남기거나 볼
 const UI_DEMO_MEMO_RESTRICTION_MSG = 'UI 체험 모드로, 메모를 남기거나 볼 수 없습니다.';
 const activeQuestionEditors = new Set();
 const expandedQuestionAnswers = new Set();
+const editingQuestionPosts = new Set();
 let activeQuestionModalState = null;
 let qModalFontSize = 'lg';
 let qModalPromptCollapsed = false;
 let qModalSideTab = 'all';
+let questionViewFilterMode = 'all'; // 'all' | 'my_answered'
 
 const localFileStore = new Map();
 let stagedPostFiles = [];
@@ -142,6 +144,133 @@ function ensureValidCalendarState() {
   }
 }
 
+/* 기존 질문 -> 선택된 캘린더 날짜 일정 바로 추가 UI 주입 */
+function ensureQuickQuestionScheduleBar() {
+  const calSection = document.getElementById('mainCalendarSection');
+  if (!calSection) return;
+  if (!document.getElementById('quickQuestionScheduleBar')) {
+    const bar = document.createElement('div');
+    bar.id = 'quickQuestionScheduleBar';
+    bar.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 12px; margin-bottom:10px; border:2px solid #111; background:#f8fafc;';
+    bar.innerHTML = `
+      <span style="font-size:0.78rem; font-weight:900;">질문 바로 일정 추가</span>
+      <select id="quickQuestionScheduleSelect" style="flex:1 1 220px; min-width:180px; padding:6px 8px; font-size:0.8rem; font-weight:700; border:2px solid #111; background:#fff;">
+        <option value="">등록된 질문 선택 (선택일 기준 추가)</option>
+      </select>
+      <button type="button" class="btn sm green" id="quickQuestionScheduleBtn" onclick="handleQuickAddQuestionToSchedule()">선택일에 일정 추가</button>
+    `;
+    const dayHeading = document.getElementById('dayScheduleHeading');
+    if (dayHeading && dayHeading.parentElement) {
+      dayHeading.parentElement.insertBefore(bar, dayHeading);
+    } else {
+      calSection.appendChild(bar);
+    }
+  }
+  populateQuickQuestionScheduleSelect();
+}
+
+function populateQuickQuestionScheduleSelect() {
+  const sel = document.getElementById('quickQuestionScheduleSelect');
+  if (!sel) return;
+  const prevVal = sel.value;
+  const questions = (Array.isArray(sheetPosts) ? sheetPosts : []).filter((p) => String(p.category || '').trim() === '질문');
+
+  if (isUiDemoUser()) {
+    sel.innerHTML = '<option value="">UI 체험 모드에서는 질문을 불러올 수 없습니다</option>';
+    return;
+  }
+
+  if (!questions.length) {
+    sel.innerHTML = '<option value="">등록된 질문이 없습니다</option>';
+    return;
+  }
+
+  sel.innerHTML = [
+    '<option value="">등록된 질문 선택 (선택일 기준 추가)</option>',
+    ...questions.map((q) => {
+      const roundPart = q.sessionRound ? `[${q.sessionRound}] ` : '';
+      const cleanSnippet = String(q.content || '').replace(/\s+/g, ' ').trim();
+      const shortSnippet = cleanSnippet.length > 36 ? `${cleanSnippet.slice(0, 36)}...` : cleanSnippet;
+      const label = `${roundPart}${q.title || '임용 질문'}${shortSnippet ? ` — ${shortSnippet}` : ''}`;
+      return `<option value="${hub.escapeHtml(q.id)}">${hub.escapeHtml(label)}</option>`;
+    })
+  ].join('');
+
+  if (prevVal && questions.some((q) => String(q.id) === String(prevVal))) {
+    sel.value = prevVal;
+  }
+}
+
+async function handleQuickAddQuestionToSchedule() {
+  if (isUiDemoUser()) {
+    return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  }
+  const sel = document.getElementById('quickQuestionScheduleSelect');
+  const btn = document.getElementById('quickQuestionScheduleBtn');
+  const postId = String(sel?.value || '').trim();
+  if (!postId) {
+    return hub.showNotice('일정에 추가할 질문을 먼저 선택해 주세요.', 'err');
+  }
+  const post = sheetPosts.find((p) => String(p.id) === postId);
+  if (!post) {
+    return hub.showNotice('선택한 질문을 찾지 못했습니다.', 'err');
+  }
+
+  ensureValidCalendarState();
+  const targetDate = post.scheduleDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDateStr)
+    ? selectedDateStr
+    : (selectedDateStr || post.scheduleDate || hub.toDateYmd(new Date()));
+
+  const roundLabel = post.sessionRound || formatRoundLabel(getLatestScheduleRoundNumber() + 1);
+  const titleText = post.title && post.title !== '임용 스터디'
+    ? `[질문] ${post.title}`
+    : `[질문] ${String(post.content || '').replace(/\s+/g, ' ').trim().slice(0, 28) || '면접 질문 연습'}`;
+  const memoText = String(post.content || '').trim();
+
+  if (btn) btn.disabled = true;
+  try {
+    if (hub.isGasConfigured()) {
+      const res = await hub.saveSchedule({
+        id: '',
+        date: targetDate,
+        time: '',
+        category: '질문',
+        roundLabel,
+        title: titleText,
+        repeatDays: [],
+        repeatEndDate: '',
+        memo: memoText
+      });
+      if (!res?.ok) throw new Error(res?.error || '일정 추가에 실패했습니다.');
+      highlightedScheduleId = res.schedule?.id || '';
+      await loadSchedulesFromSheet();
+    } else {
+      const newSch = {
+        id: `sch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        date: targetDate,
+        time: '',
+        category: '질문',
+        roundLabel,
+        title: titleText,
+        repeatDays: [],
+        repeatEndDate: '',
+        memo: memoText,
+        authorName: session?.name || ''
+      };
+      schedules.unshift(newSch);
+      highlightedScheduleId = newSch.id;
+      refreshRoundDropdowns(true);
+      renderCalendar();
+      populatePostScheduleSelect();
+    }
+    hub.showNotice(`"${titleText}" 질문이 ${targetDate} 일정에 추가되었습니다.`, 'ok');
+  } catch (err) {
+    hub.showNotice(err?.message || '질문 일정 추가 중 오류가 발생했습니다.', 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 (async function boot() {
   if (!session) return;
   setPageLoading(true, '피드를 불러오는 중...');
@@ -153,6 +282,7 @@ function ensureValidCalendarState() {
     updateClockDisplays();
     refreshRoundDropdowns();
     renderCalendar();
+    ensureQuickQuestionScheduleBar();
     setupPostDropzone();
     renderMemberSplitComposerSlots();
     onPostCategoryChange();
@@ -191,6 +321,7 @@ window.addEventListener('DOMContentLoaded', () => {
   if (typeof renderCalendar === 'function') {
     renderCalendar();
   }
+  ensureQuickQuestionScheduleBar();
 });
 
 window.addEventListener('keydown', (e) => {
@@ -232,6 +363,7 @@ document.addEventListener('paste', (e) => {
 
 async function refreshAllData() {
   await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet(), loadMemosFromSheet(), loadTempMemosFromSheet()]);
+  ensureQuickQuestionScheduleBar();
 }
 
 function renderSessionHeader() {
@@ -1161,6 +1293,7 @@ function renderCalendar() {
 }
 
 function renderDaySchedules() {
+  ensureQuickQuestionScheduleBar();
   const wdNames = ['일', '월', '화', '수', '목', '금', '토'];
   const [y, m, d] = selectedDateStr.split('-').map(Number);
   const headingEl = document.getElementById('dayScheduleHeading');
@@ -1169,7 +1302,7 @@ function renderDaySchedules() {
   headingEl.textContent = `${selectedDateStr} (${wdNames[new Date(y, m - 1, d).getDay()]}) 일정`;
   const list = getSchedulesForDate(selectedDateStr);
   if (!list.length) {
-    container.innerHTML = '<div style="font-size:0.8rem; color:#555; font-weight:700;">등록된 일정이 없습니다. 아래 폼에서 저장하거나 반복 요일을 지정해 보세요.</div>';
+    container.innerHTML = '<div style="font-size:0.8rem; color:#555; font-weight:700;">등록된 일정이 없습니다. 위 드롭다운에서 질문을 바로 추가하거나 아래 폼에서 저장해 보세요.</div>';
     return;
   }
   container.innerHTML = list.map((s) => {
@@ -1403,12 +1536,98 @@ function filterFeedOnly(cat, btnEl) {
   renderFeedOnly();
 }
 
+function setQuestionFilterMode(mode) {
+  questionViewFilterMode = mode === 'my_answered' ? 'my_answered' : 'all';
+  renderQuestionsOnly();
+}
+
+function canEditQuestionPost(post) {
+  if (!post || !session || isUiDemoUser()) return false;
+  if (session.role === 'admin') return true;
+  if (post.authorId && String(post.authorId) === String(session.userId)) return true;
+  return Boolean(!post.isAnonymous && post.author && session.name && String(post.author).trim() === String(session.name).trim());
+}
+
+function toggleQuestionEdit(postId, open) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  const post = sheetPosts.find((p) => String(p.id) === String(postId));
+  if (!post) return;
+  if (open && !canEditQuestionPost(post)) {
+    return hub.showNotice('작성자 또는 관리자만 질문을 수정할 수 있습니다.', 'err');
+  }
+  const key = String(post.id);
+  if (open) editingQuestionPosts.add(key);
+  else editingQuestionPosts.delete(key);
+
+  renderAllPostViews();
+  if (open) {
+    setTimeout(() => {
+      document.getElementById(`qEditContent_${post.id}`)?.focus();
+    }, 30);
+  }
+}
+
+async function handleSaveQuestionEdit(postId) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  const post = sheetPosts.find((p) => String(p.id) === String(postId));
+  if (!post || !canEditQuestionPost(post)) {
+    return hub.showNotice('질문 수정 권한이 없습니다.', 'err');
+  }
+
+  const titleEl = document.getElementById(`qEditTitle_${postId}`);
+  const roundEl = document.getElementById(`qEditRound_${postId}`);
+  const contentEl = document.getElementById(`qEditContent_${postId}`);
+  const saveBtn = document.getElementById(`qEditSaveBtn_${postId}`);
+
+  const nextTitle = String(titleEl?.value || '').trim() || '임용 스터디';
+  const nextRound = String(roundEl?.value || '').trim();
+  const nextContent = String(contentEl?.value || '').trim();
+  if (!nextContent) {
+    return hub.showNotice('질문 내용을 입력해 주세요.', 'err');
+  }
+
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    if (hub.isGasConfigured() && typeof hub.callGasApi === 'function') {
+      try {
+        const res = await hub.callGasApi('updatePost', {
+          postId: post.id,
+          title: nextTitle,
+          sessionRound: nextRound,
+          content: nextContent
+        }, 'POST');
+        if (res && res.ok === false) {
+          throw new Error(res.error || '질문 수정에 실패했습니다.');
+        }
+      } catch (apiErr) {
+        if (!/unknown action|unsupported|not found/i.test(String(apiErr?.message || ''))) {
+          throw apiErr;
+        }
+      }
+    }
+
+    post.title = nextTitle;
+    post.sessionRound = nextRound;
+    post.content = nextContent;
+    editingQuestionPosts.delete(String(post.id));
+    populateQuickQuestionScheduleSelect();
+    refreshRoundDropdowns(true);
+    hub.showNotice('질문이 수정되었습니다.', 'ok');
+    renderAllPostViews();
+  } catch (err) {
+    hub.showNotice(err?.message || '질문 수정 중 오류가 발생했습니다.', 'err');
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+}
+
 function renderAllPostViews() {
   renderFeed();
   renderFeedOnly();
   renderQuestionsOnly();
   renderMyFeedback();
   updateUnansweredNotificationUI();
+  populateQuickQuestionScheduleSelect();
   if (activeQuestionModalState) {
     openQuestionAnswerModal(activeQuestionModalState.postId, activeQuestionModalState.memberName);
   }
@@ -2035,6 +2254,27 @@ function parseQuestionPostData(post) {
   return { answers, feedbacks, generalComments };
 }
 
+function hasMyAnswerInQuestion(post) {
+  const myName = String(session?.name || '').trim();
+  const myId = String(session?.userId || '').trim().toLowerCase();
+  if (!myName && !myId) return false;
+
+  const { answers } = parseQuestionPostData(post);
+  if (QUESTION_MEMBERS.includes(myName)) {
+    const a = answers[myName];
+    if (Boolean((a?.text || '').trim()) || (Array.isArray(a?.files) && a.files.length > 0)) {
+      return true;
+    }
+  }
+
+  return (Array.isArray(post?.comments) ? post.comments : []).some((c) => {
+    if (!Q_ANS_PREFIX_RE.test(String(c.text || ''))) return false;
+    const cAuthor = String(c.author || '').trim();
+    const cAuthorId = String(c.authorId || '').trim().toLowerCase();
+    return (myName && cAuthor === myName) || (myId && cAuthorId === myId);
+  });
+}
+
 function triggerQuestionAnswerFilePicker(postId, memberName) {
   if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   document.getElementById(`qAnsFileInput_${postId}_${memberName}`)?.click();
@@ -2643,6 +2883,7 @@ async function loadPostsFromSheet() {
     if (feedOnlyEl) feedOnlyEl.innerHTML = '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
     renderQuestionsOnly();
     updateUnansweredNotificationUI();
+    populateQuickQuestionScheduleSelect();
     return renderMyFeedback();
   }
   try {
@@ -2662,11 +2903,13 @@ async function loadPostsFromSheet() {
       if (container) container.innerHTML = `<div class="post-card">조회 오류: ${hub.escapeHtml(res?.error || '')}</div>`;
       renderQuestionsOnly();
       updateUnansweredNotificationUI();
+      populateQuickQuestionScheduleSelect();
     }
   } catch (_) {
     if (container) container.innerHTML = '<div class="post-card">게시물을 불러오지 못했습니다.</div>';
     renderQuestionsOnly();
     updateUnansweredNotificationUI();
+    populateQuickQuestionScheduleSelect();
   }
 }
 
@@ -2821,12 +3064,14 @@ function renderPostFilesSection(post, showAppendControls = true) {
 
 function buildPostCardHtml(post, showCommentForm = true) {
   const canDelete = session && !isUiDemoUser() && (session.role === 'admin' || session.userId === post.authorId);
+  const canEditQ = canEditQuestionPost(post);
   const matchedSch = schedules.find((s) => s.id === post.scheduleId);
   const linkDate = post.scheduleDate || matchedSch?.date || '';
   const linkLabel = matchedSch ? `일정: ${linkDate} · ${matchedSch.title}` : (linkDate ? `일정: ${linkDate}` : '');
   const scheduleLinkBtn = (post.scheduleId || linkDate) ? `<button type="button" class="schedule-link-badge" onclick="jumpToScheduleLink('${hub.escapeHtml(post.scheduleId || '')}', '${hub.escapeHtml(linkDate)}')">${hub.escapeHtml(linkLabel || '연결 일정 보기')}</button>` : '';
   const isSplitPost = Boolean(post.memberSplit || post.files?.some((f) => Boolean(f.slot)));
   const isQuestionPost = String(post.category || '').trim() === '질문';
+  const isEditingQ = isQuestionPost && showCommentForm && editingQuestionPosts.has(String(post.id));
 
   const visibleComments = isQuestionPost
     ? parseQuestionPostData(post).generalComments
@@ -2850,8 +3095,27 @@ function buildPostCardHtml(post, showCommentForm = true) {
     <div class="mention-suggest-bar" id="mentionBar_${post.id}"></div>` : '';
 
   const catPillClass = post.category === '스터디' ? 'study' : (isQuestionPost ? 'question' : '');
+  const editQuestionBtnHtml = (isQuestionPost && showCommentForm && canEditQ && !isEditingQ)
+    ? `<button type="button" class="btn sm yellow" onclick="toggleQuestionEdit('${hub.escapeHtml(post.id)}', true)">질문 수정</button>`
+    : '';
+
   const bodyHtml = isQuestionPost
-    ? `<div class="q-question-banner"><div class="q-question-label">Q. 임용 면접 질문</div><div class="post-body">${formatTextWithMentions(post.content)}</div></div>${renderQuestionMembersSection(post, showCommentForm)}`
+    ? (isEditingQ
+      ? `
+        <div class="q-question-banner" style="display:flex; flex-direction:column; gap:8px;">
+          <div class="q-question-label">Q. 임용 면접 질문 수정</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input type="text" id="qEditTitle_${hub.escapeHtml(post.id)}" value="${hub.escapeHtml(post.title || '임용 스터디')}" placeholder="질문 제목" style="flex:1 1 200px; padding:6px 9px; font-size:0.84rem; font-weight:700; border:2px solid #111; background:#fff;">
+            <input type="text" id="qEditRound_${hub.escapeHtml(post.id)}" value="${hub.escapeHtml(post.sessionRound || '')}" placeholder="회차 (예: 3회차)" style="width:130px; padding:6px 9px; font-size:0.84rem; font-weight:700; border:2px solid #111; background:#fff;">
+          </div>
+          <textarea id="qEditContent_${hub.escapeHtml(post.id)}" rows="4" style="font-size:0.86rem; padding:8px 10px; border:2px solid #111; background:#fff;">${hub.escapeHtml(post.content || '')}</textarea>
+          <div class="row-actions" style="justify-content:flex-end;">
+            <button type="button" class="btn sm" onclick="toggleQuestionEdit('${hub.escapeHtml(post.id)}', false)">취소</button>
+            <button type="button" class="btn sm green" id="qEditSaveBtn_${hub.escapeHtml(post.id)}" onclick="handleSaveQuestionEdit('${hub.escapeHtml(post.id)}')">질문 저장</button>
+          </div>
+        </div>
+        ${renderQuestionMembersSection(post, showCommentForm)}`
+      : `<div class="q-question-banner"><div class="q-question-label">Q. 임용 면접 질문</div><div class="post-body">${formatTextWithMentions(post.content)}</div></div>${renderQuestionMembersSection(post, showCommentForm)}`)
     : `<div class="post-body">${formatTextWithMentions(post.content)}</div>`;
 
   return `
@@ -2863,7 +3127,7 @@ function buildPostCardHtml(post, showCommentForm = true) {
           ${isSplitPost ? '<span class="pill split">멤버 구분(5칸)</span>' : ''}${scheduleLinkBtn}
           ${post.isAnonymous ? '<span class="pill anon">익명</span>' : ''}<strong style="font-size:0.86rem;">${hub.escapeHtml(post.isAnonymous ? '익명' : (post.author || post.authorId))}</strong>
         </div>
-        <div class="row-actions"><span style="font-size:0.76rem; font-weight:700; color:#555;">${hub.escapeHtml(post.createdAt)}</span>${canDelete ? `<button type="button" class="btn sm red" onclick="handleDeletePost('${post.id}')">삭제</button>` : ''}</div>
+        <div class="row-actions"><span style="font-size:0.76rem; font-weight:700; color:#555;">${hub.escapeHtml(post.createdAt)}</span>${editQuestionBtnHtml}${canDelete ? `<button type="button" class="btn sm red" onclick="handleDeletePost('${post.id}')">삭제</button>` : ''}</div>
       </div>
       <div class="post-title">${hub.escapeHtml(post.title || '임용 스터디')}</div>
       ${bodyHtml}
@@ -2902,17 +3166,42 @@ function renderQuestionsOnly() {
     container.innerHTML = `<div class="post-card"><strong>${UI_DEMO_RESTRICTION_MSG}</strong></div>`;
     return;
   }
-  const list = sheetPosts.filter((p) => String(p.category || '').trim() === '질문');
-  if (!list.length) {
+
+  const allQuestions = sheetPosts.filter((p) => String(p.category || '').trim() === '질문');
+  const myAnsweredQuestions = allQuestions.filter((p) => hasMyAnswerInQuestion(p));
+  const filteredList = questionViewFilterMode === 'my_answered' ? myAnsweredQuestions : allQuestions;
+
+  const filterBarHtml = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; padding:8px 10px; border:2px solid #111; background:#f8fafc;">
+      <div class="row-actions" style="gap:6px;">
+        <button type="button" class="btn sm ${questionViewFilterMode === 'all' ? 'cyan is-active' : ''}" onclick="setQuestionFilterMode('all')">전체 질문 (${allQuestions.length})</button>
+        <button type="button" class="btn sm ${questionViewFilterMode === 'my_answered' ? 'green is-active' : ''}" onclick="setQuestionFilterMode('my_answered')">내 답변 질문만 (${myAnsweredQuestions.length})</button>
+      </div>
+      <button type="button" class="btn sm yellow" onclick="openQuestionComposer()">+ 새 면접 질문 작성</button>
+    </div>`;
+
+  if (!allQuestions.length) {
     container.innerHTML = `
+      ${filterBarHtml}
       <div class="post-card" style="align-items:flex-start;">
         <div style="font-weight:800;">아직 등록된 임용 면접 질문 게시물이 없습니다.</div>
         <button type="button" class="btn sm green" onclick="openQuestionComposer()">+ 첫 면접 질문 작성하기</button>
       </div>`;
     return;
   }
-  container.innerHTML = list.map((p) => buildPostCardHtml(p, true)).join('');
-  list.forEach((p) => renderStagedCommentFiles(p.id));
+
+  if (!filteredList.length) {
+    container.innerHTML = `
+      ${filterBarHtml}
+      <div class="post-card" style="align-items:flex-start;">
+        <div style="font-weight:800;">아직 답변을 남긴 질문이 없습니다. '전체 질문'에서 답변을 작성해 보세요.</div>
+        <button type="button" class="btn sm cyan" onclick="setQuestionFilterMode('all')">전체 질문 보기</button>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = `${filterBarHtml}${filteredList.map((p) => buildPostCardHtml(p, true)).join('')}`;
+  filteredList.forEach((p) => renderStagedCommentFiles(p.id));
 }
 
 function switchFeedbackTab(tab) {
