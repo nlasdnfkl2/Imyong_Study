@@ -14,15 +14,20 @@ const UI_DEMO_MEMO_RESTRICTION_MSG = 'UI 체험 모드로, 메모를 남기거�
 const activeQuestionEditors = new Set();
 const expandedQuestionAnswers = new Set();
 let activeQuestionModalState = null;
+let qModalFontSize = 'lg';
+let qModalPromptCollapsed = false;
+let qModalSideTab = 'all';
 
 const localFileStore = new Map();
 let stagedPostFiles = [];
 let stagedMemberSplitFiles = createEmptyMemberSplitMap();
 const stagedCommentFiles = new Map();
+const stagedQuestionAnswerFiles = new Map();
 
 let currentFeedFilter = 'ALL';
 let currentFeedOnlyFilter = 'ALL';
 let currentFeedbackTab = 'received';
+let unansweredPopoverMode = 'mine';
 let isForcedPasswordChange = false;
 let lastLoginPasswordUsed = '';
 
@@ -43,7 +48,26 @@ let laps = [];
 let activePreviewObjectUrl = '';
 let activePreviewAudioEl = null;
 let activePreviewRafId = null;
-const PREVIEWABLE_EXTS = ['txt', 'jpg', 'jpeg', 'png', 'mp3', 'wav', 'm4a', 'mp4'];
+const PREVIEWABLE_EXTS = ['txt', 'jpg', 'jpeg', 'png', 'mp3', 'wav', 'm4a', 'webm', 'ogg', 'mp4'];
+
+/* OCR 상태 */
+let ocrContext = { targetType: 'post', postId: '', memberName: '' };
+let ocrCurrentImageFile = null;
+let ocrCurrentPreviewUrl = '';
+
+/* 즉석 녹음기 상태 */
+let voiceRecContext = { targetType: 'post', postId: '', slotName: '', memberName: '' };
+let voiceMediaStream = null;
+let voiceMediaRecorder = null;
+let voiceAudioChunks = [];
+let voiceRecordedBlob = null;
+let voiceRecordedMime = 'audio/webm';
+let voiceRecordedExt = 'webm';
+let voiceRecTimerId = null;
+let voiceRecElapsedSec = 0;
+let voiceAudioCtx = null;
+let voiceAnalyser = null;
+let voiceMeterRafId = null;
 
 function isUiDemoUser() {
   if (!session) return false;
@@ -109,6 +133,7 @@ function ensureValidCalendarState() {
     setupPostDropzone();
     renderMemberSplitComposerSlots();
     onPostCategoryChange();
+    initFloatingMemoFollower();
 
     try {
       lastLoginPasswordUsed = sessionStorage.getItem('imyong_last_pw') || '';
@@ -147,10 +172,38 @@ window.addEventListener('DOMContentLoaded', () => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    const recModal = document.getElementById('voiceRecorderModal');
+    if (recModal && recModal.style.display === 'flex') { closeVoiceRecorderModal(); return; }
+    const ocrModal = document.getElementById('ocrModal');
+    if (ocrModal && ocrModal.style.display === 'flex') { closeOcrModal(); return; }
     const qModal = document.getElementById('questionAnswerModal');
-    if (qModal && qModal.style.display === 'flex') closeQuestionAnswerModal();
+    if (qModal && qModal.style.display === 'flex') { closeQuestionAnswerModal(); return; }
     const pModal = document.getElementById('filePreviewModal');
-    if (pModal && pModal.style.display === 'flex') closeFilePreviewModal();
+    if (pModal && pModal.style.display === 'flex') { closeFilePreviewModal(); return; }
+    closeUnansweredPopover();
+  }
+});
+
+document.addEventListener('click', (e) => {
+  const wrap = document.getElementById('unansweredNotifWrap');
+  if (wrap && !wrap.contains(e.target)) {
+    closeUnansweredPopover();
+  }
+});
+
+document.addEventListener('paste', (e) => {
+  const ocrModal = document.getElementById('ocrModal');
+  if (!ocrModal || ocrModal.style.display !== 'flex') return;
+  const items = e.clipboardData?.items || [];
+  for (const item of items) {
+    if (item.type && item.type.startsWith('image/')) {
+      const file = item.getAsFile();
+      if (file) {
+        e.preventDefault();
+        loadOcrImageFile(file);
+        break;
+      }
+    }
   }
 });
 
@@ -163,6 +216,581 @@ function renderSessionHeader() {
   const roleLabel = isUiDemoUser() ? 'UI 체험 모드' : (session.role === 'admin' ? '관리자' : '스터디원');
   document.getElementById('sessionInfoText').textContent =
     `${session.name} · ${roleLabel}${bdayBadge}`;
+}
+
+/* ==================== 우측 메모 2종 부드러운 스크롤 추적 ==================== */
+function initFloatingMemoFollower() {
+  const memoCol = document.getElementById('memoFloatingCol');
+  const gridEl = document.getElementById('workspaceGrid');
+  if (!memoCol || !gridEl) return;
+
+  let currentY = 0;
+
+  function step() {
+    if (window.innerWidth <= 980) {
+      if (currentY !== 0) {
+        currentY = 0;
+        memoCol.style.transform = '';
+        memoCol.classList.remove('is-following');
+      }
+      requestAnimationFrame(step);
+      return;
+    }
+
+    const gridRect = gridEl.getBoundingClientRect();
+    const gridHeight = gridEl.offsetHeight;
+    const colHeight = memoCol.offsetHeight;
+    const maxOffset = Math.max(0, gridHeight - colHeight);
+
+    let desiredY = 0;
+    if (gridRect.top < 16 && maxOffset > 0) {
+      const scrolledPastTop = 16 - gridRect.top;
+      const viewportAllowance = Math.max(120, window.innerHeight - 32);
+      if (colHeight > viewportAllowance) {
+        const overflowHeight = colHeight - viewportAllowance;
+        const progress = Math.min(1, scrolledPastTop / Math.max(1, maxOffset + overflowHeight));
+        desiredY = Math.min(maxOffset, Math.max(0, scrolledPastTop - overflowHeight * progress));
+      } else {
+        desiredY = Math.min(maxOffset, scrolledPastTop);
+      }
+    }
+
+    currentY += (desiredY - currentY) * 0.14;
+    if (Math.abs(desiredY - currentY) < 0.15) currentY = desiredY;
+
+    memoCol.style.transform = currentY > 0.1 ? `translate3d(0, ${currentY.toFixed(1)}px, 0)` : '';
+    memoCol.classList.toggle('is-following', currentY > 4);
+    requestAnimationFrame(step);
+  }
+
+  requestAnimationFrame(step);
+}
+
+/* ==================== 답변 안 한 질문 모아보기 (알림 + 개수 배지) ==================== */
+function getUnansweredQuestionsData() {
+  if (isUiDemoUser()) return { mine: [], all: [], isMember: false };
+  const myName = String(session?.name || '').trim();
+  const isMember = QUESTION_MEMBERS.includes(myName);
+  const mine = [];
+  const all = [];
+
+  (Array.isArray(sheetPosts) ? sheetPosts : []).forEach((post) => {
+    if (post.category !== '질문') return;
+    const { answers } = parseQuestionPostData(post);
+    const missingMembers = QUESTION_MEMBERS.filter((m) => {
+      const a = answers[m];
+      const hasText = Boolean((a?.text || '').trim());
+      const hasFiles = Array.isArray(a?.files) && a.files.length > 0;
+      return !hasText && !hasFiles;
+    });
+
+    if (missingMembers.length > 0) {
+      all.push({ post, missingMembers });
+    }
+    if (isMember && missingMembers.includes(myName)) {
+      mine.push({ post, missingMembers });
+    }
+  });
+
+  return { mine, all, isMember };
+}
+
+function updateUnansweredNotificationUI() {
+  const badgeEl = document.getElementById('unansweredCountBadge');
+  const btnEl = document.getElementById('unansweredNotifBtn');
+  const listEl = document.getElementById('unansweredPopoverList');
+  const tabMineEl = document.getElementById('unansTabMine');
+  const tabAllEl = document.getElementById('unansTabAll');
+  if (!badgeEl || !btnEl || !listEl) return;
+
+  const { mine, all, isMember } = getUnansweredQuestionsData();
+  if (!isMember && unansweredPopoverMode === 'mine') {
+    unansweredPopoverMode = 'all';
+  }
+
+  const badgeCount = isMember ? mine.length : all.length;
+  badgeEl.textContent = String(badgeCount);
+  badgeEl.classList.toggle('is-zero', badgeCount === 0);
+  btnEl.classList.toggle('has-unread', badgeCount > 0);
+
+  if (tabMineEl) {
+    tabMineEl.style.display = isMember ? 'inline-flex' : 'none';
+    tabMineEl.textContent = `내 미답변 (${mine.length})`;
+    tabMineEl.classList.toggle('is-active', unansweredPopoverMode === 'mine');
+  }
+  if (tabAllEl) {
+    tabAllEl.textContent = `전체 미답변 (${all.length})`;
+    tabAllEl.classList.toggle('is-active', unansweredPopoverMode === 'all');
+  }
+
+  const targetList = unansweredPopoverMode === 'mine' ? mine : all;
+  if (!targetList.length) {
+    listEl.innerHTML = `<div style="font-size:0.8rem; font-weight:700; color:#555; padding:12px 6px; text-align:center;">${
+      unansweredPopoverMode === 'mine'
+        ? '답변하지 않은 내 질문이 없습니다!'
+        : '모든 스터디원이 답변을 완료했습니다!'
+    }</div>`;
+    return;
+  }
+
+  listEl.innerHTML = targetList.map(({ post, missingMembers }) => {
+    const snippet = String(post.content || '').replace(/\s+/g, ' ').trim();
+    const shortSnippet = snippet.length > 68 ? `${snippet.slice(0, 68)}...` : snippet;
+    return `
+      <button type="button" class="unanswered-item-btn" onclick="jumpToUnansweredQuestion('${hub.escapeHtml(post.id)}')">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+          <div class="row-actions" style="gap:4px;">
+            <span class="pill question" style="padding:1px 6px; font-size:0.68rem;">질문</span>
+            ${post.sessionRound ? `<span class="pill round" style="padding:1px 6px; font-size:0.68rem;">${hub.escapeHtml(post.sessionRound)}</span>` : ''}
+            <strong style="font-size:0.82rem;">${hub.escapeHtml(post.title || '임용 스터디')}</strong>
+          </div>
+          <span style="font-size:0.68rem; color:#666; font-weight:700;">${hub.escapeHtml(post.createdAt || '')}</span>
+        </div>
+        <div style="font-size:0.78rem; font-weight:700; color:#222; overflow-wrap:anywhere;">${hub.escapeHtml(shortSnippet)}</div>
+        <div style="font-size:0.71rem; font-weight:800; color:#b00020;">미답변: ${hub.escapeHtml(missingMembers.join(', '))}</div>
+      </button>`;
+  }).join('');
+}
+
+function toggleUnansweredPopover(e) {
+  if (e) e.stopPropagation();
+  const pop = document.getElementById('unansweredPopover');
+  if (!pop) return;
+  updateUnansweredNotificationUI();
+  pop.classList.toggle('is-open');
+}
+
+function closeUnansweredPopover() {
+  document.getElementById('unansweredPopover')?.classList.remove('is-open');
+}
+
+function setUnansweredPopoverMode(mode) {
+  unansweredPopoverMode = mode;
+  updateUnansweredNotificationUI();
+}
+
+function jumpToUnansweredQuestion(postId) {
+  closeUnansweredPopover();
+  const qNavBtn = document.querySelector('.nav-card-btn[data-view="questions"]');
+  switchView('questions', qNavBtn);
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
+
+  const myName = String(session?.name || '').trim();
+  if (QUESTION_MEMBERS.includes(myName)) {
+    activeQuestionEditors.add(`${postId}::${myName}`);
+  }
+  renderQuestionsOnly();
+
+  setTimeout(() => {
+    const scope = document.getElementById('questionsOnlyList') || document;
+    const card = scope.querySelector(`#post_card_${CSS.escape(String(postId))}`);
+    if (!card) return;
+    document.querySelectorAll('.post-card.is-jump-target').forEach((el) => el.classList.remove('is-jump-target'));
+    card.classList.add('is-jump-target');
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const myTa = document.getElementById(`qAnsTextarea_${postId}_${myName}`);
+    if (myTa) myTa.focus();
+    setTimeout(() => card.classList.remove('is-jump-target'), 2400);
+  }, 60);
+}
+
+/* ==================== OCR 텍스트 추출 & 편집 ==================== */
+async function ensureTesseractLoaded() {
+  if (window.Tesseract) return window.Tesseract;
+  await new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[src*="tesseract.min.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('OCR 엔진을 불러오지 못했습니다.')), { once: true });
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('OCR 엔진을 불러오지 못했습니다.'));
+    document.head.appendChild(s);
+  });
+  return window.Tesseract;
+}
+
+function openOcrModal(targetType = 'post', postId = '', memberName = '') {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  ocrContext = { targetType, postId: String(postId || ''), memberName: String(memberName || '') };
+  const labelEl = document.getElementById('ocrTargetLabel');
+  if (labelEl) {
+    labelEl.textContent = targetType === 'q_answer'
+      ? `적용 대상: [${memberName}] 면접 답변 입력란`
+      : '적용 대상: 스터디 피드 본문 입력란';
+  }
+  document.getElementById('ocrResultTextarea').value = '';
+  document.getElementById('ocrStatusText').textContent = '이미지를 선택하면 자동으로 글자를 인식합니다.';
+  document.getElementById('ocrPercentText').textContent = '0%';
+  document.getElementById('ocrProgressBarFill').style.width = '0%';
+  if (ocrCurrentPreviewUrl) {
+    try { URL.revokeObjectURL(ocrCurrentPreviewUrl); } catch (_) {}
+    ocrCurrentPreviewUrl = '';
+  }
+  ocrCurrentImageFile = null;
+  document.getElementById('ocrImagePreviewBox').innerHTML =
+    '<span style="font-size:0.8rem; font-weight:800; color:#555;">이미지를 선택하거나 여기에 드래그 / Ctrl+V 붙여넣기 하세요.</span>';
+  document.getElementById('ocrModal').style.display = 'flex';
+}
+
+function closeOcrModal() {
+  if (ocrCurrentPreviewUrl) {
+    try { URL.revokeObjectURL(ocrCurrentPreviewUrl); } catch (_) {}
+    ocrCurrentPreviewUrl = '';
+  }
+  ocrCurrentImageFile = null;
+  document.getElementById('ocrModal').style.display = 'none';
+}
+
+function handleOcrBackdropClick(e) {
+  if (e.target?.id === 'ocrModal') closeOcrModal();
+}
+
+function onOcrImageFileSelected(inputEl) {
+  const file = inputEl.files?.[0];
+  inputEl.value = '';
+  if (file) loadOcrImageFile(file);
+}
+
+function onOcrImageDrop(e) {
+  e.preventDefault();
+  const file = e.dataTransfer?.files?.[0];
+  if (file && file.type.startsWith('image/')) loadOcrImageFile(file);
+}
+
+function rerunOcrIfReady() {
+  if (ocrCurrentImageFile) runOcrRecognition(ocrCurrentImageFile);
+}
+
+async function loadOcrImageFile(file) {
+  if (!file || !file.type.startsWith('image/')) {
+    return hub.showNotice('이미지 파일(JPG, PNG 등)만 OCR 인식이 가능합니다.', 'err');
+  }
+  ocrCurrentImageFile = file;
+  if (ocrCurrentPreviewUrl) {
+    try { URL.revokeObjectURL(ocrCurrentPreviewUrl); } catch (_) {}
+  }
+  ocrCurrentPreviewUrl = URL.createObjectURL(file);
+  const previewBox = document.getElementById('ocrImagePreviewBox');
+  previewBox.innerHTML = `<img src="${ocrCurrentPreviewUrl}" alt="OCR 대상 이미지">`;
+  await runOcrRecognition(file);
+}
+
+async function runOcrRecognition(file) {
+  const statusEl = document.getElementById('ocrStatusText');
+  const pctEl = document.getElementById('ocrPercentText');
+  const fillEl = document.getElementById('ocrProgressBarFill');
+  const resultTa = document.getElementById('ocrResultTextarea');
+  const lang = document.getElementById('ocrLangSelect')?.value || 'kor+eng';
+
+  statusEl.textContent = 'OCR 엔진 준비 및 텍스트 인식 중...';
+  pctEl.textContent = '5%';
+  fillEl.style.width = '5%';
+
+  try {
+    const TesseractLib = await ensureTesseractLoaded();
+    const res = await TesseractLib.recognize(file, lang, {
+      logger: (m) => {
+        if (m && typeof m.progress === 'number') {
+          const pct = Math.max(5, Math.min(100, Math.round(m.progress * 100)));
+          pctEl.textContent = `${pct}%`;
+          fillEl.style.width = `${pct}%`;
+          if (m.status) statusEl.textContent = `인식 진행: ${m.status}`;
+        }
+      }
+    });
+    const extracted = String(res?.data?.text || '').trim();
+    resultTa.value = extracted;
+    pctEl.textContent = '100%';
+    fillEl.style.width = '100%';
+    statusEl.textContent = extracted
+      ? '인식 완료! 아래 입력칸에서 내용을 자유롭게 수정·편집한 뒤 적용하세요.'
+      : '인식된 텍스트가 없습니다. 이미지를 다시 확인하거나 직접 입력해 주세요.';
+    resultTa.focus();
+  } catch (err) {
+    statusEl.textContent = 'OCR 인식 중 오류가 발생했습니다. 텍스트를 직접 입력해 적용할 수 있습니다.';
+    hub.showNotice(err?.message || 'OCR 인식 실패', 'err');
+  }
+}
+
+function applyOcrText(mode = 'replace') {
+  const text = document.getElementById('ocrResultTextarea')?.value || '';
+  if (!text.trim()) return hub.showNotice('적용할 텍스트를 입력하거나 OCR로 먼저 추출해 주세요.', 'err');
+
+  let targetEl = null;
+  if (ocrContext.targetType === 'q_answer') {
+    targetEl = document.getElementById(`qAnsTextarea_${ocrContext.postId}_${ocrContext.memberName}`);
+  } else {
+    targetEl = document.getElementById('postContent');
+  }
+
+  if (!targetEl) {
+    closeOcrModal();
+    return hub.showNotice('입력 대상 칸을 찾지 못했습니다.', 'err');
+  }
+
+  if (mode === 'append' && targetEl.value.trim()) {
+    targetEl.value = `${targetEl.value.trim()}\n\n${text.trim()}`;
+  } else {
+    targetEl.value = text.trim();
+  }
+
+  closeOcrModal();
+  targetEl.focus();
+  hub.showNotice('OCR 텍스트가 입력칸에 적용되었습니다. 계속 자유롭게 편집할 수 있습니다.', 'ok');
+}
+
+/* ==================== 즉석 음성 녹음기 (일반 피드 · 멤버 구분 · 댓글 · 질문 답변) ==================== */
+function getRecorderTargetLabel(ctx) {
+  if (ctx.targetType === 'post') return '첨부 대상: 일반 피드 본문';
+  if (ctx.targetType === 'post_slot') return `첨부 대상: 멤버 구분 [${ctx.slotName || '공통'}] 칸`;
+  if (ctx.targetType === 'post_append') return ctx.slotName ? `첨부 대상: 기존 게시물 [${ctx.slotName}] 칸` : '첨부 대상: 기존 게시물 본문';
+  if (ctx.targetType === 'comment') return '첨부 대상: 게시물 댓글';
+  if (ctx.targetType === 'q_answer') return `첨부 대상: [${ctx.memberName}] 면접 답변`;
+  return '첨부 대상: 스터디 파일';
+}
+
+function openVoiceRecorderModal(context) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof MediaRecorder === 'undefined') {
+    return hub.showNotice('이 브라우저에서는 마이크 즉석 녹음 기능을 지원하지 않습니다.', 'err');
+  }
+  voiceRecContext = Object.assign({ targetType: 'post', postId: '', slotName: '', memberName: '' }, context || {});
+  document.getElementById('recTargetLabel').textContent = getRecorderTargetLabel(voiceRecContext);
+  resetVoiceRecorderState();
+  document.getElementById('voiceRecorderModal').style.display = 'flex';
+}
+
+function cleanupVoiceRecorderResources() {
+  if (voiceRecTimerId) { clearInterval(voiceRecTimerId); voiceRecTimerId = null; }
+  if (voiceMeterRafId) { cancelAnimationFrame(voiceMeterRafId); voiceMeterRafId = null; }
+  if (voiceMediaStream) {
+    try { voiceMediaStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    voiceMediaStream = null;
+  }
+  if (voiceAudioCtx) {
+    try { voiceAudioCtx.close(); } catch (_) {}
+    voiceAudioCtx = null;
+  }
+  voiceAnalyser = null;
+  voiceMediaRecorder = null;
+}
+
+function resetVoiceRecorderState() {
+  cleanupVoiceRecorderResources();
+  voiceAudioChunks = [];
+  voiceRecordedBlob = null;
+  voiceRecElapsedSec = 0;
+
+  document.getElementById('recStateBadge').textContent = '녹음 준비 완료';
+  document.getElementById('recTimerDisplay').textContent = '00:00';
+  document.getElementById('recMeterFill').style.width = '0%';
+  document.getElementById('recStartBtn').disabled = false;
+  document.getElementById('recPauseBtn').disabled = true;
+  document.getElementById('recPauseBtn').textContent = '일시정지';
+  document.getElementById('recStopBtn').disabled = true;
+  document.getElementById('recResultSection').style.display = 'none';
+  document.getElementById('recPreviewPlayerWrap').innerHTML = '';
+}
+
+function closeVoiceRecorderModal() {
+  cleanupVoiceRecorderResources();
+  document.getElementById('recPreviewPlayerWrap').innerHTML = '';
+  document.getElementById('voiceRecorderModal').style.display = 'none';
+}
+
+function handleVoiceRecorderBackdropClick(e) {
+  if (e.target?.id === 'voiceRecorderModal') closeVoiceRecorderModal();
+}
+
+function pickSupportedAudioMime() {
+  const candidates = [
+    { mime: 'audio/mp4', ext: 'm4a' },
+    { mime: 'audio/webm;codecs=opus', ext: 'webm' },
+    { mime: 'audio/webm', ext: 'webm' },
+    { mime: 'audio/ogg;codecs=opus', ext: 'ogg' }
+  ];
+  for (const c of candidates) {
+    if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(c.mime)) {
+      return c;
+    }
+  }
+  return { mime: '', ext: 'webm' };
+}
+
+function buildDefaultRecordingName(ext) {
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+  const tag = voiceRecContext.memberName || voiceRecContext.slotName || session?.name || '음성';
+  return `녹음_${tag}_${stamp}.${ext}`;
+}
+
+async function startVoiceRecording() {
+  try {
+    resetVoiceRecorderState();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    voiceMediaStream = stream;
+
+    const chosen = pickSupportedAudioMime();
+    voiceRecordedMime = chosen.mime || 'audio/webm';
+    voiceRecordedExt = chosen.ext;
+
+    const recorder = chosen.mime ? new MediaRecorder(stream, { mimeType: chosen.mime }) : new MediaRecorder(stream);
+    voiceMediaRecorder = recorder;
+    voiceAudioChunks = [];
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) voiceAudioChunks.push(ev.data);
+    };
+
+    recorder.onstop = () => {
+      const finalMime = recorder.mimeType || voiceRecordedMime || 'audio/webm';
+      voiceRecordedBlob = new Blob(voiceAudioChunks, { type: finalMime });
+      cleanupVoiceRecorderResources();
+
+      document.getElementById('recStateBadge').textContent = '녹음 완료! 아래에서 미리듣기 후 첨부하세요.';
+      document.getElementById('recStartBtn').disabled = false;
+      document.getElementById('recPauseBtn').disabled = true;
+      document.getElementById('recStopBtn').disabled = true;
+
+      const defaultName = buildDefaultRecordingName(voiceRecordedExt);
+      document.getElementById('recFileNameInput').value = defaultName;
+
+      const previewUrl = URL.createObjectURL(voiceRecordedBlob);
+      const wrap = document.getElementById('recPreviewPlayerWrap');
+      wrap.innerHTML = '';
+      wrap.appendChild(buildCustomAudioPlayer(previewUrl, defaultName));
+      document.getElementById('recResultSection').style.display = 'flex';
+    };
+
+    try {
+      const AudioContextCls = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextCls) {
+        voiceAudioCtx = new AudioContextCls();
+        const src = voiceAudioCtx.createMediaStreamSource(stream);
+        voiceAnalyser = voiceAudioCtx.createAnalyser();
+        voiceAnalyser.fftSize = 256;
+        src.connect(voiceAnalyser);
+        const dataArr = new Uint8Array(voiceAnalyser.frequencyBinCount);
+        const updateMeter = () => {
+          if (!voiceAnalyser) return;
+          voiceAnalyser.getByteFrequencyData(dataArr);
+          let sum = 0;
+          for (let i = 0; i < dataArr.length; i++) sum += dataArr[i];
+          const avg = sum / dataArr.length;
+          const pct = Math.min(100, Math.round((avg / 128) * 100));
+          document.getElementById('recMeterFill').style.width = `${pct}%`;
+          voiceMeterRafId = requestAnimationFrame(updateMeter);
+        };
+        updateMeter();
+      }
+    } catch (_) {}
+
+    recorder.start(250);
+    document.getElementById('recStateBadge').textContent = '● 녹음 중...';
+    document.getElementById('recStartBtn').disabled = true;
+    document.getElementById('recPauseBtn').disabled = false;
+    document.getElementById('recStopBtn').disabled = false;
+
+    voiceRecElapsedSec = 0;
+    document.getElementById('recTimerDisplay').textContent = '00:00';
+    voiceRecTimerId = setInterval(() => {
+      if (voiceMediaRecorder && voiceMediaRecorder.state === 'recording') {
+        voiceRecElapsedSec += 1;
+        document.getElementById('recTimerDisplay').textContent = formatSec(voiceRecElapsedSec);
+      }
+    }, 1000);
+  } catch (err) {
+    cleanupVoiceRecorderResources();
+    hub.showNotice('마이크 권한을 허용해야 즉석 녹음을 사용할 수 있습니다.', 'err');
+  }
+}
+
+function togglePauseVoiceRecording() {
+  if (!voiceMediaRecorder) return;
+  const pauseBtn = document.getElementById('recPauseBtn');
+  if (voiceMediaRecorder.state === 'recording') {
+    voiceMediaRecorder.pause();
+    document.getElementById('recStateBadge').textContent = '❚❚ 일시정지됨';
+    pauseBtn.textContent = '계속 녹음';
+  } else if (voiceMediaRecorder.state === 'paused') {
+    voiceMediaRecorder.resume();
+    document.getElementById('recStateBadge').textContent = '● 녹음 중...';
+    pauseBtn.textContent = '일시정지';
+  }
+}
+
+function stopVoiceRecording() {
+  if (voiceMediaRecorder && (voiceMediaRecorder.state === 'recording' || voiceMediaRecorder.state === 'paused')) {
+    voiceMediaRecorder.stop();
+  }
+}
+
+async function confirmAttachVoiceRecording() {
+  if (!voiceRecordedBlob) return;
+  const rawName = document.getElementById('recFileNameInput')?.value.trim() || buildDefaultRecordingName(voiceRecordedExt);
+  const finalName = normalizeRenamedFileName(rawName, `recording.${voiceRecordedExt}`);
+  const fileObj = new File([voiceRecordedBlob], finalName, { type: voiceRecordedBlob.type || voiceRecordedMime, lastModified: Date.now() });
+
+  const ctx = Object.assign({}, voiceRecContext);
+  const confirmBtn = document.getElementById('recAttachConfirmBtn');
+  if (confirmBtn) confirmBtn.disabled = true;
+
+  try {
+    if (ctx.targetType === 'post') {
+      addPostFiles([fileObj]);
+      closeVoiceRecorderModal();
+      hub.showNotice(`녹음 파일("${finalName}")이 본문 첨부에 추가되었습니다.`, 'ok');
+      return;
+    }
+
+    if (ctx.targetType === 'post_slot') {
+      addMemberSplitFiles(ctx.slotName || '공통', [fileObj]);
+      closeVoiceRecorderModal();
+      hub.showNotice(`[${ctx.slotName || '공통'}] 칸에 녹음 파일("${finalName}")이 추가되었습니다.`, 'ok');
+      return;
+    }
+
+    if (ctx.targetType === 'comment') {
+      const cur = stagedCommentFiles.get(ctx.postId) || [];
+      cur.push(buildStagedEntry(fileObj, ''));
+      stagedCommentFiles.set(ctx.postId, cur);
+      renderStagedCommentFiles(ctx.postId);
+      closeVoiceRecorderModal();
+      hub.showNotice(`댓글 첨부에 녹음 파일("${finalName}")이 추가되었습니다.`, 'ok');
+      return;
+    }
+
+    if (ctx.targetType === 'post_append') {
+      closeVoiceRecorderModal();
+      await appendFilesDirectlyToPost(ctx.postId, [fileObj], ctx.slotName || '');
+      return;
+    }
+
+    if (ctx.targetType === 'q_answer') {
+      const key = `${ctx.postId}::${ctx.memberName}`;
+      if (activeQuestionEditors.has(key)) {
+        const cur = stagedQuestionAnswerFiles.get(key) || [];
+        cur.push(buildStagedEntry(fileObj, ''));
+        stagedQuestionAnswerFiles.set(key, cur);
+        renderQuestionsOnly();
+        renderFeed();
+        closeVoiceRecorderModal();
+        hub.showNotice(`[${ctx.memberName}] 답변 편집 칸에 녹음 파일이 추가되었습니다. '답변 저장'을 눌러 완료하세요.`, 'ok');
+      } else {
+        closeVoiceRecorderModal();
+        await attachFilesDirectlyToQuestionAnswer(ctx.postId, ctx.memberName, [fileObj]);
+      }
+    }
+  } finally {
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
 }
 
 /* ==================== 회차 · 일정 반복 계산 ==================== */
@@ -679,7 +1307,8 @@ function jumpToPost(postId) {
   document.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-cat') === 'ALL'));
   renderFeed();
   setTimeout(() => {
-    const card = document.getElementById(`post_card_${postId}`);
+    const scope = document.getElementById('feedList') || document;
+    const card = scope.querySelector(`#post_card_${CSS.escape(String(postId))}`);
     if (!card) return;
     document.querySelectorAll('.post-card.is-jump-target').forEach((el) => el.classList.remove('is-jump-target'));
     card.classList.add('is-jump-target');
@@ -697,7 +1326,7 @@ function onPostCategoryChange() {
   if (hintBox) hintBox.style.display = isQuestion ? 'block' : 'none';
   if (contentEl) {
     contentEl.placeholder = isQuestion
-      ? '임용 면접 질문을 입력하세요. (등록 후 본문에 멤버 4명 각자의 답변 칸과 개별 익명 피드백 칸이 생성됩니다.)'
+      ? '임용 면접 질문을 입력하세요. (등록 후 본문에 멤버 4명 각자의 답변·첨부/녹음 칸과 개별 익명 피드백 칸이 생성됩니다.)'
       : '연습 내용, 질문, 공유할 생각을 입력하세요.';
   }
 }
@@ -752,6 +1381,7 @@ function renderAllPostViews() {
   renderFeedOnly();
   renderQuestionsOnly();
   renderMyFeedback();
+  updateUnansweredNotificationUI();
   if (activeQuestionModalState) {
     openQuestionAnswerModal(activeQuestionModalState.postId, activeQuestionModalState.memberName);
   }
@@ -805,7 +1435,10 @@ function renderMemberSplitComposerSlots() {
            ondragleave="onMemberSlotDragOver(event, ${sIdx}, false)" ondrop="onMemberSlotDrop(event, '${hub.escapeHtml(slotName)}', ${sIdx})">
         <div class="member-slot-head">
           <span class="member-slot-badge">${hub.escapeHtml(slotName)}</span>
-          <button type="button" class="custom-file-btn" style="padding:3px 9px; font-size:0.73rem;" onclick="document.getElementById('memberSlotInput_${sIdx}').click()">+ ${hub.escapeHtml(slotName)} 파일</button>
+          <div class="row-actions" style="gap:4px;">
+            <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="document.getElementById('memberSlotInput_${sIdx}').click()">+ 파일</button>
+            <button type="button" class="custom-file-btn rec" style="padding:3px 8px; font-size:0.72rem;" onclick="openVoiceRecorderModal({ targetType: 'post_slot', slotName: '${hub.escapeHtml(slotName)}' })">🎙️ 녹음</button>
+          </div>
           <input type="file" id="memberSlotInput_${sIdx}" class="sr-file-input" multiple onchange="addMemberSplitFiles('${hub.escapeHtml(slotName)}', this.files); this.value='';">
         </div>
         <div class="staged-file-list">${pillsHtml}</div>
@@ -1011,7 +1644,18 @@ async function requestRemoteFileUrl(fileObj, fileId, fileName, fallbackUrl = '')
 
 async function resolveFileSource(fileObj, fileId, fileName, fallbackUrl = '') {
   const ext = getFileExt(fileName || fileObj?.name || '');
-  const mimeMap = { txt: 'text/plain; charset=utf-8', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'video/mp4' };
+  const mimeMap = {
+    txt: 'text/plain; charset=utf-8',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    m4a: 'audio/mp4',
+    webm: 'audio/webm',
+    ogg: 'audio/ogg',
+    mp4: 'video/mp4'
+  };
   const mime = fileObj?.mimeType || fileObj?.type || mimeMap[ext] || '';
 
   const localFileObj = localFileStore.get(fileId) || localFileStore.get((fileObj?.id || fileObj?.resourceId || fileObj?.fileId) || '') || null;
@@ -1161,7 +1805,7 @@ function buildFilesBySlotMap(files) {
 async function openFilePreviewModal(fileId, fileName, fallbackUrl = '', commentId = '') {
   if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const ext = getFileExt(fileName);
-  if (!PREVIEWABLE_EXTS.includes(ext)) return hub.showNotice('txt, jpg, png, mp3, wav, m4a, mp4 파일만 내장 미리보기를 지원합니다.', 'err');
+  if (!PREVIEWABLE_EXTS.includes(ext)) return hub.showNotice('txt, jpg, png, mp3, wav, m4a, webm, ogg, mp4 파일만 내장 미리보기를 지원합니다.', 'err');
   cleanupPreviewMedia();
 
   const modal = document.getElementById('filePreviewModal');
@@ -1196,7 +1840,7 @@ async function openFilePreviewModal(fileId, fileName, fallbackUrl = '', commentI
     bodyEl.innerHTML = resolved.url ? `<img src="${hub.escapeHtml(resolved.url)}" alt="${hub.escapeHtml(fileName)}" class="preview-img">` : '<div style="font-size:0.86rem; font-weight:800;">이미지를 표시할 소스를 찾지 못했습니다.</div>';
     return;
   }
-  if (['mp3', 'wav', 'm4a'].includes(ext)) {
+  if (['mp3', 'wav', 'm4a', 'webm', 'ogg'].includes(ext)) {
     if (!resolved.url) { bodyEl.innerHTML = '<div style="font-size:0.86rem; font-weight:800;">오디오 파일을 재생할 소스를 찾지 못했습니다.</div>'; return; }
     bodyEl.innerHTML = ''; bodyEl.appendChild(buildCustomAudioPlayer(resolved.url, fileName));
     return;
@@ -1282,17 +1926,10 @@ function triggerAppendPostFilePicker(postId, slotIdx = '') {
   document.getElementById(`appendPostFileInput_${postId}${slotIdx !== '' ? `_${slotIdx}` : ''}`)?.click();
 }
 
-async function onAppendPostFilesChange(inputEl, postId, slotName = '') {
-  if (isUiDemoUser()) {
-    inputEl.value = '';
-    return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
-  }
-  const files = Array.from(inputEl.files || []);
-  inputEl.value = '';
-  if (!files.length) return;
+async function appendFilesDirectlyToPost(postId, files, slotName = '') {
+  if (!files || !files.length) return;
   const post = sheetPosts.find((p) => p.id === postId);
   if (!post) return;
-
   try {
     const targetSlot = slotName || (post.memberSplit ? '공통' : '');
     const uploaded = await uploadFileListToStudy(files.map((f) => buildStagedEntry(f, targetSlot)), false, post.category || '본문추가');
@@ -1309,12 +1946,22 @@ async function onAppendPostFilesChange(inputEl, postId, slotName = '') {
   }
 }
 
-/* ==================== 질문 탭 4인 답변 · 개별 익명 피드백 파싱/저장/전체화면 팝업 ==================== */
+async function onAppendPostFilesChange(inputEl, postId, slotName = '') {
+  if (isUiDemoUser()) {
+    inputEl.value = '';
+    return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  }
+  const files = Array.from(inputEl.files || []);
+  inputEl.value = '';
+  await appendFilesDirectlyToPost(postId, files, slotName);
+}
+
+/* ==================== 질문 탭 4인 답변 (텍스트 + 첨부파일/녹음) · 개별 익명 피드백 · 크게 보기 팝업 ==================== */
 function parseQuestionPostData(post) {
   const answers = {};
   const feedbacks = {};
   QUESTION_MEMBERS.forEach((m) => {
-    answers[m] = { text: '', updatedAt: '', editor: '' };
+    answers[m] = { commentId: '', text: '', files: [], updatedAt: '', editor: '', authorId: '' };
     feedbacks[m] = [];
   });
   const generalComments = [];
@@ -1324,10 +1971,15 @@ function parseQuestionPostData(post) {
     const ansMatch = raw.match(Q_ANS_PREFIX_RE);
     if (ansMatch && QUESTION_MEMBERS.includes(ansMatch[1])) {
       const member = ansMatch[1];
+      const prevFiles = Array.isArray(answers[member]?.files) ? answers[member].files : [];
+      const curFiles = Array.isArray(c.files) ? c.files : [];
       answers[member] = {
+        commentId: c.id || '',
         text: String(ansMatch[2] || '').trim(),
+        files: curFiles.length ? curFiles : prevFiles,
         updatedAt: c.createdAt || '',
-        editor: c.isAnonymous ? '익명' : (c.author || c.authorId || '')
+        editor: c.isAnonymous ? '익명' : (c.author || c.authorId || ''),
+        authorId: c.authorId || ''
       };
       return;
     }
@@ -1352,6 +2004,92 @@ function parseQuestionPostData(post) {
   return { answers, feedbacks, generalComments };
 }
 
+function triggerQuestionAnswerFilePicker(postId, memberName) {
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  document.getElementById(`qAnsFileInput_${postId}_${memberName}`)?.click();
+}
+
+async function onQuestionAnswerFilesChange(inputEl, postId, memberName) {
+  if (isUiDemoUser()) {
+    inputEl.value = '';
+    return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  }
+  const files = Array.from(inputEl.files || []);
+  inputEl.value = '';
+  if (!files.length) return;
+
+  const key = `${postId}::${memberName}`;
+  if (activeQuestionEditors.has(key)) {
+    const cur = stagedQuestionAnswerFiles.get(key) || [];
+    stagedQuestionAnswerFiles.set(key, cur.concat(files.map((f) => buildStagedEntry(f, ''))));
+    renderFeed();
+    renderFeedOnly();
+    renderQuestionsOnly();
+  } else {
+    await attachFilesDirectlyToQuestionAnswer(postId, memberName, files);
+  }
+}
+
+function renameStagedQuestionAnswerFile(postId, memberName, idx) {
+  const key = `${postId}::${memberName}`;
+  const item = (stagedQuestionAnswerFiles.get(key) || [])[idx];
+  if (!item) return;
+  const next = prompt(`[${memberName}] 답변 첨부 파일 이름을 입력하세요:`, item.customName);
+  if (next !== null) {
+    item.customName = normalizeRenamedFileName(next, item.file.name);
+    renderFeed();
+    renderFeedOnly();
+    renderQuestionsOnly();
+  }
+}
+
+function removeStagedQuestionAnswerFile(postId, memberName, idx) {
+  const key = `${postId}::${memberName}`;
+  const cur = stagedQuestionAnswerFiles.get(key) || [];
+  cur.splice(idx, 1);
+  stagedQuestionAnswerFiles.set(key, cur);
+  renderFeed();
+  renderFeedOnly();
+  renderQuestionsOnly();
+}
+
+async function attachFilesDirectlyToQuestionAnswer(postId, memberName, files) {
+  const post = sheetPosts.find((p) => String(p.id) === String(postId));
+  if (!post || !files.length) return;
+
+  try {
+    const { answers } = parseQuestionPostData(post);
+    const prevAns = answers[memberName] || { commentId: '', text: '', files: [] };
+    const uploaded = await uploadFileListToStudy(files.map((f) => buildStagedEntry(f, '')), false, `질문답변:${memberName}`);
+    const mergedFiles = (prevAns.files || []).concat(uploaded);
+    const encodedText = `[[Q_ANS::${memberName}]] ${prevAns.text || ''}`;
+
+    if (hub.isGasConfigured()) {
+      const res = await hub.addComment({ postId, text: encodedText, isAnonymous: false, isSecret: false, files: mergedFiles });
+      if (!res?.ok) throw new Error(res?.error || '답변 파일 첨부에 실패했습니다.');
+      hub.showNotice(`${memberName} 답변에 파일 ${uploaded.length}건이 첨부되었습니다.`, 'ok');
+      await loadPostsFromSheet();
+    } else {
+      post.comments = Array.isArray(post.comments) ? post.comments : [];
+      post.comments.push({
+        id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        author: session.name,
+        authorId: session.userId,
+        text: encodedText,
+        isAnonymous: false,
+        isSecret: false,
+        canView: true,
+        files: mergedFiles,
+        createdAt: hub.formatNow()
+      });
+      hub.showNotice(`${memberName} 답변에 파일 ${uploaded.length}건이 첨부되었습니다.`, 'ok');
+      renderAllPostViews();
+    }
+  } catch (err) {
+    hub.showNotice(err?.message || '답변 파일 업로드 중 오류가 발생했습니다.', 'err');
+  }
+}
+
 function toggleQuestionAnswerExpand(postId, memberName, expand) {
   const key = `${postId}::${memberName}`;
   const nextState = typeof expand === 'boolean' ? expand : !expandedQuestionAnswers.has(key);
@@ -1362,13 +2100,120 @@ function toggleQuestionAnswerExpand(postId, memberName, expand) {
   renderQuestionsOnly();
 }
 
+function setQuestionModalFontSize(sizeKey) {
+  qModalFontSize = ['md', 'lg', 'xl'].includes(sizeKey) ? sizeKey : 'lg';
+  const bodyEl = document.getElementById('qAnsModalAnswerBody');
+  if (bodyEl) {
+    bodyEl.classList.remove('is-size-md', 'is-size-lg', 'is-size-xl');
+    bodyEl.classList.add(`is-size-${qModalFontSize}`);
+  }
+  document.getElementById('qModalFontMdBtn')?.classList.toggle('is-active', qModalFontSize === 'md');
+  document.getElementById('qModalFontLgBtn')?.classList.toggle('is-active', qModalFontSize === 'lg');
+  document.getElementById('qModalFontXlBtn')?.classList.toggle('is-active', qModalFontSize === 'xl');
+}
+
+function toggleQuestionModalPrompt() {
+  qModalPromptCollapsed = !qModalPromptCollapsed;
+  const wrap = document.getElementById('qAnsModalQuestionWrap');
+  if (wrap) wrap.style.display = qModalPromptCollapsed ? 'none' : 'flex';
+}
+
+function setQuestionModalSideTab(tabKey) {
+  qModalSideTab = ['all', 'fb', 'memo'].includes(tabKey) ? tabKey : 'all';
+  document.getElementById('qSideTabAll')?.classList.toggle('is-active', qModalSideTab === 'all');
+  document.getElementById('qSideTabFb')?.classList.toggle('is-active', qModalSideTab === 'fb');
+  document.getElementById('qSideTabMemo')?.classList.toggle('is-active', qModalSideTab === 'memo');
+
+  const fbPanel = document.getElementById('qModalSideFbPanel');
+  const memoPanel = document.getElementById('qModalSideMemoPanel');
+  const tempPanel = document.getElementById('qModalSideTempMemoPanel');
+  if (fbPanel) fbPanel.style.display = (qModalSideTab === 'all' || qModalSideTab === 'fb') ? 'flex' : 'none';
+  if (memoPanel) memoPanel.style.display = (qModalSideTab === 'all' || qModalSideTab === 'memo') ? 'flex' : 'none';
+  if (tempPanel) tempPanel.style.display = (qModalSideTab === 'all' || qModalSideTab === 'memo') ? 'flex' : 'none';
+}
+
+function renderQuestionModalMemos() {
+  const memoListEl = document.getElementById('qModalMemoList');
+  const tempListEl = document.getElementById('qModalTempMemoList');
+  const memoForm = document.getElementById('qModalMemoForm');
+  const tempForm = document.getElementById('qModalTempMemoForm');
+
+  if (isUiDemoUser()) {
+    if (memoForm) memoForm.style.display = 'none';
+    if (tempForm) tempForm.style.display = 'none';
+    if (memoListEl) memoListEl.innerHTML = `<div class="memo-item" style="font-size:0.78rem;"><strong>${UI_DEMO_MEMO_RESTRICTION_MSG}</strong></div>`;
+    if (tempListEl) tempListEl.innerHTML = `<div class="temp-memo-box" style="font-size:0.78rem;"><strong>${UI_DEMO_MEMO_RESTRICTION_MSG}</strong></div>`;
+    return;
+  }
+
+  if (memoForm) memoForm.style.display = 'flex';
+  if (tempForm) tempForm.style.display = 'flex';
+
+  if (memoListEl) {
+    memoListEl.innerHTML = userMemos.length
+      ? userMemos.map((m) => `
+          <div class="memo-item" style="padding:8px 9px; margin-bottom:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <strong style="font-size:0.8rem;">${hub.escapeHtml(m.title)}</strong>
+              <button type="button" class="btn sm red" style="padding:2px 6px; font-size:0.68rem;" onclick="deleteMemo('${m.id}')">삭제</button>
+            </div>
+            <div style="font-size:0.78rem; font-weight:600; white-space:pre-line;">${hub.escapeHtml(m.body)}</div>
+          </div>`).join('')
+      : '<div style="font-size:0.75rem; color:#666; font-weight:700;">저장된 개인 피드백 메모가 없습니다.</div>';
+  }
+
+  if (tempListEl) {
+    tempListEl.innerHTML = tempMemos.length
+      ? tempMemos.map((m) => `
+          <div class="temp-memo-box" style="padding:7px 9px; margin-bottom:6px;">
+            <div style="font-size:0.79rem; font-weight:700; white-space:pre-line;">${hub.escapeHtml(m.text)}</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <span style="font-size:0.67rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</span>
+              <button type="button" class="btn sm red" style="padding:2px 6px; font-size:0.68rem;" onclick="deleteTempMemo('${m.id}')">삭제</button>
+            </div>
+          </div>`).join('')
+      : '<div style="font-size:0.75rem; color:#666; font-weight:700;">작성된 임시 메모가 없습니다.</div>';
+  }
+}
+
+async function handleAddMemoFromModal(e) {
+  e.preventDefault();
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_MEMO_RESTRICTION_MSG, 'err');
+  const titleEl = document.getElementById('qModalMemoTitle');
+  const bodyEl = document.getElementById('qModalMemoBody');
+  const title = titleEl.value.trim();
+  const body = bodyEl.value.trim();
+  if (!title || !body) return;
+  userMemos.unshift({ id: `memo_${Date.now()}`, title, body, updatedAt: hub.formatNow() });
+  try { await saveScopedUserList('imyong2_memos', userMemos); } catch (_) {}
+  titleEl.value = '';
+  bodyEl.value = '';
+  hub.showNotice('개인 저장용 피드백 메모가 저장되었습니다.', 'ok');
+  renderMemos();
+  renderQuestionModalMemos();
+}
+
+async function handleAddTempMemoFromModal(e) {
+  e.preventDefault();
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_MEMO_RESTRICTION_MSG, 'err');
+  const input = document.getElementById('qModalTempMemoInput');
+  const text = input.value.trim();
+  if (!text) return;
+  tempMemos.unshift({ id: `tmemo_${Date.now()}`, text, updatedAt: hub.formatNow() });
+  try { await saveScopedUserList('imyong2_temp_memos', tempMemos); } catch (_) {}
+  input.value = '';
+  hub.showNotice('개인 임시 메모가 저장되었습니다.', 'ok');
+  renderTempMemos();
+  renderQuestionModalMemos();
+}
+
 function openQuestionAnswerModal(postId, memberName) {
   const post = sheetPosts.find((p) => String(p.id) === String(postId));
   if (!post) return;
   activeQuestionModalState = { postId: String(post.id), memberName: String(memberName) };
 
   const { answers, feedbacks } = parseQuestionPostData(post);
-  const ansObj = answers[memberName] || { text: '', updatedAt: '', editor: '' };
+  const ansObj = answers[memberName] || { commentId: '', text: '', files: [], updatedAt: '', editor: '', authorId: '' };
   const fbList = feedbacks[memberName] || [];
 
   const modal = document.getElementById('questionAnswerModal');
@@ -1377,6 +2222,8 @@ function openQuestionAnswerModal(postId, memberName) {
   const tabsEl = document.getElementById('qAnsModalMemberTabs');
   const questionEl = document.getElementById('qAnsModalQuestionText');
   const bodyEl = document.getElementById('qAnsModalAnswerBody');
+  const filesEl = document.getElementById('qAnsModalFiles');
+  const attachActionsEl = document.getElementById('qAnsModalAttachActions');
   const footerEl = document.getElementById('qAnsModalFooter');
   const fbCountEl = document.getElementById('qAnsModalFbCount');
   const fbListEl = document.getElementById('qAnsModalFeedbackList');
@@ -1390,9 +2237,9 @@ function openQuestionAnswerModal(postId, memberName) {
 
   if (tabsEl) {
     tabsEl.innerHTML = QUESTION_MEMBERS.map((m) => {
-      const hasAns = Boolean((answers[m]?.text || '').trim());
+      const hasContent = Boolean((answers[m]?.text || '').trim() || (answers[m]?.files || []).length);
       const activeCls = m === memberName ? 'is-active' : '';
-      return `<button type="button" class="btn sm ${activeCls}" onclick="openQuestionAnswerModal('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(m)}')">${hub.escapeHtml(m)}${hasAns ? '' : ' (미작성)'}</button>`;
+      return `<button type="button" class="btn sm ${activeCls}" onclick="openQuestionAnswerModal('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(m)}')">${hub.escapeHtml(m)}${hasContent ? '' : ' (미작성)'}</button>`;
     }).join('');
   }
 
@@ -1405,13 +2252,26 @@ function openQuestionAnswerModal(postId, memberName) {
     bodyEl.innerHTML = formatTextWithMentions(ansObj.text);
   } else {
     bodyEl.classList.add('is-empty');
-    bodyEl.textContent = `${memberName}의 답변이 아직 작성되지 않았습니다.`;
+    bodyEl.textContent = `${memberName}의 텍스트 답변이 아직 작성되지 않았습니다.`;
+  }
+
+if (attachActionsEl) {
+    attachActionsEl.innerHTML = !isUiDemoUser() ? `
+      <button type="button" class="custom-file-btn" style="padding:3px 9px; font-size:0.73rem;" onclick="triggerQuestionAnswerFilePicker('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">+ 파일 첨부</button>
+      <button type="button" class="custom-file-btn rec" style="padding:3px 9px; font-size:0.73rem;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${hub.escapeHtml(post.id)}', memberName: '${hub.escapeHtml(memberName)}' })">🎙️ 즉석 녹음</button>
+    ` : '';
+  }
+
+  if (filesEl) {
+    filesEl.innerHTML = (ansObj.files && ansObj.files.length)
+      ? renderFileChips(ansObj.files, post.id, ansObj.commentId || '', ansObj.authorId || post.authorId)
+      : '';
   }
 
   if (footerEl) {
     footerEl.textContent = ansObj.updatedAt
-      ? `최근 저장: ${ansObj.updatedAt} · 글자 수: ${ansObj.text.length}자`
-      : `글자 수: ${ansObj.text.length}자`;
+      ? `최근 저장: ${ansObj.updatedAt} · 글자 수: ${ansObj.text.length}자 · 첨부: ${(ansObj.files || []).length}건`
+      : `글자 수: ${ansObj.text.length}자 · 첨부: ${(ansObj.files || []).length}건`;
   }
 
   if (fbCountEl) {
@@ -1441,6 +2301,9 @@ function openQuestionAnswerModal(postId, memberName) {
     fbInputEl.placeholder = `${memberName} 답변에 대한 피드백을 작성하세요...`;
   }
 
+  setQuestionModalFontSize(qModalFontSize);
+  setQuestionModalSideTab(qModalSideTab);
+  renderQuestionModalMemos();
   modal.style.display = 'flex';
 }
 
@@ -1508,8 +2371,12 @@ async function handleAddQuestionFeedbackFromModal(e) {
 function toggleQuestionAnswerEditor(postId, memberName, open) {
   if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const key = `${postId}::${memberName}`;
-  if (open) activeQuestionEditors.add(key);
-  else activeQuestionEditors.delete(key);
+  if (open) {
+    activeQuestionEditors.add(key);
+  } else {
+    activeQuestionEditors.delete(key);
+    stagedQuestionAnswerFiles.delete(key);
+  }
   renderFeed();
   renderFeedOnly();
   renderQuestionsOnly();
@@ -1525,19 +2392,28 @@ async function handleSaveQuestionAnswer(postId, memberName) {
   const ta = document.getElementById(`qAnsTextarea_${postId}_${memberName}`);
   if (!ta) return;
   const answerText = ta.value.trim();
+  const key = `${postId}::${memberName}`;
+  const pendingEntries = stagedQuestionAnswerFiles.get(key) || [];
   const btn = document.getElementById(`qAnsSaveBtn_${postId}_${memberName}`);
   if (btn) btn.disabled = true;
 
   try {
+    const post = sheetPosts.find((p) => String(p.id) === String(postId));
+    const prevAns = post ? (parseQuestionPostData(post).answers[memberName] || { files: [] }) : { files: [] };
+    const uploadedFiles = pendingEntries.length
+      ? await uploadFileListToStudy(pendingEntries, false, `질문답변:${memberName}`)
+      : [];
+    const mergedFiles = (prevAns.files || []).concat(uploadedFiles);
     const encodedText = `[[Q_ANS::${memberName}]] ${answerText}`;
+
     if (hub.isGasConfigured()) {
-      const res = await hub.addComment({ postId, text: encodedText, isAnonymous: false, isSecret: false, files: [] });
+      const res = await hub.addComment({ postId, text: encodedText, isAnonymous: false, isSecret: false, files: mergedFiles });
       if (!res?.ok) throw new Error(res?.error || '답변 저장에 실패했습니다.');
-      activeQuestionEditors.delete(`${postId}::${memberName}`);
+      stagedQuestionAnswerFiles.delete(key);
+      activeQuestionEditors.delete(key);
       hub.showNotice(`${memberName} 답변이 저장되었습니다.`, 'ok');
       await loadPostsFromSheet();
     } else {
-      const post = sheetPosts.find((p) => p.id === postId);
       if (post) {
         post.comments = Array.isArray(post.comments) ? post.comments : [];
         post.comments.push({
@@ -1548,11 +2424,12 @@ async function handleSaveQuestionAnswer(postId, memberName) {
           isAnonymous: false,
           isSecret: false,
           canView: true,
-          files: [],
+          files: mergedFiles,
           createdAt: hub.formatNow()
         });
       }
-      activeQuestionEditors.delete(`${postId}::${memberName}`);
+      stagedQuestionAnswerFiles.delete(key);
+      activeQuestionEditors.delete(key);
       hub.showNotice(`${memberName} 답변이 저장되었습니다.`, 'ok');
       renderAllPostViews();
     }
@@ -1592,17 +2469,20 @@ function renderQuestionMembersSection(post, interactive = true) {
   return `
     <div class="q-members-wrap">
       <div class="q-members-header">
-        <span>멤버별 면접 답변 작성 및 개별 익명 피드백 (4인)</span>
-        <span style="font-size:0.72rem; font-weight:700; color:#444;">작성된 답변은 기본 접힘 상태이며 버튼을 눌러 펼칠 수 있습니다</span>
+        <span>멤버별 면접 답변 작성 · 첨부/녹음 및 개별 익명 피드백 (4인)</span>
+        <span style="font-size:0.72rem; font-weight:700; color:#444;">작성된 답변은 기본 접힘 상태이며 버튼을 눌러 펼치거나 크게 볼 수 있습니다</span>
       </div>
       <div class="q-members-grid">
         ${QUESTION_MEMBERS.map((memberName) => {
-          const ansObj = answers[memberName] || { text: '', updatedAt: '', editor: '' };
+          const ansObj = answers[memberName] || { commentId: '', text: '', files: [], updatedAt: '', editor: '', authorId: '' };
           const fbList = feedbacks[memberName] || [];
           const isMe = myName === memberName;
           const editorKey = `${post.id}::${memberName}`;
           const isEditing = interactive && activeQuestionEditors.has(editorKey);
           const isExpanded = expandedQuestionAnswers.has(editorKey);
+          const ansFiles = Array.isArray(ansObj.files) ? ansObj.files : [];
+          const hasAnyAnswer = Boolean(ansObj.text || ansFiles.length);
+          const stagedAnsEntries = stagedQuestionAnswerFiles.get(editorKey) || [];
 
           const fbListHtml = fbList.length
             ? fbList.map((fb) => `
@@ -1625,33 +2505,66 @@ function renderQuestionMembersSection(post, interactive = true) {
               <button type="submit" class="btn sm cyan" style="padding:4px 8px; font-size:0.73rem;">피드백</button>
             </form>` : '';
 
+          const hiddenFileInputHtml = interactive
+            ? `<input type="file" id="qAnsFileInput_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" class="sr-file-input" multiple onchange="onQuestionAnswerFilesChange(this, '${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">`
+            : '';
+
           let answerAreaHtml = '';
           if (isEditing) {
+            const stagedPillsHtml = stagedAnsEntries.map((entry, idx) => `
+              <span class="staged-file-pill">
+                <span>${hub.escapeHtml(entry.customName)}</span>
+                <button type="button" class="staged-file-rename" onclick="renameStagedQuestionAnswerFile('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', ${idx})">이름 지정</button>
+                <button type="button" class="staged-file-remove" onclick="removeStagedQuestionAnswerFile('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', ${idx})">✕</button>
+              </span>`).join('');
+
             answerAreaHtml = `
               <div style="display:flex; flex-direction:column; gap:6px;">
-                <textarea id="qAnsTextarea_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" rows="4" placeholder="${hub.escapeHtml(memberName)}의 면접 답변을 작성하세요..." style="font-size:0.83rem; padding:7px 9px;">${hub.escapeHtml(ansObj.text)}</textarea>
+                <div class="row-actions" style="gap:5px;">
+                  <button type="button" class="btn sm yellow" style="padding:3px 8px; font-size:0.72rem;" onclick="openOcrModal('q_answer', '${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">📷 OCR 입력</button>
+                  <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="triggerQuestionAnswerFilePicker('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">+ 파일 첨부</button>
+                  <button type="button" class="custom-file-btn rec" style="padding:3px 8px; font-size:0.72rem;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${hub.escapeHtml(post.id)}', memberName: '${hub.escapeHtml(memberName)}' })">🎙️ 즉석 녹음</button>
+                </div>
+                <textarea id="qAnsTextarea_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" rows="4" placeholder="${hub.escapeHtml(memberName)}의 면접 답변을 작성하거나 OCR·녹음을 추가하세요..." style="font-size:0.83rem; padding:7px 9px;">${hub.escapeHtml(ansObj.text)}</textarea>
+                ${stagedPillsHtml ? `<div class="staged-file-list">${stagedPillsHtml}</div>` : ''}
+                ${ansFiles.length ? renderFileChips(ansFiles, post.id, ansObj.commentId || '', ansObj.authorId || post.authorId) : ''}
                 <div class="row-actions" style="justify-content:flex-end;">
                   <button type="button" class="btn sm" onclick="toggleQuestionAnswerEditor('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', false)">취소</button>
                   <button type="button" class="btn sm green" id="qAnsSaveBtn_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" onclick="handleSaveQuestionAnswer('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">답변 저장</button>
                 </div>
               </div>`;
-          } else if (!ansObj.text) {
+          } else if (!hasAnyAnswer) {
             answerAreaHtml = `
-              <div class="q-member-answer-text is-empty">아직 작성된 답변이 없습니다. 우측 상단 버튼으로 답변을 작성해 주세요.</div>`;
+              <div class="q-member-answer-text is-empty">아직 작성된 답변이 없습니다. 답변을 작성하거나 파일·녹음을 바로 첨부해 주세요.</div>
+              ${interactive ? `
+                <div class="row-actions" style="gap:5px;">
+                  <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.71rem;" onclick="triggerQuestionAnswerFilePicker('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">+ 파일 첨부</button>
+                  <button type="button" class="custom-file-btn rec" style="padding:3px 8px; font-size:0.71rem;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${hub.escapeHtml(post.id)}', memberName: '${hub.escapeHtml(memberName)}' })">🎙️ 즉석 녹음</button>
+                </div>` : ''}`;
           } else if (!isExpanded) {
             answerAreaHtml = `
               <div class="q-answer-collapsed-box">
-                <span style="font-size:0.78rem; font-weight:800; color:#333;">작성된 답변이 접혀 있습니다 (${ansObj.text.length}자)</span>
-                <button type="button" class="btn sm cyan" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">▼ 답변 펼치기</button>
+                <span style="font-size:0.77rem; font-weight:800; color:#333;">답변 접힘 (${ansObj.text.length}자 · 첨부 ${ansFiles.length}건)</span>
+                <div class="row-actions" style="gap:5px;">
+                  <button type="button" class="btn sm cyan" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">▼ 답변 펼치기</button>
+                  <button type="button" class="icon-btn fullscreen" title="답변 크게 보기 (팝업)" aria-label="답변 크게 보기 (팝업)" onclick="openQuestionAnswerModal('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">${getFullscreenIconSvg()}</button>
+                </div>
               </div>
               ${ansObj.updatedAt ? `<div style="font-size:0.68rem; color:#555; font-weight:700; text-align:right;">최근 저장: ${hub.escapeHtml(ansObj.updatedAt)}</div>` : ''}`;
           } else {
             answerAreaHtml = `
               <div class="q-answer-toolbar">
                 <button type="button" class="btn sm" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', false)">▲ 답변 접기</button>
-                <button type="button" class="icon-btn fullscreen" title="답변 크게 보기 (팝업)" aria-label="답변 크게 보기 (팝업)" onclick="openQuestionAnswerModal('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">${getFullscreenIconSvg()}</button>
+                <div class="row-actions" style="gap:4px;">
+                  ${interactive ? `
+                    <button type="button" class="custom-file-btn" style="padding:2px 7px; font-size:0.7rem;" onclick="triggerQuestionAnswerFilePicker('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">+ 파일</button>
+                    <button type="button" class="custom-file-btn rec" style="padding:2px 7px; font-size:0.7rem;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${hub.escapeHtml(post.id)}', memberName: '${hub.escapeHtml(memberName)}' })">🎙️ 녹음</button>
+                  ` : ''}
+                  <button type="button" class="icon-btn fullscreen" title="답변 크게 보기 (팝업)" aria-label="답변 크게 보기 (팝업)" onclick="openQuestionAnswerModal('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">${getFullscreenIconSvg()}</button>
+                </div>
               </div>
-              <div class="q-member-answer-text">${formatTextWithMentions(ansObj.text)}</div>
+              ${ansObj.text ? `<div class="q-member-answer-text">${formatTextWithMentions(ansObj.text)}</div>` : ''}
+              ${ansFiles.length ? renderFileChips(ansFiles, post.id, ansObj.commentId || '', ansObj.authorId || post.authorId) : ''}
               ${ansObj.updatedAt ? `<div style="font-size:0.68rem; color:#555; font-weight:700; text-align:right;">최근 저장: ${hub.escapeHtml(ansObj.updatedAt)}</div>` : ''}`;
           }
 
@@ -1661,15 +2574,15 @@ function renderQuestionMembersSection(post, interactive = true) {
                 <div class="row-actions" style="gap:5px;">
                   <span class="member-slot-badge">${hub.escapeHtml(memberName)}</span>
                   ${isMe ? '<span class="pill study" style="padding:1px 6px; font-size:0.68rem;">내 칸</span>' : ''}
-                  ${ansObj.text
+                  ${hasAnyAnswer
                     ? '<span class="pill" style="padding:1px 6px; font-size:0.68rem; background:var(--green);">답변 완료</span>'
                     : '<span class="pill anon" style="padding:1px 6px; font-size:0.68rem;">미작성</span>'}
                 </div>
                 ${interactive && !isEditing
-                  ? `<button type="button" class="btn sm ${ansObj.text ? 'yellow' : 'green'}" style="padding:3px 8px; font-size:0.72rem;" onclick="toggleQuestionAnswerEditor('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">${ansObj.text ? '답변 수정' : '답변 작성'}</button>`
+                  ? `<button type="button" class="btn sm ${hasAnyAnswer ? 'yellow' : 'green'}" style="padding:3px 8px; font-size:0.72rem;" onclick="toggleQuestionAnswerEditor('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">${hasAnyAnswer ? '답변 수정' : '답변 작성'}</button>`
                   : ''}
               </div>
-
+              ${hiddenFileInputHtml}
               ${answerAreaHtml}
 
               <div class="q-member-fb-box">
@@ -1697,6 +2610,7 @@ async function loadPostsFromSheet() {
     container.innerHTML = '<div class="post-card">아직 등록된 게시물이 없습니다. 위 폼에서 첫 게시물을 작성해 보세요.</div>';
     document.getElementById('feedOnlyList').innerHTML = '<div class="post-card">표시할 피드 게시물이 없습니다.</div>';
     renderQuestionsOnly();
+    updateUnansweredNotificationUI();
     return renderMyFeedback();
   }
   try {
@@ -1840,13 +2754,24 @@ function renderPostFilesSection(post, showAppendControls = true) {
   const hasSlotData = Boolean(post.memberSplit || post.files?.some((f) => Boolean(f.slot)));
   if (!hasSlotData) {
     const filesHtml = renderFileChips(post.files, post.id, '', post.authorId);
-    const appendHtml = showAppendControls ? `<div class="post-append-box"><button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="triggerAppendPostFilePicker('${post.id}')">+ 본문에 파일 추가</button><input type="file" id="appendPostFileInput_${post.id}" class="sr-file-input" multiple onchange="onAppendPostFilesChange(this, '${post.id}')"><span style="font-size:0.71rem; color:#444; font-weight:700;">스터디원 누구나 본문 파일 추가 가능 · 본인 업로드 파일 이름 수정·삭제 가능</span></div>` : '';
+    const appendHtml = showAppendControls ? `
+      <div class="post-append-box">
+        <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="triggerAppendPostFilePicker('${post.id}')">+ 본문에 파일 추가</button>
+        <button type="button" class="custom-file-btn rec" style="padding:3px 8px; font-size:0.72rem;" onclick="openVoiceRecorderModal({ targetType: 'post_append', postId: '${post.id}' })">🎙️ 본문에 녹음 추가</button>
+        <input type="file" id="appendPostFileInput_${post.id}" class="sr-file-input" multiple onchange="onAppendPostFilesChange(this, '${post.id}')">
+        <span style="font-size:0.71rem; color:#444; font-weight:700;">누구나 본문 파일·녹음 추가 가능 · 본인 업로드 파일 이름 수정·삭제 가능</span>
+      </div>` : '';
     return `${filesHtml}${appendHtml}`;
   }
   const slotMap = post.filesBySlot || buildFilesBySlotMap(post.files || []);
   return `<div class="member-slots-grid">${MEMBER_SPLIT_SLOTS.map((slotName, sIdx) => {
     const slotFiles = slotMap[slotName] || [];
-    const addBtn = showAppendControls ? `<button type="button" class="custom-file-btn" style="padding:2px 7px; font-size:0.7rem;" onclick="triggerAppendPostFilePicker('${post.id}', ${sIdx})">+ 추가</button><input type="file" id="appendPostFileInput_${post.id}_${sIdx}" class="sr-file-input" multiple onchange="onAppendPostFilesChange(this, '${post.id}', '${hub.escapeHtml(slotName)}')">` : '';
+    const addBtn = showAppendControls ? `
+      <div class="row-actions" style="gap:4px;">
+        <button type="button" class="custom-file-btn" style="padding:2px 7px; font-size:0.7rem;" onclick="triggerAppendPostFilePicker('${post.id}', ${sIdx})">+ 추가</button>
+        <button type="button" class="custom-file-btn rec" style="padding:2px 7px; font-size:0.7rem;" onclick="openVoiceRecorderModal({ targetType: 'post_append', postId: '${post.id}', slotName: '${hub.escapeHtml(slotName)}' })">🎙️ 녹음</button>
+      </div>
+      <input type="file" id="appendPostFileInput_${post.id}_${sIdx}" class="sr-file-input" multiple onchange="onAppendPostFilesChange(this, '${post.id}', '${hub.escapeHtml(slotName)}')">` : '';
     return `<div class="member-slot-box ${slotName === '공통' ? 'is-common' : ''}"><div class="member-slot-head"><span class="member-slot-badge">${hub.escapeHtml(slotName)}</span>${addBtn}</div>${slotFiles.length ? renderFileChips(slotFiles, post.id, '', post.authorId) : '<div style="font-size:0.72rem; color:#666; font-weight:700;">파일 없음</div>'}</div>`;
   }).join('')}</div>`;
 }
@@ -1872,7 +2797,12 @@ function buildPostCardHtml(post, showCommentForm = true) {
       <label class="chk-label"><input type="checkbox" class="chk-anon"><span>익명</span></label>
       <label class="chk-label"><input type="checkbox" class="chk-secret"><span>비밀댓글</span></label>
       <button type="submit" class="btn sm cyan">등록</button>
-      <div class="comment-file-row"><button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="triggerCommentFilePicker('${post.id}')">+ 댓글 파일 선택</button><input type="file" id="commentFileInput_${post.id}" class="sr-file-input" multiple onchange="onCommentFilesChange(this, '${post.id}')"><div class="staged-file-list" id="stagedCommentFiles_${post.id}"></div></div>
+      <div class="comment-file-row">
+        <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="triggerCommentFilePicker('${post.id}')">+ 댓글 파일 선택</button>
+        <button type="button" class="custom-file-btn rec" style="padding:3px 8px; font-size:0.72rem;" onclick="openVoiceRecorderModal({ targetType: 'comment', postId: '${post.id}' })">🎙️ 댓글 녹음</button>
+        <input type="file" id="commentFileInput_${post.id}" class="sr-file-input" multiple onchange="onCommentFilesChange(this, '${post.id}')">
+        <div class="staged-file-list" id="stagedCommentFiles_${post.id}"></div>
+      </div>
     </form>
     <div class="mention-suggest-bar" id="mentionBar_${post.id}"></div>` : '';
 
@@ -2083,14 +3013,16 @@ async function deleteMemo(id) {
 
 function renderMemos() {
   const container = document.getElementById('memoList');
-  if (!container) return;
-  if (isUiDemoUser()) {
-    container.innerHTML = `<div class="memo-item"><strong>${UI_DEMO_MEMO_RESTRICTION_MSG}</strong></div>`;
-    return;
+  if (container) {
+    if (isUiDemoUser()) {
+      container.innerHTML = `<div class="memo-item"><strong>${UI_DEMO_MEMO_RESTRICTION_MSG}</strong></div>`;
+    } else {
+      container.innerHTML = userMemos.length
+        ? userMemos.map((m) => `<div class="memo-item"><div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><div><span class="pill anon">개인 저장용</span><strong style="margin-left:4px;">${hub.escapeHtml(m.title)}</strong></div><button type="button" class="btn sm red" onclick="deleteMemo('${m.id}')">삭제</button></div><div style="font-size:0.82rem; font-weight:600; white-space:pre-line;">${hub.escapeHtml(m.body)}</div><div style="font-size:0.72rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</div></div>`).join('')
+        : '<div class="memo-item">저장된 개인 피드백 메모가 없습니다.</div>';
+    }
   }
-  container.innerHTML = userMemos.length
-    ? userMemos.map((m) => `<div class="memo-item"><div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><div><span class="pill anon">개인 저장용</span><strong style="margin-left:4px;">${hub.escapeHtml(m.title)}</strong></div><button type="button" class="btn sm red" onclick="deleteMemo('${m.id}')">삭제</button></div><div style="font-size:0.82rem; font-weight:600; white-space:pre-line;">${hub.escapeHtml(m.body)}</div><div style="font-size:0.72rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</div></div>`).join('')
-    : '<div class="memo-item">저장된 개인 피드백 메모가 없습니다.</div>';
+  if (activeQuestionModalState) renderQuestionModalMemos();
 }
 
 async function loadTempMemosFromSheet() {
@@ -2143,14 +3075,16 @@ async function clearAllTempMemos() {
 
 function renderTempMemos() {
   const container = document.getElementById('tempMemoList');
-  if (!container) return;
-  if (isUiDemoUser()) {
-    container.innerHTML = `<div class="temp-memo-box" style="font-size:0.8rem;"><strong>${UI_DEMO_MEMO_RESTRICTION_MSG}</strong></div>`;
-    return;
+  if (container) {
+    if (isUiDemoUser()) {
+      container.innerHTML = `<div class="temp-memo-box" style="font-size:0.8rem;"><strong>${UI_DEMO_MEMO_RESTRICTION_MSG}</strong></div>`;
+    } else {
+      container.innerHTML = tempMemos.length
+        ? tempMemos.map((m) => `<div class="temp-memo-box"><div style="font-size:0.84rem; font-weight:700; white-space:pre-line;">${hub.escapeHtml(m.text)}</div><div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="font-size:0.7rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</span><button type="button" class="btn sm red" onclick="deleteTempMemo('${m.id}')">삭제</button></div></div>`).join('')
+        : '<div class="temp-memo-box" style="font-size:0.8rem; color:#555;">작성된 개인 임시 메모가 없습니다.</div>';
+    }
   }
-  container.innerHTML = tempMemos.length
-    ? tempMemos.map((m) => `<div class="temp-memo-box"><div style="font-size:0.84rem; font-weight:700; white-space:pre-line;">${hub.escapeHtml(m.text)}</div><div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="font-size:0.7rem; color:#555;">${hub.escapeHtml(m.updatedAt || '')}</span><button type="button" class="btn sm red" onclick="deleteTempMemo('${m.id}')">삭제</button></div></div>`).join('')
-    : '<div class="temp-memo-box" style="font-size:0.8rem; color:#555;">작성된 개인 임시 메모가 없습니다.</div>';
+  if (activeQuestionModalState) renderQuestionModalMemos();
 }
 
 /* ==================== 타이머 · 스톱워치 ==================== */
