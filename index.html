@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>임용 2차 대비 스터디 // LibTEACHER+< / Imyong_Study/title>
+  <title>임용 2차 대비 스터디 // LibTEACHER+</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="common.css">
   <style>
@@ -224,111 +224,19 @@
     }
     .q-fb-form { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
 
-    /* 답변 크게 보기 팝업 전용 스타일 (레이아웃 깨짐 방지 및 피드백 동시 표시) */
-    .q-modal-card {
-      max-width: 1140px;
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      max-height: 92vh;
-      overflow: hidden;
-    }
-    .q-modal-header {
-      flex-shrink: 0;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      border-bottom: 2px solid #111;
-      padding-bottom: 10px;
-    }
-    .q-modal-tabs {
-      flex-shrink: 0;
-    }
-    .q-modal-body-grid {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow-y: auto;
-      display: grid;
-      grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.95fr);
-      gap: 14px;
-      align-items: start;
-      padding-right: 2px;
-    }
-    @media (max-width: 860px) {
-      .q-modal-body-grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-    }
-    .q-modal-main-col,
-    .q-modal-fb-col {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 0;
-    }
+    /* 답변 크게 보기 팝업 전용 스타일 */
     .q-modal-question-ref {
-      flex-shrink: 0;
-      background: #fffbe0;
-      border: 2px solid var(--black);
-      padding: 10px 13px;
-      font-size: 0.9rem;
-      font-weight: 700;
-      white-space: pre-line;
-      overflow-wrap: anywhere;
-      word-break: keep-all;
-      line-height: 1.55;
+      background: #fffbe0; border: 2px solid var(--black); padding: 10px 13px;
+      font-size: 0.9rem; font-weight: 700; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5;
     }
     .q-modal-answer-large {
-      flex-shrink: 0;
-      background: var(--bg-subtle);
-      border: 2px solid var(--black);
-      box-shadow: var(--shadow-sm);
-      padding: 18px 20px;
-      font-size: clamp(1.16rem, 2.1vw, 1.45rem);
-      font-weight: 700;
-      line-height: 1.65;
-      white-space: pre-line;
-      overflow-wrap: anywhere;
-      word-break: keep-all;
-      color: var(--black);
+      background: var(--bg-subtle); border: 2px solid var(--black); box-shadow: var(--shadow-sm);
+      padding: 20px 22px; font-size: clamp(1.22rem, 2.5vw, 1.55rem); font-weight: 700;
+      line-height: 1.85; white-space: pre-line; overflow-wrap: anywhere; color: var(--black);
       min-height: 180px;
     }
     .q-modal-answer-large.is-empty {
-      color: #666;
-      font-size: 1rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-    }
-    .q-modal-fb-panel {
-      flex-shrink: 0;
-      background: #fff;
-      border: 2px solid var(--black);
-      box-shadow: var(--shadow-sm);
-      padding: 13px;
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-      min-width: 0;
-    }
-    .q-modal-fb-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      max-height: 36vh;
-      overflow-y: auto;
-      padding-right: 2px;
-    }
-    .q-modal-fb-form {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      border-top: 2px solid var(--black);
-      padding-top: 9px;
+      color: #666; font-size: 1.05rem; display: flex; align-items: center; justify-content: center; text-align: center;
     }
 
     .attached-files-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
@@ -396,7 +304,6 @@
     .nb-mute-btn.is-muted { background: #ff8787; }
     .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(17, 17, 17, 0.86); align-items: center; justify-content: center; padding: 14px; }
     .modal-card { background: #fff; border: 4px solid #111; box-shadow: 10px 10px 0 #111; width: 100%; max-height: 92vh; overflow-y: auto; }
-    .modal-card.q-modal-card { overflow: hidden; }
 
     /* 모바일 전용 비율 및 입력칸 겹침/초과 방지 */
     @media (max-width: 640px) {
@@ -426,7 +333,7 @@
       .post-body { font-size: 0.86rem; }
       .composer-options > button[type="submit"] { width: 100%; }
       .modal-card { box-shadow: 6px 6px 0 #111; padding: 15px !important; }
-      .q-modal-answer-large { padding: 14px 15px; font-size: 1.12rem; line-height: 1.6; }
+      .q-modal-answer-large { padding: 14px 15px; font-size: 1.15rem; line-height: 1.75; }
       .page-wrap input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
       .page-wrap select,
       .page-wrap textarea,
@@ -761,44 +668,23 @@
     </div>
   </div>
 
-  <!-- 답변 크게 보기 (전체 화면 팝업 + 피드백 작성) 모달 -->
+  <!-- 답변 크게 보기 (전체 화면 팝업) 모달 -->
   <div id="questionAnswerModal" class="modal-backdrop" style="z-index:9998;" onclick="handleQuestionAnswerBackdropClick(event)">
-    <div class="modal-card q-modal-card">
-      <div class="q-modal-header">
+    <div class="modal-card" style="max-width:920px; padding:22px; display:flex; flex-direction:column; gap:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
         <div style="min-width:0;">
           <strong style="font-size:1.12rem; overflow-wrap:anywhere;" id="qAnsModalTitle">면접 답변 크게 보기</strong>
           <div style="font-size:0.78rem; font-weight:800; color:#555;" id="qAnsModalMeta"></div>
         </div>
         <button type="button" class="btn sm red" onclick="closeQuestionAnswerModal()">닫기</button>
       </div>
-      <div class="row-actions q-modal-tabs" id="qAnsModalMemberTabs"></div>
-      <div class="q-modal-body-grid">
-        <div class="q-modal-main-col">
-          <div style="display:flex; flex-direction:column; gap:4px;">
-            <span style="font-size:0.74rem; font-weight:900; color:#333;">Q. 면접 질문</span>
-            <div class="q-modal-question-ref" id="qAnsModalQuestionText"></div>
-          </div>
-          <div class="q-modal-answer-large" id="qAnsModalAnswerBody"></div>
-          <div style="font-size:0.76rem; font-weight:800; color:#555; text-align:right;" id="qAnsModalFooter"></div>
-        </div>
-
-        <div class="q-modal-fb-col">
-          <div class="q-modal-fb-panel">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <strong style="font-size:0.88rem;" id="qAnsModalFbCount">피드백 (0)</strong>
-              <span style="font-size:0.72rem; font-weight:700; color:#555;">실시간 반영</span>
-            </div>
-            <div class="q-modal-fb-list" id="qAnsModalFeedbackList"></div>
-            <form class="q-modal-fb-form" id="qAnsModalFeedbackForm" onsubmit="handleAddQuestionFeedbackFromModal(event)">
-              <textarea id="qAnsModalFbInput" rows="3" placeholder="답변에 대한 피드백을 작성하세요..." style="font-size:0.84rem; padding:8px 10px;" required></textarea>
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <label class="chk-label" style="font-size:0.78rem;"><input type="checkbox" id="qAnsModalFbAnon" checked><span>익명</span></label>
-                <button type="submit" class="btn sm cyan" id="qAnsModalFbSubmitBtn">피드백 등록</button>
-              </div>
-            </form>
-          </div>
-        </div>
+      <div class="row-actions" id="qAnsModalMemberTabs"></div>
+      <div style="display:flex; flex-direction:column; gap:4px;">
+        <span style="font-size:0.74rem; font-weight:900; color:#333;">Q. 면접 질문</span>
+        <div class="q-modal-question-ref" id="qAnsModalQuestionText"></div>
       </div>
+      <div class="q-modal-answer-large" id="qAnsModalAnswerBody"></div>
+      <div style="font-size:0.76rem; font-weight:800; color:#555; text-align:right;" id="qAnsModalFooter"></div>
     </div>
   </div>
 
