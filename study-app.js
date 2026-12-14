@@ -2163,4 +2163,62 @@ function updateClockDisplays() {
   const text = clockMode === 'timer' ? formatSec(remainingSec) : formatSec(stopwatchSec);
   const label = clockMode === 'timer' ? 'TIMER MODE' : 'STOPWATCH MODE';
   ['clockDisplay', 'modalClockDisplay'].forEach((id) => { document.getElementById(id).textContent = text; });
-  ['clockModeLabel', 'modalClockModeLabel'].forEach((id) => { document.getElementById(id).textContent
+  ['clockModeLabel', 'modalClockModeLabel'].forEach((id) => { document.getElementById(id).textContent = label; });
+  const btnText = clockRunning ? '일시정지' : '시작';
+  ['clockStartBtn', 'modalClockStartBtn'].forEach((id) => { document.getElementById(id).textContent = btnText; });
+}
+
+function setClockMode(mode) {
+  stopClockInterval();
+  clockMode = mode;
+  document.getElementById('modeTimerBtn').classList.toggle('is-active', mode === 'timer');
+  document.getElementById('modeStopwatchBtn').classList.toggle('is-active', mode === 'stopwatch');
+  document.getElementById('modalModeTimerBtn').classList.toggle('is-active', mode === 'timer');
+  document.getElementById('modalModeStopwatchBtn').classList.toggle('is-active', mode === 'stopwatch');
+  updateClockDisplays();
+}
+
+function setTimerMinutes(mins) {
+  stopClockInterval();
+  timerInitialSec = Math.round(Number(mins) * 60);
+  remainingSec = timerInitialSec;
+  setClockMode('timer');
+}
+
+function stopClockInterval() {
+  clockRunning = false;
+  if (clockInterval) { clearInterval(clockInterval); clockInterval = null; }
+  updateClockDisplays();
+}
+
+function toggleClockRun() {
+  if (clockRunning) return stopClockInterval();
+  if (clockMode === 'timer' && remainingSec <= 0) remainingSec = timerInitialSec;
+  clockRunning = true;
+  updateClockDisplays();
+  clockInterval = setInterval(() => {
+    if (clockMode === 'timer') {
+      remainingSec -= 1;
+      if (remainingSec <= 0) { remainingSec = 0; stopClockInterval(); hub.showNotice('타이머 시간이 종료되었습니다!', 'ok', 4000); }
+    } else { stopwatchSec += 1; }
+    updateClockDisplays();
+  }, 1000);
+}
+
+function resetClock() {
+  stopClockInterval();
+  if (clockMode === 'timer') remainingSec = timerInitialSec; else stopwatchSec = 0;
+  laps = [];
+  document.getElementById('lapList').innerHTML = '';
+  updateClockDisplays();
+}
+
+function recordLap() {
+  const stamp = clockMode === 'timer' ? formatSec(remainingSec) : formatSec(stopwatchSec);
+  laps.unshift(`#${laps.length + 1} · ${stamp}`);
+  document.getElementById('lapList').innerHTML = laps.map((l) => `<div>${hub.escapeHtml(l)}</div>`).join('');
+  hub.showNotice(`랩 기록: ${stamp}`, 'info', 1800);
+}
+
+function openBigClockModal() { document.getElementById('bigClockModal').style.display = 'flex'; updateClockDisplays(); }
+function closeBigClockModal() { document.getElementById('bigClockModal').style.display = 'none'; }
