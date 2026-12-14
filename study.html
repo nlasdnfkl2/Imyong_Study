@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="common.css">
   <style>
     *, *::before, *::after { box-sizing: border-box; }
-    html, body { max-width: 100%; overflow-x: hidden; }
+    html, body { max-width: 100%; overflow-x: clip; }
     .page-wrap { max-width: 1260px; width: 100%; margin: 0 auto; padding: 20px; position: relative; z-index: 1; }
 
     /* Grid/Flex 자식 입력칸이 폭을 뚫지 않도록 공통 방어 */
@@ -102,7 +102,32 @@
     .nav-card-desc { font-size: 0.72rem; font-weight: 700; color: #333; }
     .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr); gap: 20px; align-items: start; }
     .workspace-grid > div { min-width: 0; max-width: 100%; }
-    @media (max-width: 980px) { .workspace-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+
+    /* 우측 개인 메모 사이드바 스크롤 추적 (Sticky) */
+    .memo-sticky-col {
+      position: sticky;
+      top: 16px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding-right: 2px;
+    }
+    .memo-sticky-col > .panel {
+      margin-bottom: 0;
+    }
+
+    @media (max-width: 980px) {
+      .workspace-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+      .memo-sticky-col {
+        position: static;
+        max-height: none;
+        overflow-y: visible;
+        gap: 12px;
+        padding-right: 0;
+      }
+    }
     .panel-head {
       display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
       border-bottom: 2px solid var(--black); padding-bottom: 10px; margin-bottom: 14px;
@@ -191,10 +216,6 @@
       background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 8px 10px; min-height: 54px; line-height: 1.5;
     }
     .q-member-answer-text.is-empty { color: #777; font-size: 0.78rem; font-weight: 700; }
-    .q-member-answer-text.is-large-text {
-      font-size: 1.18rem; font-weight: 700; line-height: 1.72; padding: 12px 13px;
-      background: #fff; border-width: 2px; box-shadow: 2px 2px 0 var(--black);
-    }
     .q-member-fb-box {
       border-top: 1.5px dashed var(--black); padding-top: 7px; display: flex; flex-direction: column; gap: 5px;
     }
@@ -202,6 +223,21 @@
       font-size: 0.77rem; font-weight: 700; background: #f8f9fa; border: 1.5px solid #999; padding: 5px 7px; overflow-wrap: anywhere;
     }
     .q-fb-form { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+
+    /* 답변 크게 보기 팝업 전용 스타일 */
+    .q-modal-question-ref {
+      background: #fffbe0; border: 2px solid var(--black); padding: 10px 13px;
+      font-size: 0.9rem; font-weight: 700; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5;
+    }
+    .q-modal-answer-large {
+      background: var(--bg-subtle); border: 2px solid var(--black); box-shadow: var(--shadow-sm);
+      padding: 20px 22px; font-size: clamp(1.22rem, 2.5vw, 1.55rem); font-weight: 700;
+      line-height: 1.85; white-space: pre-line; overflow-wrap: anywhere; color: var(--black);
+      min-height: 180px;
+    }
+    .q-modal-answer-large.is-empty {
+      color: #666; font-size: 1.05rem; display: flex; align-items: center; justify-content: center; text-align: center;
+    }
 
     .attached-files-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
     .attached-file-chip { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 4px 8px; font-size: 0.75rem; font-weight: 800; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
@@ -216,9 +252,8 @@
     .icon-btn.rename:hover { background: var(--green); }
     .icon-btn.del { background: #ff8787; }
     .icon-btn.del:hover { background: #ff6b6b; }
-    .icon-btn.zoom { background: #fff; }
-    .icon-btn.zoom:hover { background: var(--yellow); }
-    .icon-btn.zoom.is-active { background: var(--yellow); }
+    .icon-btn.fullscreen { background: #fff; }
+    .icon-btn.fullscreen:hover { background: var(--yellow); }
     .icon-btn svg { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .post-append-box { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; padding-top: 8px; border-top: 1.5px dashed var(--black); }
     .comments-box { background: #fff; border: 2px solid var(--black); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; position: relative; min-width: 0; }
@@ -298,6 +333,7 @@
       .post-body { font-size: 0.86rem; }
       .composer-options > button[type="submit"] { width: 100%; }
       .modal-card { box-shadow: 6px 6px 0 #111; padding: 15px !important; }
+      .q-modal-answer-large { padding: 14px 15px; font-size: 1.15rem; line-height: 1.75; }
       .page-wrap input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
       .page-wrap select,
       .page-wrap textarea,
@@ -603,7 +639,7 @@
         </section>
       </div>
 
-      <div>
+      <div class="memo-sticky-col">
         <section class="panel">
           <div class="panel-head"><h2>피드백 메모 (개인 저장용)</h2><span style="font-size:0.75rem; font-weight:800;">개인 저장용 · 나만 보기</span></div>
           <div style="font-size:0.75rem; font-weight:700; color:#444; background:var(--bg-subtle); border:1.5px solid var(--black); padding:6px 8px; margin-bottom:10px; overflow-wrap:anywhere;">
@@ -629,6 +665,26 @@
           <div id="tempMemoList"></div>
         </section>
       </div>
+    </div>
+  </div>
+
+  <!-- 답변 크게 보기 (전체 화면 팝업) 모달 -->
+  <div id="questionAnswerModal" class="modal-backdrop" style="z-index:9998;" onclick="handleQuestionAnswerBackdropClick(event)">
+    <div class="modal-card" style="max-width:920px; padding:22px; display:flex; flex-direction:column; gap:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
+        <div style="min-width:0;">
+          <strong style="font-size:1.12rem; overflow-wrap:anywhere;" id="qAnsModalTitle">면접 답변 크게 보기</strong>
+          <div style="font-size:0.78rem; font-weight:800; color:#555;" id="qAnsModalMeta"></div>
+        </div>
+        <button type="button" class="btn sm red" onclick="closeQuestionAnswerModal()">닫기</button>
+      </div>
+      <div class="row-actions" id="qAnsModalMemberTabs"></div>
+      <div style="display:flex; flex-direction:column; gap:4px;">
+        <span style="font-size:0.74rem; font-weight:900; color:#333;">Q. 면접 질문</span>
+        <div class="q-modal-question-ref" id="qAnsModalQuestionText"></div>
+      </div>
+      <div class="q-modal-answer-large" id="qAnsModalAnswerBody"></div>
+      <div style="font-size:0.76rem; font-weight:800; color:#555; text-align:right;" id="qAnsModalFooter"></div>
     </div>
   </div>
 
@@ -666,7 +722,7 @@
     </div>
   </div>
 
-  <div id="bigClockModal" class="modal-backdrop" style="z-index:9998;">
+  <div id="bigClockModal" class="modal-backdrop" style="z-index:9996;">
     <div class="modal-card" style="max-width:780px; padding:24px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
         <div class="row-actions">
@@ -815,7 +871,6 @@
         window.renderCalendar();
       }
 
-      // 초기 비밀번호(생일) 로그인 시 강제 변경 모달 연결
       const params = new URLSearchParams(window.location.search);
       let forcePw = params.get('forcePw') === '1';
       try {
