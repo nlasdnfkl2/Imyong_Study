@@ -13,7 +13,6 @@ const UI_DEMO_RESTRICTION_MSG = 'UI 체험 모드로, 피드를 남기거나 볼
 const UI_DEMO_MEMO_RESTRICTION_MSG = 'UI 체험 모드로, 메모를 남기거나 볼 수 없습니다.';
 const activeQuestionEditors = new Set();
 const expandedQuestionAnswers = new Set();
-const largeTextQuestionAnswers = new Set();
 
 const localFileStore = new Map();
 let stagedPostFiles = [];
@@ -142,6 +141,15 @@ function ensureValidCalendarState() {
 window.addEventListener('DOMContentLoaded', () => {
   if (typeof renderCalendar === 'function') {
     renderCalendar();
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const qModal = document.getElementById('questionAnswerModal');
+    if (qModal && qModal.style.display === 'flex') closeQuestionAnswerModal();
+    const pModal = document.getElementById('filePreviewModal');
+    if (pModal && pModal.style.display === 'flex') closeFilePreviewModal();
   }
 });
 
@@ -767,11 +775,8 @@ function getActionIconSvg(type) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>`;
 }
 
-function getZoomIconSvg(isLarge) {
-  if (isLarge) {
-    return `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>`;
-  }
-  return `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>`;
+function getFullscreenIconSvg() {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><polyline points="21 15 21 21 15 21"></polyline><polyline points="3 9 3 3 9 3"></polyline></svg>`;
 }
 
 const buildStagedEntry = (file, slot = '') => ({ id: `staged_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, file, customName: file.name, slot });
@@ -1300,7 +1305,7 @@ async function onAppendPostFilesChange(inputEl, postId, slotName = '') {
   }
 }
 
-/* ==================== 질문 탭 4인 답변 · 개별 익명 피드백 파싱/저장 ==================== */
+/* ==================== 질문 탭 4인 답변 · 개별 익명 피드백 파싱/저장/전체화면 팝업 ==================== */
 function parseQuestionPostData(post) {
   const answers = {};
   const feedbacks = {};
@@ -1353,13 +1358,61 @@ function toggleQuestionAnswerExpand(postId, memberName, expand) {
   renderQuestionsOnly();
 }
 
-function toggleQuestionAnswerLargeText(postId, memberName) {
-  const key = `${postId}::${memberName}`;
-  if (largeTextQuestionAnswers.has(key)) largeTextQuestionAnswers.delete(key);
-  else largeTextQuestionAnswers.add(key);
-  renderFeed();
-  renderFeedOnly();
-  renderQuestionsOnly();
+function openQuestionAnswerModal(postId, memberName) {
+  const post = sheetPosts.find((p) => String(p.id) === String(postId));
+  if (!post) return;
+  const { answers } = parseQuestionPostData(post);
+  const ansObj = answers[memberName] || { text: '', updatedAt: '', editor: '' };
+
+  const modal = document.getElementById('questionAnswerModal');
+  const titleEl = document.getElementById('qAnsModalTitle');
+  const metaEl = document.getElementById('qAnsModalMeta');
+  const tabsEl = document.getElementById('qAnsModalMemberTabs');
+  const questionEl = document.getElementById('qAnsModalQuestionText');
+  const bodyEl = document.getElementById('qAnsModalAnswerBody');
+  const footerEl = document.getElementById('qAnsModalFooter');
+
+  if (!modal || !titleEl || !bodyEl) return;
+
+  titleEl.textContent = `${memberName} 면접 답변 크게 보기`;
+  metaEl.textContent = `${post.title || '임용 스터디'}${post.sessionRound ? ` · ${post.sessionRound}` : ''}`;
+
+  if (tabsEl) {
+    tabsEl.innerHTML = QUESTION_MEMBERS.map((m) => {
+      const hasAns = Boolean((answers[m]?.text || '').trim());
+      const activeCls = m === memberName ? 'is-active' : '';
+      return `<button type="button" class="btn sm ${activeCls}" onclick="openQuestionAnswerModal('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(m)}')">${hub.escapeHtml(m)}${hasAns ? '' : ' (미작성)'}</button>`;
+    }).join('');
+  }
+
+  if (questionEl) {
+    questionEl.innerHTML = formatTextWithMentions(post.content || '');
+  }
+
+  if (ansObj.text) {
+    bodyEl.classList.remove('is-empty');
+    bodyEl.innerHTML = formatTextWithMentions(ansObj.text);
+  } else {
+    bodyEl.classList.add('is-empty');
+    bodyEl.textContent = `${memberName}의 답변이 아직 작성되지 않았습니다.`;
+  }
+
+  if (footerEl) {
+    footerEl.textContent = ansObj.updatedAt
+      ? `최근 저장: ${ansObj.updatedAt} · 글자 수: ${ansObj.text.length}자`
+      : `글자 수: ${ansObj.text.length}자`;
+  }
+
+  modal.style.display = 'flex';
+}
+
+function closeQuestionAnswerModal() {
+  const modal = document.getElementById('questionAnswerModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function handleQuestionAnswerBackdropClick(e) {
+  if (e.target?.id === 'questionAnswerModal') closeQuestionAnswerModal();
 }
 
 function toggleQuestionAnswerEditor(postId, memberName, open) {
@@ -1484,7 +1537,6 @@ function renderQuestionMembersSection(post, interactive = true) {
           const editorKey = `${post.id}::${memberName}`;
           const isEditing = interactive && activeQuestionEditors.has(editorKey);
           const isExpanded = expandedQuestionAnswers.has(editorKey);
-          const isLargeText = largeTextQuestionAnswers.has(editorKey);
 
           const fbListHtml = fbList.length
             ? fbList.map((fb) => `
@@ -1524,16 +1576,19 @@ function renderQuestionMembersSection(post, interactive = true) {
             answerAreaHtml = `
               <div class="q-answer-collapsed-box">
                 <span style="font-size:0.78rem; font-weight:800; color:#333;">작성된 답변이 접혀 있습니다 (${ansObj.text.length}자)</span>
-                <button type="button" class="btn sm cyan" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">▼ 답변 펼치기</button>
+                <div class="row-actions" style="gap:5px;">
+                  <button type="button" class="btn sm cyan" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">▼ 답변 펼치기</button>
+                  <button type="button" class="icon-btn fullscreen" title="답변 크게 보기 (팝업)" aria-label="답변 크게 보기 (팝업)" onclick="openQuestionAnswerModal('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">${getFullscreenIconSvg()}</button>
+                </div>
               </div>
               ${ansObj.updatedAt ? `<div style="font-size:0.68rem; color:#555; font-weight:700; text-align:right;">최근 저장: ${hub.escapeHtml(ansObj.updatedAt)}</div>` : ''}`;
           } else {
             answerAreaHtml = `
               <div class="q-answer-toolbar">
                 <button type="button" class="btn sm" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', false)">▲ 답변 접기</button>
-                <button type="button" class="icon-btn zoom ${isLargeText ? 'is-active' : ''}" title="${isLargeText ? '답변 글자 기본 크기로' : '답변 글자 크게 보기'}" aria-label="${isLargeText ? '답변 글자 기본 크기로' : '답변 글자 크게 보기'}" aria-pressed="${isLargeText ? 'true' : 'false'}" onclick="toggleQuestionAnswerLargeText('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">${getZoomIconSvg(isLargeText)}</button>
+                <button type="button" class="icon-btn fullscreen" title="답변 크게 보기 (팝업)" aria-label="답변 크게 보기 (팝업)" onclick="openQuestionAnswerModal('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">${getFullscreenIconSvg()}</button>
               </div>
-              <div class="q-member-answer-text ${isLargeText ? 'is-large-text' : ''}">${formatTextWithMentions(ansObj.text)}</div>
+              <div class="q-member-answer-text">${formatTextWithMentions(ansObj.text)}</div>
               ${ansObj.updatedAt ? `<div style="font-size:0.68rem; color:#555; font-weight:700; text-align:right;">최근 저장: ${hub.escapeHtml(ansObj.updatedAt)}</div>` : ''}`;
           }
 
