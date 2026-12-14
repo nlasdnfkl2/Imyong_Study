@@ -6,9 +6,11 @@
   <title>임용 2차 대비 스터디 // LibTEACHER+</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
-    html, body { max-width: 100%; overflow-x: clip; }
+    html { max-width: 100%; }
+    body { max-width: 100%; overflow-x: hidden; }
     .page-wrap { max-width: 1260px; width: 100%; margin: 0 auto; padding: 20px; position: relative; z-index: 1; }
 
     /* Grid/Flex 자식 입력칸이 폭을 뚫지 않도록 공통 방어 */
@@ -41,10 +43,51 @@
     .topbar {
       background: var(--yellow); border: var(--border-thick); box-shadow: var(--shadow-lg);
       padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px;
+      position: relative; z-index: 30;
     }
     .topbar > div { min-width: 0; max-width: 100%; }
     .topbar-title { font-size: 1.35rem; font-weight: 900; letter-spacing: -0.02em; overflow-wrap: anywhere; }
     .topbar-sub { font-size: 0.8rem; font-weight: 800; color: #222; margin-top: 2px; overflow-wrap: anywhere; }
+
+    /* 미답변 질문 알림 버튼 & 팝오버 */
+    .notif-anchor { position: relative; display: inline-flex; }
+    .notif-bell-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #fff; color: var(--black);
+      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black);
+      padding: 5px 10px; font-family: inherit; font-size: 0.78rem; font-weight: 900; cursor: pointer;
+    }
+    .notif-bell-btn:hover { background: var(--cyan); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--black); }
+    .notif-bell-btn.has-unread { background: #fff0f3; }
+    .notif-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 20px; height: 20px; padding: 0 5px;
+      background: #ff4d4f; color: #fff; border: 1.5px solid var(--black);
+      font-size: 0.72rem; font-weight: 900; line-height: 1;
+    }
+    .notif-badge.is-zero { background: #e9ecef; color: #333; }
+    .unanswered-popover {
+      display: none; position: absolute; right: 0; top: calc(100% + 8px); z-index: 200;
+      width: min(410px, calc(100vw - 24px));
+      background: #fff; border: 3px solid var(--black); box-shadow: 8px 8px 0 var(--black);
+      padding: 13px; flex-direction: column; gap: 9px;
+    }
+    .unanswered-popover.is-open { display: flex; }
+    .unanswered-pop-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+      border-bottom: 2px solid var(--black); padding-bottom: 8px;
+    }
+    .unanswered-pop-list {
+      max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; padding-right: 2px;
+    }
+    .unanswered-item-btn {
+      width: 100%; text-align: left; background: var(--bg-subtle); color: var(--black);
+      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black);
+      padding: 9px 10px; font-family: inherit; cursor: pointer;
+      display: flex; flex-direction: column; gap: 4px; transition: background 0.1s ease, transform 0.1s ease;
+    }
+    .unanswered-item-btn:hover { background: #fff8c4; transform: translate(-1px, -1px); }
+
     .calendar-panel, .panel {
       background: #fff; border: var(--border-thick); box-shadow: var(--shadow-lg); padding: 18px 20px; margin-bottom: 18px; min-width: 0; max-width: 100%;
     }
@@ -100,29 +143,30 @@
     .nav-card-btn[data-view="timer"].is-active { background: var(--orange); }
     .nav-card-title { font-size: 0.94rem; font-weight: 900; }
     .nav-card-desc { font-size: 0.72rem; font-weight: 700; color: #333; }
-    .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr); gap: 20px; align-items: start; }
+    .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr); gap: 20px; align-items: start; position: relative; }
     .workspace-grid > div { min-width: 0; max-width: 100%; }
 
-    /* 우측 개인 메모 2종 부드러운 스크롤 추적 플로팅 컬럼 */
+    /* 우측 개인 메모 2종 부드러운 스크롤 추적 (Floating Follower) */
     .memo-sticky-col {
       position: relative;
-      will-change: transform;
       display: flex;
       flex-direction: column;
       gap: 18px;
-      padding-right: 2px;
+      will-change: transform;
     }
     .memo-sticky-col > .panel {
       margin-bottom: 0;
+      transition: box-shadow 0.2s ease;
+    }
+    .memo-sticky-col.is-following > .panel {
+      box-shadow: 8px 8px 0 var(--black);
     }
 
     @media (max-width: 980px) {
       .workspace-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
       .memo-sticky-col {
-        position: static;
         transform: none !important;
         gap: 12px;
-        padding-right: 0;
       }
     }
     .panel-head {
@@ -133,6 +177,10 @@
     .composer-row { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 140px) minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
     .composer-link-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
     @media (max-width: 680px) { .composer-row, .composer-link-row { grid-template-columns: minmax(0, 1fr); } }
+    .composer-tools-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
     .question-composer-hint {
       display: none; background: #e7f5ff; border: 2px solid var(--black); padding: 8px 11px; margin-bottom: 10px;
       font-size: 0.79rem; font-weight: 800; color: var(--black); overflow-wrap: anywhere;
@@ -159,17 +207,11 @@
     .member-slot-box.is-common .member-slot-badge { background: var(--yellow); }
     .custom-file-btn {
       display: inline-flex; align-items: center; gap: 5px; background: var(--yellow); color: var(--black);
-      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 5px 11px; font-family: inherit; font-size: 0.78rem; font-weight: 900; cursor: pointer;
+      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 5px 10px; font-family: inherit; font-size: 0.77rem; font-weight: 900; cursor: pointer;
     }
     .custom-file-btn:hover { background: var(--cyan); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--black); }
-    .custom-rec-btn {
-      display: inline-flex; align-items: center; gap: 5px; background: #ffd8d8; color: var(--black);
-      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 5px 11px; font-family: inherit; font-size: 0.78rem; font-weight: 900; cursor: pointer;
-    }
-    .custom-rec-btn:hover { background: #ff8787; transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--black); }
-    .rec-dot-mini {
-      display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e03131; border: 1px solid #111; flex-shrink: 0;
-    }
+    .custom-file-btn.rec { background: #ffc9c9; }
+    .custom-file-btn.rec:hover { background: #ff8787; }
     .staged-file-list { display: flex; flex-wrap: wrap; gap: 6px; }
     .staged-file-pill { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 2px solid var(--black); padding: 3px 8px; font-size: 0.75rem; font-weight: 800; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
     .staged-file-rename { background: var(--cyan); color: var(--black); border: 1.5px solid var(--black); font-family: inherit; font-size: 0.69rem; font-weight: 900; line-height: 1.1; padding: 2px 6px; cursor: pointer; }
@@ -221,9 +263,9 @@
       background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 8px 10px; min-height: 54px; line-height: 1.5;
     }
     .q-member-answer-text.is-empty { color: #777; font-size: 0.78rem; font-weight: 700; }
-    .q-member-files-box {
+    .q-member-attach-bar {
+      display: flex; flex-direction: column; gap: 5px;
       background: #f8f9fa; border: 1.5px solid var(--black); padding: 6px 8px;
-      display: flex; flex-direction: column; gap: 5px; min-width: 0;
     }
     .q-member-fb-box {
       border-top: 1.5px dashed var(--black); padding-top: 7px; display: flex; flex-direction: column; gap: 5px;
@@ -233,11 +275,11 @@
     }
     .q-fb-form { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
 
-    /* 답변 크게 보기 팝업 전용 스타일 (레이아웃 깨짐 완전 방지 + 피드백/메모/임시메모 스크롤 추적) */
+    /* 답변 크게 보기 팝업 (레이아웃 안정화 + 피드백/개인메모/임시메모 독립 스크롤 추적) */
     .q-modal-card {
-      max-width: 1340px;
-      width: 100%;
-      height: 92vh;
+      width: min(1360px, calc(100vw - 20px));
+      max-width: 1360px;
+      height: min(92vh, 940px);
       max-height: 92vh;
       padding: 18px 20px;
       display: flex;
@@ -255,52 +297,79 @@
       border-bottom: 2px solid #111;
       padding-bottom: 9px;
     }
-    .q-modal-tabs {
+    .q-modal-toolbar {
       flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
     }
     .q-modal-body-grid {
       flex: 1 1 auto;
       min-height: 0;
-      overflow-y: auto;
       display: grid;
-      grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
-      gap: 16px;
-      align-items: start;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      gap: 14px;
+      align-items: stretch;
+      overflow: hidden;
+    }
+    .q-modal-main-col {
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
       padding-right: 4px;
     }
-    @media (max-width: 940px) {
+    .q-modal-side-col {
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+    }
+    .q-modal-side-tabs {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: #fff;
+      border: 2px solid var(--black);
+      padding: 6px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    @media (max-width: 900px) {
       .q-modal-card {
         height: 94vh;
         max-height: 94vh;
+        padding: 13px !important;
       }
       .q-modal-body-grid {
-        grid-template-columns: minmax(0, 1fr);
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+        gap: 12px;
       }
-    }
-    .q-modal-main-col {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 0;
-    }
-    .q-modal-side-col {
-      position: sticky;
-      top: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 0;
-    }
-    @media (max-width: 940px) {
+      .q-modal-main-col,
       .q-modal-side-col {
-        position: static;
+        height: auto;
+        overflow-y: visible;
+        padding-right: 0;
       }
     }
     .q-modal-question-ref {
+      flex-shrink: 0;
       background: #fffbe0;
       border: 2px solid var(--black);
       padding: 10px 13px;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
       font-weight: 700;
       white-space: pre-line;
       overflow-wrap: anywhere;
@@ -308,20 +377,21 @@
       line-height: 1.55;
     }
     .q-modal-answer-large {
+      flex-shrink: 0;
       background: var(--bg-subtle);
       border: 2px solid var(--black);
       box-shadow: var(--shadow-sm);
       padding: 18px 20px;
-      font-size: 1.38rem;
+      font-size: 1.35rem;
       font-weight: 700;
       line-height: 1.68;
       white-space: pre-line;
       overflow-wrap: anywhere;
       word-break: keep-all;
       color: var(--black);
-      min-height: 200px;
+      min-height: 180px;
     }
-    .q-modal-answer-large.is-size-md { font-size: 1.12rem; line-height: 1.6; }
+    .q-modal-answer-large.is-size-md { font-size: 1.1rem; line-height: 1.62; }
     .q-modal-answer-large.is-size-lg { font-size: 1.38rem; line-height: 1.68; }
     .q-modal-answer-large.is-size-xl { font-size: 1.68rem; line-height: 1.72; }
     .q-modal-answer-large.is-empty {
@@ -333,83 +403,94 @@
       text-align: center;
     }
     .q-modal-side-panel {
+      flex-shrink: 0;
       background: #fff;
       border: 2px solid var(--black);
       box-shadow: var(--shadow-sm);
-      padding: 11px 12px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
       gap: 8px;
       min-width: 0;
     }
-    .q-modal-side-list {
+    .q-modal-fb-list {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      max-height: 18vh;
+      max-height: 240px;
       overflow-y: auto;
       padding-right: 2px;
     }
-    .q-modal-side-form {
+    .q-modal-fb-form {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      border-top: 1.5px dashed var(--black);
-      padding-top: 7px;
+      gap: 7px;
+      border-top: 2px solid var(--black);
+      padding-top: 8px;
     }
 
     /* 즉석 녹음기 모달 스타일 */
-    .rec-box {
+    .rec-status-box {
       background: var(--bg-subtle);
       border: 2px solid var(--black);
-      box-shadow: var(--shadow-sm);
-      padding: 16px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
       align-items: center;
+      gap: 10px;
       text-align: center;
     }
-    .rec-status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: #fff;
-      border: 2px solid var(--black);
-      padding: 3px 10px;
-      font-size: 0.78rem;
-      font-weight: 900;
-    }
-    .rec-status-pill.is-recording {
-      background: #ffe3e3;
-      color: #a61e4d;
-    }
     .rec-timer-digits {
-      font-size: 2.3rem;
+      font-size: 2.2rem;
       font-weight: 900;
       font-variant-numeric: tabular-nums;
       letter-spacing: 0.04em;
     }
-    .rec-meter-track {
+    .rec-meter-wrap {
+      width: 100%;
+      height: 16px;
+      background: #fff;
+      border: 2px solid var(--black);
+      overflow: hidden;
+    }
+    .rec-meter-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--green);
+      transition: width 0.06s linear;
+    }
+
+    /* OCR 모달 스타일 */
+    .ocr-preview-box {
+      background: var(--bg-subtle);
+      border: 2px dashed var(--black);
+      padding: 12px;
+      min-height: 130px;
+      max-height: 240px;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .ocr-preview-box img {
+      max-width: 100%;
+      max-height: 210px;
+      border: 2px solid var(--black);
+      object-fit: contain;
+    }
+    .ocr-progress-bar-wrap {
       width: 100%;
       height: 14px;
       background: #fff;
       border: 2px solid var(--black);
       overflow: hidden;
     }
-    .rec-meter-fill {
-      width: 0%;
+    .ocr-progress-bar-fill {
       height: 100%;
-      background: var(--green);
-      transition: width 0.08s linear;
-    }
-    .rec-review-box {
-      display: none;
-      flex-direction: column;
-      gap: 10px;
-      background: #fffbe0;
-      border: 2px solid var(--black);
-      padding: 13px;
+      width: 0%;
+      background: var(--cyan);
+      transition: width 0.15s ease;
     }
 
     .attached-files-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
@@ -506,7 +587,7 @@
       .post-title { font-size: 0.98rem; }
       .post-body { font-size: 0.86rem; }
       .composer-options > button[type="submit"] { width: 100%; }
-      .modal-card { box-shadow: 6px 6px 0 #111; padding: 14px !important; }
+      .modal-card { box-shadow: 6px 6px 0 #111; padding: 15px !important; }
       .q-modal-answer-large { padding: 14px 15px; font-size: 1.12rem; line-height: 1.6; }
       .page-wrap input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
       .page-wrap select,
@@ -590,6 +671,28 @@
         <div class="topbar-sub" id="sessionInfoText">세션 확인 중...</div>
       </div>
       <div class="row-actions">
+        <!-- 답변 안 한 질문 알림 버튼 + 개수 배지 + 드롭다운 -->
+        <div class="notif-anchor" id="unansweredNotifWrap">
+          <button type="button" class="notif-bell-btn" id="unansweredNotifBtn" onclick="toggleUnansweredPopover(event)" aria-label="답변 안 한 질문 모아보기">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+            <span>미답변 질문</span>
+            <span class="notif-badge is-zero" id="unansweredCountBadge">0</span>
+          </button>
+          <div class="unanswered-popover" id="unansweredPopover">
+            <div class="unanswered-pop-head">
+              <strong style="font-size:0.88rem;">답변 안 한 질문 모아보기</strong>
+              <div class="row-actions" style="gap:4px;">
+                <button type="button" class="btn sm is-active" id="unansTabMine" style="padding:2px 7px; font-size:0.72rem;" onclick="setUnansweredPopoverMode('mine')">내 미답변</button>
+                <button type="button" class="btn sm" id="unansTabAll" style="padding:2px 7px; font-size:0.72rem;" onclick="setUnansweredPopoverMode('all')">전체 미답변</button>
+              </div>
+            </div>
+            <div class="unanswered-pop-list" id="unansweredPopoverList"></div>
+          </div>
+        </div>
+
         <button type="button" class="btn sm" onclick="refreshAllData()">전체 새로고침</button>
         <button type="button" class="btn green sm" onclick="openPasswordModal(false)">비밀번호 변경</button>
         <button type="button" class="btn cyan sm" onclick="openBigClockModal()">큰 화면 타이머/스톱워치</button>
@@ -665,13 +768,13 @@
 
     <nav class="nav-strip" aria-label="주요 메뉴">
       <button type="button" class="nav-card-btn is-active" data-view="feed" onclick="switchView('feed', this)">
-        <span class="nav-card-title">1. 피드 작성·목록</span><span class="nav-card-desc">다중 파일·즉석 녹음·@멘션</span>
+        <span class="nav-card-title">1. 피드 작성·목록</span><span class="nav-card-desc">다중 파일·즉석 녹음·OCR·@멘션</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="feedonly" onclick="switchView('feedonly', this)">
         <span class="nav-card-title">2. 피드 모아보기</span><span class="nav-card-desc">피드 게시글·댓글만 집중 열람</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="questions" onclick="switchView('questions', this)">
-        <span class="nav-card-title">3. 질문만 모아보기</span><span class="nav-card-desc">면접 질문·4인 답변·녹음·피드백</span>
+        <span class="nav-card-title">3. 질문만 모아보기</span><span class="nav-card-desc">면접 질문·4인 답변·첨부/녹음</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="myfeedback" onclick="switchView('myfeedback', this)">
         <span class="nav-card-title">4. 내 피드백 모음</span><span class="nav-card-desc">받은·남긴·@멘션 피드백 링크</span>
@@ -705,7 +808,11 @@
               <input type="text" id="postTitle" placeholder="임용 스터디">
             </div>
             <div id="questionComposerHint" class="question-composer-hint">
-              [질문 탭 안내] 임용 면접 질문을 등록하면 질문 본문 첨부/녹음은 물론, 멤버 4명(양승민 · 박은정 · 이인혜 · 문태양) 각자의 답변 칸·파일/즉석 녹음·개별 익명 피드백 칸이 생성됩니다.
+              [질문 탭 안내] 임용 면접 질문을 등록하면 본문에 멤버 4명(양승민 · 박은정 · 이인혜 · 문태양) 각자의 답변 작성·파일/녹음 첨부 칸과 개별 익명 피드백 칸이 생성됩니다.
+            </div>
+            <div class="composer-tools-bar">
+              <span style="font-size:0.76rem; font-weight:800; color:#444;">문제지·필기 이미지를 텍스트로 변환하려면 OCR 입력을 사용하세요.</span>
+              <button type="button" class="btn sm cyan" onclick="openOcrModal('post')">📷 이미지 OCR 입력</button>
             </div>
             <textarea id="postContent" rows="3" placeholder="연습 내용, 질문, 공유할 생각을 입력하세요." required></textarea>
             <div class="composer-link-row">
@@ -715,10 +822,10 @@
 
             <div class="custom-dropzone" id="postDropzone">
               <div class="custom-dropzone-top">
-                <span style="font-size:0.8rem; font-weight:900; overflow-wrap:anywhere;">본문 파일 첨부 · 즉석 녹음 ('이름 지정'으로 수정 가능 · txt/jpg/png/mp3/wav/m4a/mp4 팝업 미리보기)</span>
+                <span style="font-size:0.8rem; font-weight:900; overflow-wrap:anywhere;">본문 파일·즉석 녹음 첨부 (기본 파일명 유지 · '이름 지정'으로 수정 가능 · 팝업 미리보기·재생)</span>
                 <div class="row-actions">
                   <button type="button" class="custom-file-btn" onclick="triggerPostFilePicker()">+ 파일 추가 선택</button>
-                  <button type="button" class="custom-rec-btn" onclick="openInstantRecorder({ type: 'post_composer' })"><span class="rec-dot-mini" aria-hidden="true"></span>즉석 녹음</button>
+                  <button type="button" class="custom-file-btn rec" onclick="openVoiceRecorderModal({ targetType: 'post' })">🎙️ 즉석 녹음</button>
                   <button type="button" class="btn sm" onclick="clearStagedPostFiles()">선택 비우기</button>
                 </div>
               </div>
@@ -728,7 +835,7 @@
 
             <div class="custom-dropzone" id="memberSplitDropzone" style="display:none; background:#eef7ff;">
               <div class="custom-dropzone-top">
-                <span style="font-size:0.8rem; font-weight:900; overflow-wrap:anywhere;">멤버 구분 첨부 · 즉석 녹음 (양승민 · 박은정 · 이인혜 · 문태양 · 공통 — 총 5개 칸으로 구분 저장)</span>
+                <span style="font-size:0.8rem; font-weight:900; overflow-wrap:anywhere;">멤버 구분 첨부 (양승민 · 박은정 · 이인혜 · 문태양 · 공통 — 총 5개 칸으로 파일·녹음 구분 저장)</span>
                 <button type="button" class="btn sm" onclick="clearAllMemberSplitFiles()">5칸 전체 비우기</button>
               </div>
               <div class="member-slots-grid" id="memberSplitSlotsGrid"></div>
@@ -763,7 +870,7 @@
 
         <section class="panel hidden-view" id="view-questions">
           <div class="panel-head">
-            <h2>질문만 모아보기 (임용 면접 질문 · 4인 답변 · 파일/즉석 녹음 & 익명 피드백)</h2>
+            <h2>질문만 모아보기 (임용 면접 질문 · 4인 답변 · 첨부/녹음 & 익명 피드백)</h2>
             <div class="row-actions">
               <button type="button" class="btn sm green" onclick="openQuestionComposer()">+ 새 면접 질문 작성</button>
               <button type="button" class="btn sm" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=&quot;feed&quot;]'))">전체 피드로</button>
@@ -814,7 +921,7 @@
         </section>
       </div>
 
-      <div class="memo-sticky-col" id="memoStickyCol">
+      <div class="memo-sticky-col" id="memoFloatingCol">
         <section class="panel">
           <div class="panel-head"><h2>피드백 메모 (개인 저장용)</h2><span style="font-size:0.75rem; font-weight:800;">개인 저장용 · 나만 보기</span></div>
           <div style="font-size:0.75rem; font-weight:700; color:#444; background:var(--bg-subtle); border:1.5px solid var(--black); padding:6px 8px; margin-bottom:10px; overflow-wrap:anywhere;">
@@ -843,7 +950,7 @@
     </div>
   </div>
 
-  <!-- 답변 크게 보기 (전체 화면 팝업 + 피드백 / 개인 메모 / 임시 메모 스크롤 추적) 모달 -->
+  <!-- 답변 크게 보기 (전체 화면 팝업 + 피드백 / 개인 메모 / 임시 메모 동시 추적) 모달 -->
   <div id="questionAnswerModal" class="modal-backdrop" style="z-index:9998;" onclick="handleQuestionAnswerBackdropClick(event)">
     <div class="modal-card q-modal-card">
       <div class="q-modal-header">
@@ -851,121 +958,179 @@
           <strong style="font-size:1.12rem; overflow-wrap:anywhere;" id="qAnsModalTitle">면접 답변 크게 보기</strong>
           <div style="font-size:0.78rem; font-weight:800; color:#555;" id="qAnsModalMeta"></div>
         </div>
-        <div class="row-actions">
-          <span style="font-size:0.74rem; font-weight:900;">글자 크기:</span>
-          <button type="button" class="btn sm" data-qfont="md" onclick="setQuestionModalFontSize('md')">보통</button>
-          <button type="button" class="btn sm is-active" data-qfont="lg" onclick="setQuestionModalFontSize('lg')">크게</button>
-          <button type="button" class="btn sm" data-qfont="xl" onclick="setQuestionModalFontSize('xl')">특대</button>
+        <div class="row-actions" style="gap:6px;">
+          <button type="button" class="btn sm" id="qModalFontMdBtn" onclick="setQuestionModalFontSize('md')">보통</button>
+          <button type="button" class="btn sm is-active" id="qModalFontLgBtn" onclick="setQuestionModalFontSize('lg')">크게</button>
+          <button type="button" class="btn sm" id="qModalFontXlBtn" onclick="setQuestionModalFontSize('xl')">특대</button>
           <button type="button" class="btn sm red" onclick="closeQuestionAnswerModal()">닫기</button>
         </div>
       </div>
 
-      <div class="row-actions q-modal-tabs" id="qAnsModalMemberTabs"></div>
+      <div class="q-modal-toolbar">
+        <div class="row-actions" id="qAnsModalMemberTabs"></div>
+        <button type="button" class="btn sm yellow" id="qAnsModalToggleQBtn" onclick="toggleQuestionModalPrompt()">질문 접기/펼치기</button>
+      </div>
 
       <div class="q-modal-body-grid">
         <div class="q-modal-main-col">
-          <div style="display:flex; flex-direction:column; gap:4px;">
+          <div id="qAnsModalQuestionWrap" style="display:flex; flex-direction:column; gap:4px; flex-shrink:0;">
             <span style="font-size:0.74rem; font-weight:900; color:#333;">Q. 면접 질문</span>
             <div class="q-modal-question-ref" id="qAnsModalQuestionText"></div>
           </div>
+
           <div class="q-modal-answer-large is-size-lg" id="qAnsModalAnswerBody"></div>
-          <div id="qAnsModalFilesArea" style="display:none; flex-direction:column; gap:5px; background:#fff; border:2px solid var(--black); padding:10px 12px;">
-            <span style="font-size:0.76rem; font-weight:900;">답변 첨부파일 · 녹음</span>
-            <div id="qAnsModalFilesList"></div>
+
+          <div class="q-modal-side-panel" style="background:var(--bg-subtle);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+              <strong style="font-size:0.82rem;">답변 첨부파일 · 녹음 파일</strong>
+              <div class="row-actions" id="qAnsModalAttachActions"></div>
+            </div>
+            <div id="qAnsModalFiles"></div>
           </div>
+
           <div style="font-size:0.76rem; font-weight:800; color:#555; text-align:right;" id="qAnsModalFooter"></div>
         </div>
 
         <div class="q-modal-side-col">
-          <div class="row-actions" id="qModalSideFilterBar" style="background:var(--bg-subtle); border:2px solid var(--black); padding:6px 8px;">
-            <span style="font-size:0.73rem; font-weight:900;">우측 패널:</span>
-            <button type="button" class="btn sm is-active" data-qside="ALL" onclick="filterQuestionModalSide('ALL')">전체</button>
-            <button type="button" class="btn sm" data-qside="feedback" onclick="filterQuestionModalSide('feedback')">피드백</button>
-            <button type="button" class="btn sm" data-qside="memo" onclick="filterQuestionModalSide('memo')">개인 메모</button>
-            <button type="button" class="btn sm" data-qside="tempmemo" onclick="filterQuestionModalSide('tempmemo')">임시 메모</button>
+          <div class="q-modal-side-tabs">
+            <button type="button" class="btn sm is-active" id="qSideTabAll" onclick="setQuestionModalSideTab('all')">전체 보기</button>
+            <button type="button" class="btn sm" id="qSideTabFb" onclick="setQuestionModalSideTab('fb')">피드백만</button>
+            <button type="button" class="btn sm" id="qSideTabMemo" onclick="setQuestionModalSideTab('memo')">메모·임시메모</button>
           </div>
 
-          <!-- 1. 답변 피드백 -->
-          <div class="q-modal-side-panel" id="qModalSectionFeedback">
+          <!-- 1) 답변 피드백 패널 -->
+          <div class="q-modal-side-panel" id="qModalSideFbPanel">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <strong style="font-size:0.86rem;" id="qAnsModalFbCount">피드백 (0)</strong>
-              <span style="font-size:0.71rem; font-weight:700; color:#555;">스크롤 시 함께 이동</span>
+              <strong style="font-size:0.88rem;" id="qAnsModalFbCount">피드백 (0)</strong>
+              <span style="font-size:0.72rem; font-weight:700; color:#555;">실시간 반영</span>
             </div>
-            <div class="q-modal-side-list" id="qAnsModalFeedbackList"></div>
-            <form class="q-modal-side-form" id="qAnsModalFeedbackForm" onsubmit="handleAddQuestionFeedbackFromModal(event)">
-              <textarea id="qAnsModalFbInput" rows="2" placeholder="답변에 대한 피드백을 작성하세요..." style="font-size:0.82rem; padding:7px 9px;" required></textarea>
+            <div class="q-modal-fb-list" id="qAnsModalFeedbackList"></div>
+            <form class="q-modal-fb-form" id="qAnsModalFeedbackForm" onsubmit="handleAddQuestionFeedbackFromModal(event)">
+              <textarea id="qAnsModalFbInput" rows="2" placeholder="답변에 대한 피드백을 작성하세요..." style="font-size:0.84rem; padding:7px 9px;" required></textarea>
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="qAnsModalFbAnon" checked><span>익명</span></label>
+                <label class="chk-label" style="font-size:0.78rem;"><input type="checkbox" id="qAnsModalFbAnon" checked><span>익명</span></label>
                 <button type="submit" class="btn sm cyan" id="qAnsModalFbSubmitBtn">피드백 등록</button>
               </div>
             </form>
           </div>
 
-          <!-- 2. 피드백 메모 (개인 저장용) -->
-          <div class="q-modal-side-panel" id="qModalSectionMemo" style="background:#f8f9fa;">
+          <!-- 2) 피드백 메모 (개인 저장용) 패널 -->
+          <div class="q-modal-side-panel" id="qModalSideMemoPanel">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <strong style="font-size:0.86rem;" id="qAnsModalMemoCount">피드백 메모 (개인 저장용)</strong>
-              <span style="font-size:0.71rem; font-weight:800; color:#555;">나만 보기</span>
+              <strong style="font-size:0.86rem;">피드백 메모 (개인 저장용)</strong>
+              <span style="font-size:0.7rem; font-weight:800; color:#555;">나만 보기</span>
             </div>
-            <div class="q-modal-side-list" id="qAnsModalMemoList"></div>
-            <form class="q-modal-side-form" id="qAnsModalMemoForm" onsubmit="handleAddMemoFromModal(event)">
-              <input type="text" id="qAnsModalMemoTitle" placeholder="개인 저장용 메모 제목" style="font-size:0.8rem; padding:6px 8px;" required>
-              <textarea id="qAnsModalMemoBody" rows="2" placeholder="메모 내용을 적으세요..." style="font-size:0.8rem; padding:6px 8px;" required></textarea>
-              <button type="submit" class="btn sm orange" style="align-self:flex-end;">개인 메모 저장</button>
+            <form id="qModalMemoForm" onsubmit="handleAddMemoFromModal(event)" style="display:flex; flex-direction:column; gap:6px;">
+              <input type="text" id="qModalMemoTitle" placeholder="개인 메모 제목" style="padding:6px 8px; font-size:0.8rem;" required>
+              <textarea id="qModalMemoBody" rows="2" placeholder="답변을 보며 개인 저장용 메모 작성..." style="padding:6px 8px; font-size:0.8rem;" required></textarea>
+              <button type="submit" class="btn sm orange">개인 메모 저장</button>
             </form>
+            <div id="qModalMemoList" style="max-height:170px; overflow-y:auto;"></div>
           </div>
 
-          <!-- 3. 개인별 임시 메모 -->
-          <div class="q-modal-side-panel" id="qModalSectionTempMemo" style="background:#fffbe0;">
+          <!-- 3) 개인별 임시 메모 패널 -->
+          <div class="q-modal-side-panel" id="qModalSideTempMemoPanel">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <strong style="font-size:0.86rem;" id="qAnsModalTempMemoCount">개인별 임시 메모</strong>
-              <span style="font-size:0.71rem; font-weight:800; color:#555;">빠른 초안</span>
+              <strong style="font-size:0.86rem;">개인별 임시 메모</strong>
+              <span style="font-size:0.7rem; font-weight:800; color:#555;">빠른 초안</span>
             </div>
-            <div class="q-modal-side-list" id="qAnsModalTempMemoList"></div>
-            <form class="q-modal-side-form" id="qAnsModalTempMemoForm" onsubmit="handleAddTempMemoFromModal(event)">
-              <textarea id="qAnsModalTempMemoInput" rows="2" placeholder="임시 키워드나 초안을 적으세요..." style="font-size:0.8rem; padding:6px 8px;" required></textarea>
-              <button type="submit" class="btn sm yellow" style="align-self:flex-end;">임시 메모 추가</button>
+            <form id="qModalTempMemoForm" onsubmit="handleAddTempMemoFromModal(event)" style="display:flex; flex-direction:column; gap:6px;">
+              <textarea id="qModalTempMemoInput" rows="2" placeholder="키워드나 답변 초안 빠르게 메모..." style="padding:6px 8px; font-size:0.8rem;" required></textarea>
+              <button type="submit" class="btn sm yellow">임시 메모 추가</button>
             </form>
+            <div id="qModalTempMemoList" style="max-height:150px; overflow-y:auto;"></div>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- 즉석 음성 녹음 모달 -->
-  <div id="instantRecorderModal" class="modal-backdrop" style="z-index:9999;" onclick="handleRecorderBackdropClick(event)">
+  <!-- OCR 텍스트 추출 & 편집 모달 -->
+  <div id="ocrModal" class="modal-backdrop" style="z-index:9999;" onclick="handleOcrBackdropClick(event)">
+    <div class="modal-card" style="max-width:720px; padding:20px; display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
+        <div>
+          <strong style="font-size:1.05rem;">📷 이미지 OCR 텍스트 입력</strong>
+          <div style="font-size:0.76rem; font-weight:800; color:#555;" id="ocrTargetLabel">적용 대상: 스터디 피드 본문</div>
+        </div>
+        <button type="button" class="btn sm red" onclick="closeOcrModal()">닫기</button>
+      </div>
+
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+        <div class="row-actions">
+          <button type="button" class="custom-file-btn" onclick="document.getElementById('ocrImageInput').click()">+ 이미지 선택 (사진/캡처)</button>
+          <input type="file" id="ocrImageInput" class="sr-file-input" accept="image/*" onchange="onOcrImageFileSelected(this)">
+          <select id="ocrLangSelect" style="width:auto; padding:5px 8px; font-size:0.78rem;" onchange="rerunOcrIfReady()">
+            <option value="kor+eng">한국어 + 영어</option>
+            <option value="kor">한국어만</option>
+            <option value="eng">영어만</option>
+          </select>
+        </div>
+        <span style="font-size:0.73rem; font-weight:800; color:#444;">팁: 창이 열린 상태에서 Ctrl+V로 캡처 이미지를 바로 붙여넣을 수 있습니다.</span>
+      </div>
+
+      <div class="ocr-preview-box" id="ocrImagePreviewBox"
+           ondragover="event.preventDefault()"
+           ondrop="onOcrImageDrop(event)">
+        <span style="font-size:0.8rem; font-weight:800; color:#555;">이미지를 선택하거나 여기에 드래그 / Ctrl+V 붙여넣기 하세요.</span>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:5px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.76rem; font-weight:900;">
+          <span id="ocrStatusText">대기 중</span>
+          <span id="ocrPercentText">0%</span>
+        </div>
+        <div class="ocr-progress-bar-wrap">
+          <div class="ocr-progress-bar-fill" id="ocrProgressBarFill"></div>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:5px;">
+        <label for="ocrResultTextarea" style="font-size:0.8rem; font-weight:900;">추출된 텍스트 (입력 전·후 자유롭게 편집 가능)</label>
+        <textarea id="ocrResultTextarea" rows="6" placeholder="OCR 인식 결과가 여기에 표시됩니다. 잘못 인식된 글자를 직접 수정한 뒤 아래 버튼으로 적용하세요."></textarea>
+      </div>
+
+      <div class="row-actions" style="justify-content:flex-end;">
+        <button type="button" class="btn sm" onclick="closeOcrModal()">취소</button>
+        <button type="button" class="btn sm yellow" onclick="applyOcrText('append')">기존 글 뒤에 이어붙이기</button>
+        <button type="button" class="btn sm green" onclick="applyOcrText('replace')">본문에 덮어쓰기 (적용)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 즉석 녹음기 모달 -->
+  <div id="voiceRecorderModal" class="modal-backdrop" style="z-index:9999;" onclick="handleVoiceRecorderBackdropClick(event)">
     <div class="modal-card" style="max-width:520px; padding:20px; display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
-        <div style="min-width:0;">
-          <strong style="font-size:1.05rem;">즉석 음성 녹음 (WAV)</strong>
-          <div style="font-size:0.76rem; font-weight:800; color:#444;" id="recModalTargetLabel">첨부 대상: 일반 피드</div>
+        <div>
+          <strong style="font-size:1.05rem;">🎙️ 즉석 음성 녹음 첨부</strong>
+          <div style="font-size:0.76rem; font-weight:800; color:#555;" id="recTargetLabel">첨부 대상: 본문</div>
         </div>
-        <button type="button" class="btn sm red" onclick="closeInstantRecorder()">닫기</button>
+        <button type="button" class="btn sm red" onclick="closeVoiceRecorderModal()">닫기</button>
       </div>
 
-      <div class="rec-box">
-        <div class="rec-status-pill" id="recStatusBadge">대기 중 · 마이크 준비</div>
+      <div class="rec-status-box">
+        <div style="font-size:0.8rem; font-weight:900;" id="recStateBadge">녹음 준비 완료</div>
         <div class="rec-timer-digits" id="recTimerDisplay">00:00</div>
-        <div class="rec-meter-track" aria-label="마이크 입력 레벨">
-          <div class="rec-meter-fill" id="recLevelFill"></div>
+        <div class="rec-meter-wrap" aria-hidden="true">
+          <div class="rec-meter-fill" id="recMeterFill"></div>
         </div>
-        <div class="row-actions" style="justify-content:center;">
-          <button type="button" class="btn green" id="recStartBtn" onclick="startInstantRecording()">녹음 시작</button>
-          <button type="button" class="btn yellow" id="recPauseBtn" onclick="togglePauseInstantRecording()" disabled>일시정지</button>
-          <button type="button" class="btn red" id="recStopBtn" onclick="stopInstantRecording()" disabled>녹음 완료</button>
+        <div class="row-actions" style="justify-content:center; margin-top:4px;">
+          <button type="button" class="btn sm red" id="recStartBtn" onclick="startVoiceRecording()">● 녹음 시작</button>
+          <button type="button" class="btn sm yellow" id="recPauseBtn" onclick="togglePauseVoiceRecording()" disabled>일시정지</button>
+          <button type="button" class="btn sm green" id="recStopBtn" onclick="stopVoiceRecording()" disabled>■ 녹음 완료</button>
         </div>
       </div>
 
-      <div class="rec-review-box" id="recReviewBox">
-        <div style="font-size:0.82rem; font-weight:900;">녹음 미리듣기 및 파일 이름 지정</div>
+      <div id="recResultSection" style="display:none; flex-direction:column; gap:10px;">
         <div id="recPreviewPlayerWrap"></div>
         <div style="display:flex; flex-direction:column; gap:4px;">
-          <label for="recFileNameInput" style="font-size:0.76rem; font-weight:900;">저장할 파일 이름 (.wav 자동 유지)</label>
-          <input type="text" id="recFileNameInput" placeholder="예: 면접답변_녹음.wav">
+          <label for="recFileNameInput" style="font-size:0.78rem; font-weight:900;">녹음 파일 이름 지정</label>
+          <input type="text" id="recFileNameInput" placeholder="예: 1번문항_답변녹음">
         </div>
         <div class="row-actions" style="justify-content:flex-end;">
-          <button type="button" class="btn sm" id="recRetryBtn" onclick="resetInstantRecordingState()">다시 녹음</button>
-          <button type="button" class="btn sm green" id="recConfirmBtn" onclick="confirmAttachRecordedAudio()">녹음 파일 첨부하기</button>
+          <button type="button" class="btn sm" onclick="resetVoiceRecorderState()">다시 녹음</button>
+          <button type="button" class="btn sm cyan" id="recAttachConfirmBtn" onclick="confirmAttachVoiceRecording()">녹음 파일 첨부하기</button>
         </div>
       </div>
     </div>
