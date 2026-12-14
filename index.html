@@ -3,319 +3,377 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>로그인 // 임용 2차 대비 Imyong_Study</title>
+  <title>임용 2차 대비 스터디 // Imyong_Study</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="common.css">
   <style>
-    .login-page-wrap {
-      min-height: 100vh;
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { max-width: 100%; overflow-x: clip; }
+    .page-wrap { max-width: 1260px; width: 100%; margin: 0 auto; padding: 20px; position: relative; z-index: 1; }
+
+    /* Grid/Flex 자식 입력칸이 폭을 뚫지 않도록 공통 방어 */
+    .page-wrap input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    .page-wrap select,
+    .page-wrap textarea,
+    .modal-card input:not([type="checkbox"]):not([type="radio"]),
+    .modal-card select,
+    .modal-card textarea {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    #postTitle::placeholder {
+      color: #888;
+      font-weight: 700;
+    }
+
+    input[type="date"] {
+      appearance: none; -webkit-appearance: none; background: #fff; color: var(--black);
+      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black);
+      padding: 7px 10px; font-family: inherit; font-size: 0.84rem; font-weight: 800;
+      cursor: pointer; min-width: 0; max-width: 100%; display: block;
+    }
+    input[type="date"]:focus { outline: none; background: #fffbe0; box-shadow: 3px 3px 0 var(--black); }
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      cursor: pointer; background-color: var(--yellow); border: 1.5px solid var(--black); padding: 2px; border-radius: 2px;
+    }
+    .topbar {
+      background: var(--yellow); border: var(--border-thick); box-shadow: var(--shadow-lg);
+      padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px;
+    }
+    .topbar > div { min-width: 0; max-width: 100%; }
+    .topbar-title { font-size: 1.35rem; font-weight: 900; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+    .topbar-sub { font-size: 0.8rem; font-weight: 800; color: #222; margin-top: 2px; overflow-wrap: anywhere; }
+    .calendar-panel, .panel {
+      background: #fff; border: var(--border-thick); box-shadow: var(--shadow-lg); padding: 18px 20px; margin-bottom: 18px; min-width: 0; max-width: 100%;
+    }
+    #mainCalendarSection {
+      display: block !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      overflow: hidden;
+    }
+    .cal-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr); gap: 18px; align-items: start; width: 100%; }
+    .cal-layout > div { min-width: 0; max-width: 100%; }
+    @media (max-width: 960px) { .cal-layout { grid-template-columns: minmax(0, 1fr); } }
+    .cal-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    .cal-month-label { font-size: 1.05rem; font-weight: 900; }
+    .cal-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; width: 100%; margin-bottom: 5px; }
+    .cal-days { display: grid !important; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; width: 100%; min-height: 260px; }
+    .cal-wd { text-align: center; font-size: 0.75rem; font-weight: 900; padding: 4px 0; background: var(--bg-subtle); border: 2px solid var(--black); min-width: 0; }
+    .cal-day-btn {
+      min-width: 0; width: 100%; min-height: 64px; background: #fff; border: 2px solid var(--black);
+      padding: 5px 6px; font-family: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px; overflow: hidden;
+    }
+    .cal-day-btn.is-muted { background: #f3f3f3; color: #888; }
+    .cal-day-btn.is-today { background: #fff8c4; }
+    .cal-day-btn.is-selected { background: var(--cyan); box-shadow: var(--shadow-sm); }
+    .cal-day-num { font-size: 0.78rem; font-weight: 900; }
+    .cal-dot-item {
+      display: block; width: 100%; max-width: 100%; font-size: 0.68rem; font-weight: 800;
+      background: var(--green); border: 1.5px solid var(--black); padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .cal-side-box { min-width: 0; width: 100%; background: var(--bg-subtle); border: 2px solid var(--black); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .sch-row-dt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .sch-row-meta { display: grid; grid-template-columns: minmax(0, 118px) minmax(0, 140px) minmax(0, 1fr); gap: 8px; }
+    .sch-row-end { display: grid; grid-template-columns: minmax(0, 126px) minmax(0, 1fr); gap: 8px; align-items: center; }
+    .weekday-checks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; width: 100%; }
+    .wd-chip {
+      display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 0;
+      background: #fff; border: 2px solid var(--black); padding: 4px 2px; font-size: 0.75rem; font-weight: 800; cursor: pointer;
+    }
+    .sch-card { min-width: 0; background: #fff; border: 2px solid var(--black); padding: 9px 11px; display: flex; flex-direction: column; gap: 5px; }
+    .sch-card.is-highlight { background: #e9fbe7; box-shadow: var(--shadow-sm); }
+    .nav-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 20px; }
+    @media (max-width: 960px) { .nav-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; } }
+    @media (max-width: 600px) { .nav-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .nav-card-btn {
+      min-width: 0; width: 100%; background: #fff; border: var(--border); box-shadow: var(--shadow-md); padding: 12px 13px;
+      font-family: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    .nav-card-btn:hover { transform: translate(-2px, -2px); box-shadow: var(--shadow-lg); }
+    .nav-card-btn.is-active { background: var(--cyan); }
+    .nav-card-btn[data-view="feedonly"].is-active { background: var(--yellow); }
+    .nav-card-btn[data-view="questions"].is-active { background: #a5d8ff; }
+    .nav-card-btn[data-view="myfeedback"].is-active { background: var(--pink); }
+    .nav-card-btn[data-view="timer"].is-active { background: var(--orange); }
+    .nav-card-title { font-size: 0.94rem; font-weight: 900; }
+    .nav-card-desc { font-size: 0.72rem; font-weight: 700; color: #333; }
+    .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr); gap: 20px; align-items: start; }
+    .workspace-grid > div { min-width: 0; max-width: 100%; }
+
+    /* 우측 개인 메모 사이드바 스크롤 추적 (Sticky) */
+    .memo-sticky-col {
+      position: sticky;
+      top: 16px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding-right: 2px;
+    }
+    .memo-sticky-col > .panel {
+      margin-bottom: 0;
+    }
+
+    @media (max-width: 980px) {
+      .workspace-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+      .memo-sticky-col {
+        position: static;
+        max-height: none;
+        overflow-y: visible;
+        gap: 12px;
+        padding-right: 0;
+      }
+    }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      border-bottom: 2px solid var(--black); padding-bottom: 10px; margin-bottom: 14px;
+    }
+    .panel-head h2 { font-size: 1.05rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
+    .composer-row { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 140px) minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
+    .composer-link-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+    @media (max-width: 680px) { .composer-row, .composer-link-row { grid-template-columns: minmax(0, 1fr); } }
+    .question-composer-hint {
+      display: none; background: #e7f5ff; border: 2px solid var(--black); padding: 8px 11px; margin-bottom: 10px;
+      font-size: 0.79rem; font-weight: 800; color: var(--black); overflow-wrap: anywhere;
+    }
+    .composer-options { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+    .chk-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .chk-label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 800; cursor: pointer; }
+    .sr-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .custom-dropzone {
+      margin-top: 10px; background: #e9fbe7; border: 2px dashed var(--black); padding: 11px 12px;
+      display: flex; flex-direction: column; gap: 8px; transition: background 0.12s ease, transform 0.12s ease; min-width: 0; max-width: 100%;
+    }
+    .custom-dropzone.is-dragover { background: #fff9c4; border-style: solid; transform: translate(-1px, -1px); box-shadow: var(--shadow-sm); }
+    .custom-dropzone-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .member-slots-grid { margin-top: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 640px) { .member-slots-grid { grid-template-columns: minmax(0, 1fr); } }
+    .member-slot-box {
+      background: #fff; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+    }
+    .member-slot-box.is-common { grid-column: 1 / -1; background: #fffbe0; }
+    .member-slot-box.is-dragover { background: #fff9c4; outline: 2px dashed var(--black); }
+    .member-slot-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .member-slot-badge { display: inline-block; border: 1.5px solid var(--black); background: var(--cyan); padding: 1px 7px; font-size: 0.75rem; font-weight: 900; }
+    .member-slot-box.is-common .member-slot-badge { background: var(--yellow); }
+    .custom-file-btn {
+      display: inline-flex; align-items: center; gap: 6px; background: var(--yellow); color: var(--black);
+      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 5px 11px; font-family: inherit; font-size: 0.78rem; font-weight: 900; cursor: pointer;
+    }
+    .custom-file-btn:hover { background: var(--cyan); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--black); }
+    .staged-file-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .staged-file-pill { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 2px solid var(--black); padding: 3px 8px; font-size: 0.75rem; font-weight: 800; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
+    .staged-file-rename { background: var(--cyan); color: var(--black); border: 1.5px solid var(--black); font-family: inherit; font-size: 0.69rem; font-weight: 900; line-height: 1.1; padding: 2px 6px; cursor: pointer; }
+    .staged-file-rename:hover { background: var(--yellow); }
+    .staged-file-remove { background: #ff6b6b; color: var(--black); border: 1.5px solid var(--black); font-family: inherit; font-size: 0.7rem; font-weight: 900; line-height: 1.1; padding: 2px 5px; cursor: pointer; }
+    .feed-list { display: flex; flex-direction: column; gap: 14px; }
+    .post-card { min-width: 0; background: var(--bg-subtle); border: var(--border); box-shadow: var(--shadow-sm); padding: 15px; display: flex; flex-direction: column; gap: 10px; transition: background 0.2s ease; }
+    .post-card.is-jump-target { background: #fff9c4; box-shadow: var(--shadow-md); }
+    .post-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .pill { display: inline-block; border: 2px solid var(--black); padding: 2px 8px; font-size: 0.72rem; font-weight: 900; background: var(--yellow); }
+    .pill.study { background: var(--green); }
+    .pill.question { background: #a5d8ff; }
+    .pill.secret { background: var(--purple); }
+    .pill.anon { background: #fff; }
+    .pill.round { background: var(--cyan); }
+    .pill.mention { background: var(--pink); }
+    .pill.split { background: var(--orange); }
+    .schedule-link-badge { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 2px solid var(--black); padding: 2px 9px; font-family: inherit; font-size: 0.74rem; font-weight: 900; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+    .schedule-link-badge:hover { background: var(--yellow); }
+    .post-title { font-size: 1.04rem; font-weight: 900; overflow-wrap: anywhere; }
+    .post-body { font-size: 0.9rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
+    .mention-tag { background: var(--yellow); border: 1.5px solid var(--black); padding: 0 4px; font-weight: 900; }
+
+    /* 질문 탭 4인 답변 및 개별 익명 피드백 영역 */
+    .q-question-banner {
+      background: #fffbe0; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px 13px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .q-question-label { font-size: 0.76rem; font-weight: 900; color: #333; letter-spacing: -0.01em; }
+    .q-members-wrap { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+    .q-members-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.8rem; font-weight: 900; }
+    .q-members-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 720px) { .q-members-grid { grid-template-columns: minmax(0, 1fr); } }
+    .q-member-card {
+      background: #fff; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px;
+      display: flex; flex-direction: column; gap: 7px; min-width: 0;
+    }
+    .q-member-card.is-me { background: #f4fce3; }
+    .q-member-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .q-answer-collapsed-box {
+      background: var(--bg-subtle); border: 1.5px dashed var(--black); padding: 8px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .q-answer-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    }
+    .q-member-answer-text {
+      font-size: 0.85rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere;
+      background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 8px 10px; min-height: 54px; line-height: 1.5;
+    }
+    .q-member-answer-text.is-empty { color: #777; font-size: 0.78rem; font-weight: 700; }
+    .q-member-fb-box {
+      border-top: 1.5px dashed var(--black); padding-top: 7px; display: flex; flex-direction: column; gap: 5px;
+    }
+    .q-fb-item {
+      font-size: 0.77rem; font-weight: 700; background: #f8f9fa; border: 1.5px solid #999; padding: 5px 7px; overflow-wrap: anywhere;
+    }
+    .q-fb-form { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+
+    /* 답변 크게 보기 팝업 전용 스타일 (레이아웃 깨짐 방지 및 피드백 동시 표시) */
+    .q-modal-card {
+      max-width: 1140px;
       padding: 20px;
       display: flex;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-      z-index: 1;
-    }
-
-    .login-shell {
-      width: 100%;
-      max-width: 460px;
-      display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
+      max-height: 92vh;
+      overflow: hidden;
     }
-
-    .brand-header {
-      background: #ffffff;
-      border: var(--border-thick);
-      box-shadow: var(--shadow-md);
-      padding: 14px 18px;
+    .q-modal-header {
+      flex-shrink: 0;
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      align-items: center;
+      gap: 10px;
       flex-wrap: wrap;
+      border-bottom: 2px solid #111;
+      padding-bottom: 10px;
     }
-
-    .brand-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--green);
-      border: 2px solid var(--black);
-      padding: 2px 9px;
-      font-size: 0.74rem;
-      font-weight: 900;
+    .q-modal-tabs {
+      flex-shrink: 0;
     }
-
-    .brand-title {
-      font-size: 1.18rem;
-      font-weight: 900;
-      letter-spacing: -0.02em;
-      margin-top: 6px;
+    .q-modal-body-grid {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.95fr);
+      gap: 14px;
+      align-items: start;
+      padding-right: 2px;
     }
-
-    .login-card {
-      background: #ffffff;
-      border: var(--border-thick);
-      box-shadow: var(--shadow-lg);
-      padding: 22px 20px;
+    @media (max-width: 860px) {
+      .q-modal-body-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    .q-modal-main-col,
+    .q-modal-fb-col {
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 10px;
+      min-width: 0;
     }
-
-    .card-heading {
-      border-bottom: 2px solid var(--black);
-      padding-bottom: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .card-heading h2 { font-size: 1.05rem; font-weight: 900; }
-
-    .sub-badge {
-      background: var(--yellow);
+    .q-modal-question-ref {
+      flex-shrink: 0;
+      background: #fffbe0;
       border: 2px solid var(--black);
-      padding: 2px 8px;
-      font-size: 0.72rem;
-      font-weight: 900;
+      padding: 10px 13px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
+      word-break: keep-all;
+      line-height: 1.55;
     }
-
-    .member-quick-box {
+    .q-modal-answer-large {
+      flex-shrink: 0;
       background: var(--bg-subtle);
       border: 2px solid var(--black);
-      padding: 10px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
-
-    .member-quick-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px;
-    }
-
-    .member-chip-btn {
-      background: #ffffff;
+      box-shadow: var(--shadow-sm);
+      padding: 18px 20px;
+      font-size: clamp(1.16rem, 2.1vw, 1.45rem);
+      font-weight: 700;
+      line-height: 1.65;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
+      word-break: keep-all;
       color: var(--black);
-      border: 2px solid var(--black);
-      box-shadow: 2px 2px 0 var(--black);
-      padding: 7px 10px;
-      font-family: inherit;
-      font-size: 0.8rem;
-      font-weight: 900;
-      cursor: pointer;
+      min-height: 180px;
+    }
+    .q-modal-answer-large.is-empty {
+      color: #666;
+      font-size: 1rem;
       display: flex;
       align-items: center;
       justify-content: center;
-    }
-
-    .member-chip-btn:hover {
-      background: var(--yellow);
-      transform: translate(-1px, -1px);
-    }
-
-    .member-chip-btn.is-selected {
-      background: var(--cyan);
-    }
-
-    @media (max-width: 440px) {
-      .member-quick-grid { grid-template-columns: 1fr; }
-    }
-
-    .field { display: flex; flex-direction: column; gap: 5px; }
-    .field label { font-size: 0.8rem; font-weight: 900; }
-
-    .feedback-box {
-      display: none;
-      border: 2px solid var(--black);
-      padding: 9px 12px;
-      font-size: 0.8rem;
-      font-weight: 800;
-      line-height: 1.4;
-    }
-    .feedback-box.is-show { display: block; }
-    .feedback-box.is-error { background: #fff0f3; color: #7a0019; }
-    .feedback-box.is-ok { background: #e8fbe4; color: #114718; }
-
-    .mini-footer {
       text-align: center;
-      font-size: 0.76rem;
-      font-weight: 800;
-      color: #444;
     }
-  </style>
-</head>
-<body>
-  <div class="lib-grid-bg" aria-hidden="true"></div>
-
-  <main class="login-page-wrap">
-    <div class="login-shell">
-      <header class="brand-header">
-        <div>
-          <span class="brand-pill">
-            <span class="live-dot" aria-hidden="true"></span>
-            Imyong_Study · 임용 2차 스터디
-          </span>
-          <h1 class="brand-title">임용 2차 대비 스터디 // Imyong_Study</h1>
-        </div>
-        <span style="font-size:0.74rem; font-weight:800; color:#444;">피드·파일·피드백·타이머</span>
-      </header>
-
-      <section class="login-card" aria-label="스터디 계정 로그인">
-        <div class="card-heading">
-          <h2>스터디원 로그인</h2>
-          <span class="sub-badge">개인 계정</span>
-        </div>
-
-        <div class="member-quick-box">
-          <span style="font-size:0.75rem; font-weight:900;">스터디원 이름 선택</span>
-          <div class="member-quick-grid" id="memberQuickGrid">
-            <button type="button" class="member-chip-btn" data-member="양승민" onclick="selectMemberName('양승민')">양승민</button>
-            <button type="button" class="member-chip-btn" data-member="박은정" onclick="selectMemberName('박은정')">박은정</button>
-            <button type="button" class="member-chip-btn" data-member="이인혜" onclick="selectMemberName('이인혜')">이인혜</button>
-            <button type="button" class="member-chip-btn" data-member="문태양" onclick="selectMemberName('문태양')">문태양</button>
-          </div>
-        </div>
-
-        <div class="feedback-box" id="mainFeedback"></div>
-
-        <form id="personalLoginForm" onsubmit="handlePersonalLogin(event)" style="display:flex; flex-direction:column; gap:11px;">
-          <div class="field">
-            <label for="personalUserId">이름 또는 아이디</label>
-            <input type="text" id="personalUserId" autocomplete="username" placeholder="이름 또는 아이디 입력" oninput="syncMemberChipActive(this.value)" required>
-          </div>
-          <div class="field">
-            <label for="personalPassword">비밀번호</label>
-            <input type="password" id="personalPassword" autocomplete="current-password" placeholder="비밀번호 입력" required>
-          </div>
-          <button type="submit" class="btn primary" id="personalLoginBtn">로그인하고 스터디 열기</button>
-        </form>
-
-        <div style="border-top: 2px dashed var(--black); padding-top: 11px; display: flex; flex-direction: column; gap: 6px;">
-          <button type="button" class="btn yellow" style="width:100%; justify-content:center;" onclick="window.location.href=INTERVIEW_LOGIN_PAGE">임용 면접 로그인창 바로가기</button>
-        </div>
-      </section>
-
-      <footer class="mini-footer">
-        임용 2차 대비 스터디 워크스페이스 · Imyong_Study
-      </footer>
-    </div>
-  </main>
-
-  <script src="common.js"></script>
-  <script>
-    const hub = window.ImyongHub;
-    const LOGIN_PAGE = 'index.html';
-    const TARGET_HUB_PAGE = 'study.html';
-    const INTERVIEW_LOGIN_PAGE = 'myeonjeob_login.html';
-
-    if (hub) {
-      hub.loginPage = LOGIN_PAGE;
-      hub.hubPage = TARGET_HUB_PAGE;
+    .q-modal-fb-panel {
+      flex-shrink: 0;
+      background: #fff;
+      border: 2px solid var(--black);
+      box-shadow: var(--shadow-sm);
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-width: 0;
+    }
+    .q-modal-fb-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 36vh;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .q-modal-fb-form {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      border-top: 2px solid var(--black);
+      padding-top: 9px;
     }
 
-    function setBoxMessage(id, msg, type = 'ok') {
-      const el = document.getElementById(id);
-      if (!el) return;
-      if (!msg) {
-        el.className = 'feedback-box';
-        el.textContent = '';
-        return;
-      }
-      el.className = `feedback-box is-show ${type === 'error' ? 'is-error' : 'is-ok'}`;
-      el.textContent = msg;
+    .attached-files-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+    .attached-file-chip { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 4px 8px; font-size: 0.75rem; font-weight: 800; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
+    .icon-btn {
+      display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+      background: var(--cyan); color: var(--black); border: 1.5px solid var(--black); box-shadow: 1.5px 1.5px 0 var(--black); cursor: pointer; flex-shrink: 0; transition: transform 0.08s ease, background 0.1s ease;
     }
-
-    (function initSessionAndRouteState() {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('logout') === '1') {
-        setBoxMessage('mainFeedback', '로그아웃되었습니다. 다시 접속하려면 로그인해 주세요.', 'ok');
-      } else if (params.get('needLogin') === '1') {
-        setBoxMessage('mainFeedback', '스터디 워크스페이스에 접근하려면 먼저 로그인해 주세요.', 'error');
-      } else if (params.get('expired') === '1') {
-        setBoxMessage('mainFeedback', '세션이 만료되었습니다. 다시 로그인해 주세요.', 'error');
-      }
-
-      if (!hub) return;
-      const existing = typeof hub.getSession === 'function' ? hub.getSession() : null;
-      if (existing && (existing.token || existing.userId)) {
-        window.location.replace(TARGET_HUB_PAGE);
-      }
-    })();
-
-    function syncMemberChipActive(val) {
-      const clean = String(val || '').trim();
-      document.querySelectorAll('#memberQuickGrid .member-chip-btn').forEach((btn) => {
-        btn.classList.toggle('is-selected', btn.dataset.member === clean);
-      });
+    .icon-btn:hover { background: var(--yellow); transform: translate(-1px, -1px); }
+    .icon-btn.dl { background: var(--green); }
+    .icon-btn.dl:hover { background: var(--cyan); }
+    .icon-btn.rename { background: var(--yellow); }
+    .icon-btn.rename:hover { background: var(--green); }
+    .icon-btn.del { background: #ff8787; }
+    .icon-btn.del:hover { background: #ff6b6b; }
+    .icon-btn.fullscreen { background: #fff; }
+    .icon-btn.fullscreen:hover { background: var(--yellow); }
+    .icon-btn svg { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .post-append-box { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; padding-top: 8px; border-top: 1.5px dashed var(--black); }
+    .comments-box { background: #fff; border: 2px solid var(--black); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; position: relative; min-width: 0; }
+    .comment-item { border-bottom: 1px dashed #999; padding-bottom: 6px; font-size: 0.82rem; font-weight: 700; overflow-wrap: anywhere; }
+    .comment-item:last-of-type { border-bottom: none; padding-bottom: 0; }
+    .comment-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+    .comment-form > input[type="text"] { flex: 1 1 180px; min-width: 0; padding: 6px 9px; font-size: 0.82rem; }
+    .comment-file-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.76rem; font-weight: 800; background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 6px 8px; width: 100%; }
+    .mention-suggest-bar { display: none; gap: 5px; flex-wrap: wrap; align-items: center; background: var(--bg-subtle); border: 2px solid var(--black); padding: 6px 8px; margin-top: 4px; }
+    .mention-suggest-bar.is-show { display: flex; }
+    .mention-pick-btn { background: #fff; border: 1.5px solid var(--black); padding: 2px 8px; font-family: inherit; font-size: 0.75rem; font-weight: 900; cursor: pointer; }
+    .mention-pick-btn:hover { background: var(--cyan); }
+    .fb-item, .memo-item { background: var(--bg-subtle); border: 2px solid var(--black); padding: 11px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+    .temp-memo-box { background: #fffbe0; border: 2px solid var(--black); padding: 10px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-width: 0; }
+    .big-clock-box { background: var(--black); color: var(--yellow); border: var(--border-thick); box-shadow: var(--shadow-md); padding: 20px 16px; text-align: center; margin-bottom: 12px; }
+    .big-clock-mode { font-size: 0.78rem; font-weight: 900; color: var(--cyan); letter-spacing: 0.06em; margin-bottom: 4px; }
+    .big-clock-digits { font-size: clamp(2.4rem, 7vw, 4.4rem); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: 0.03em; }
+    .timer-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .hidden-view { display: none; }
+    .preview-stage { background: var(--bg-subtle); border: 2px solid var(--black); padding: 14px; min-height: 220px; max-height: 68vh; overflow: auto; display: flex; align-items: center; justify-content: center; }
+    .preview-text-pre {
+      width: 100%; max-height: 60vh; overflow: auto; background: #fff; border: 2px solid var(--black); padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.84rem; font-weight: 600; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--black);
     }
-
-    function selectMemberName(name) {
-      const input = document.getElementById('personalUserId');
-      input.value = name;
-      syncMemberChipActive(name);
-      setBoxMessage('mainFeedback', `${name} 계정이 선택되었습니다. 비밀번호를 입력해 주세요.`, 'ok');
-      setTimeout(() => document.getElementById('personalPassword').focus(), 30);
-    }
-
-    async function handlePersonalLogin(e) {
-      e.preventDefault();
-      const userId = document.getElementById('personalUserId').value.trim();
-      const password = document.getElementById('personalPassword').value;
-      const btn = document.getElementById('personalLoginBtn');
-
-      if (!hub || typeof hub.loginStudyUser !== 'function') {
-        setBoxMessage('mainFeedback', 'common.js 로그인 모듈을 찾을 수 없습니다.', 'error');
-        return;
-      }
-
-      btn.disabled = true;
-      setBoxMessage('mainFeedback', '서버에서 계정과 세션을 확인하는 중입니다...', 'ok');
-
-      try {
-        try { sessionStorage.setItem('imyong_last_pw', password); } catch (_) {}
-        const res = await hub.loginStudyUser(userId, password);
-        if (!res || !res.ok) {
-          btn.disabled = false;
-          try {
-            sessionStorage.removeItem('imyong_last_pw');
-            sessionStorage.removeItem('imyong_force_pw');
-          } catch (_) {}
-          setBoxMessage('mainFeedback', (res && res.error) || '아이디 또는 비밀번호를 확인해 주세요.', 'error');
-          return;
-        }
-
-        const mustChange = Boolean(
-          res.mustChangePassword ||
-          res.requirePasswordChange ||
-          res.isDefaultPassword ||
-          (res.session && (res.session.mustChangePassword || res.session.isDefaultPassword))
-        );
-
-        try {
-          if (mustChange) {
-            sessionStorage.setItem('imyong_force_pw', '1');
-          } else {
-            sessionStorage.removeItem('imyong_force_pw');
-          }
-        } catch (_) {}
-
-        setBoxMessage('mainFeedback', '로그인 성공! 스터디 워크스페이스로 이동합니다...', 'ok');
-        window.location.href = mustChange ? `${TARGET_HUB_PAGE}?forcePw=1` : TARGET_HUB_PAGE;
-      } catch (err) {
-        btn.disabled = false;
-        try {
-          sessionStorage.removeItem('imyong_last_pw');
-          sessionStorage.removeItem('imyong_force_pw');
-        } catch (_) {}
-        setBoxMessage('mainFeedback', '서버 연결에 실패했습니다. GAS 웹앱 URL과 배포 상태를 확인해 주세요.', 'error');
-      }
-    }
-  </script>
-</body>
-</html>
+    .preview-img { max-width: 100%; max-height: 62vh; border: 2px solid var(--black); background: #fff; object-fit: contain; }
+    .preview-video { width: 100%; max-height: 62vh; background: #000; border: 2px solid var(--black); }
+    .nb-audio-player { width: 100%; background: #fffbe0; border: 3px solid var(--black); box-shadow: var(--shadow-md); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .nb-audio-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .nb-audio-title { font-size: 0.92rem; font-weight: 900; color: var(--black); overflow-wrap: anywhere; }
+    .nb-audio-time { font-size: 0.78rem; font-weight: 900; font-variant-numeric: tabular-nums; background: var(--yellow); border: 2px solid var(--black);
