@@ -13,6 +13,7 @@ const UI_DEMO_RESTRICTION_MSG = 'UI 체험 모드로, 피드를 남기거나 볼
 const UI_DEMO_MEMO_RESTRICTION_MSG = 'UI 체험 모드로, 메모를 남기거나 볼 수 없습니다.';
 const activeQuestionEditors = new Set();
 const expandedQuestionAnswers = new Set();
+let activeQuestionModalState = null;
 
 const localFileStore = new Map();
 let stagedPostFiles = [];
@@ -751,6 +752,9 @@ function renderAllPostViews() {
   renderFeedOnly();
   renderQuestionsOnly();
   renderMyFeedback();
+  if (activeQuestionModalState) {
+    openQuestionAnswerModal(activeQuestionModalState.postId, activeQuestionModalState.memberName);
+  }
 }
 
 /* ==================== 파일 스테이징 ==================== */
@@ -1361,8 +1365,11 @@ function toggleQuestionAnswerExpand(postId, memberName, expand) {
 function openQuestionAnswerModal(postId, memberName) {
   const post = sheetPosts.find((p) => String(p.id) === String(postId));
   if (!post) return;
-  const { answers } = parseQuestionPostData(post);
+  activeQuestionModalState = { postId: String(post.id), memberName: String(memberName) };
+
+  const { answers, feedbacks } = parseQuestionPostData(post);
   const ansObj = answers[memberName] || { text: '', updatedAt: '', editor: '' };
+  const fbList = feedbacks[memberName] || [];
 
   const modal = document.getElementById('questionAnswerModal');
   const titleEl = document.getElementById('qAnsModalTitle');
@@ -1371,6 +1378,10 @@ function openQuestionAnswerModal(postId, memberName) {
   const questionEl = document.getElementById('qAnsModalQuestionText');
   const bodyEl = document.getElementById('qAnsModalAnswerBody');
   const footerEl = document.getElementById('qAnsModalFooter');
+  const fbCountEl = document.getElementById('qAnsModalFbCount');
+  const fbListEl = document.getElementById('qAnsModalFeedbackList');
+  const fbFormEl = document.getElementById('qAnsModalFeedbackForm');
+  const fbInputEl = document.getElementById('qAnsModalFbInput');
 
   if (!modal || !titleEl || !bodyEl) return;
 
@@ -1403,16 +1414,95 @@ function openQuestionAnswerModal(postId, memberName) {
       : `글자 수: ${ansObj.text.length}자`;
   }
 
+  if (fbCountEl) {
+    fbCountEl.textContent = `${memberName} 답변 피드백 (${fbList.length})`;
+  }
+
+  if (fbListEl) {
+    fbListEl.innerHTML = fbList.length
+      ? fbList.map((fb) => `
+          <div class="q-fb-item">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; flex-wrap:wrap; margin-bottom:3px;">
+              <div>
+                ${fb.isAnonymous ? '<span class="pill anon" style="padding:0 5px; font-size:0.66rem;">익명</span> ' : ''}
+                <strong>${hub.escapeHtml(fb.isAnonymous ? '익명' : (fb.author || fb.authorId))}</strong>
+              </div>
+              <span style="font-size:0.67rem; color:#666;">${hub.escapeHtml(fb.createdAt)}</span>
+            </div>
+            <div>${fb.canView !== false ? formatTextWithMentions(fb.text) : `<em style="color:#666;">${hub.escapeHtml(fb.text)}</em>`}</div>
+          </div>`).join('')
+      : '<div style="font-size:0.78rem; color:#666; font-weight:700; padding:6px 2px;">아직 등록된 피드백이 없습니다. 아래에서 첫 피드백을 남겨보세요.</div>';
+  }
+
+  if (fbFormEl) {
+    fbFormEl.style.display = isUiDemoUser() ? 'none' : 'flex';
+  }
+  if (fbInputEl) {
+    fbInputEl.placeholder = `${memberName} 답변에 대한 피드백을 작성하세요...`;
+  }
+
   modal.style.display = 'flex';
 }
 
 function closeQuestionAnswerModal() {
+  activeQuestionModalState = null;
   const modal = document.getElementById('questionAnswerModal');
   if (modal) modal.style.display = 'none';
 }
 
 function handleQuestionAnswerBackdropClick(e) {
   if (e.target?.id === 'questionAnswerModal') closeQuestionAnswerModal();
+}
+
+async function submitQuestionFeedbackEntry(postId, memberName, fbText, isAnonymous) {
+  const encodedText = `[[Q_FB::${memberName}]] ${fbText}`;
+  if (hub.isGasConfigured()) {
+    const res = await hub.addComment({ postId, text: encodedText, isAnonymous, isSecret: false, files: [] });
+    if (!res?.ok) throw new Error(res?.error || '피드백 등록에 실패했습니다.');
+    hub.showNotice(`${memberName} 답변에 ${isAnonymous ? '익명 ' : ''}피드백이 등록되었습니다.`, 'ok');
+    await loadPostsFromSheet();
+  } else {
+    const post = sheetPosts.find((p) => String(p.id) === String(postId));
+    if (post) {
+      post.comments = Array.isArray(post.comments) ? post.comments : [];
+      post.comments.push({
+        id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        author: session.name,
+        authorId: session.userId,
+        text: encodedText,
+        isAnonymous,
+        isSecret: false,
+        canView: true,
+        files: [],
+        createdAt: hub.formatNow()
+      });
+    }
+    hub.showNotice(`${memberName} 답변에 ${isAnonymous ? '익명 ' : ''}피드백이 등록되었습니다.`, 'ok');
+    renderAllPostViews();
+  }
+}
+
+async function handleAddQuestionFeedbackFromModal(e) {
+  e.preventDefault();
+  if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  if (!activeQuestionModalState) return;
+  const { postId, memberName } = activeQuestionModalState;
+  const input = document.getElementById('qAnsModalFbInput');
+  const anonChk = document.getElementById('qAnsModalFbAnon');
+  const btn = document.getElementById('qAnsModalFbSubmitBtn');
+  const fbText = String(input?.value || '').trim();
+  if (!fbText) return;
+
+  const isAnonymous = anonChk ? Boolean(anonChk.checked) : true;
+  if (btn) btn.disabled = true;
+  try {
+    await submitQuestionFeedbackEntry(postId, memberName, fbText, isAnonymous);
+    if (input) input.value = '';
+  } catch (err) {
+    hub.showNotice(err?.message || '피드백 등록 중 오류가 발생했습니다.', 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function toggleQuestionAnswerEditor(postId, memberName, open) {
@@ -1487,31 +1577,7 @@ async function handleAddQuestionFeedback(e, postId, memberName) {
   if (btn) btn.disabled = true;
 
   try {
-    const encodedText = `[[Q_FB::${memberName}]] ${fbText}`;
-    if (hub.isGasConfigured()) {
-      const res = await hub.addComment({ postId, text: encodedText, isAnonymous, isSecret: false, files: [] });
-      if (!res?.ok) throw new Error(res?.error || '피드백 등록에 실패했습니다.');
-      hub.showNotice(`${memberName} 답변에 ${isAnonymous ? '익명 ' : ''}피드백이 등록되었습니다.`, 'ok');
-      await loadPostsFromSheet();
-    } else {
-      const post = sheetPosts.find((p) => p.id === postId);
-      if (post) {
-        post.comments = Array.isArray(post.comments) ? post.comments : [];
-        post.comments.push({
-          id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          author: session.name,
-          authorId: session.userId,
-          text: encodedText,
-          isAnonymous,
-          isSecret: false,
-          canView: true,
-          files: [],
-          createdAt: hub.formatNow()
-        });
-      }
-      hub.showNotice(`${memberName} 답변에 ${isAnonymous ? '익명 ' : ''}피드백이 등록되었습니다.`, 'ok');
-      renderAllPostViews();
-    }
+    await submitQuestionFeedbackEntry(postId, memberName, fbText, isAnonymous);
   } catch (err) {
     hub.showNotice(err?.message || '피드백 등록 중 오류가 발생했습니다.', 'err');
   } finally {
@@ -1576,10 +1642,7 @@ function renderQuestionMembersSection(post, interactive = true) {
             answerAreaHtml = `
               <div class="q-answer-collapsed-box">
                 <span style="font-size:0.78rem; font-weight:800; color:#333;">작성된 답변이 접혀 있습니다 (${ansObj.text.length}자)</span>
-                <div class="row-actions" style="gap:5px;">
-                  <button type="button" class="btn sm cyan" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">▼ 답변 펼치기</button>
-                  <button type="button" class="icon-btn fullscreen" title="답변 크게 보기 (팝업)" aria-label="답변 크게 보기 (팝업)" onclick="openQuestionAnswerModal('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">${getFullscreenIconSvg()}</button>
-                </div>
+                <button type="button" class="btn sm cyan" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">▼ 답변 펼치기</button>
               </div>
               ${ansObj.updatedAt ? `<div style="font-size:0.68rem; color:#555; font-weight:700; text-align:right;">최근 저장: ${hub.escapeHtml(ansObj.updatedAt)}</div>` : ''}`;
           } else {
@@ -2100,62 +2163,4 @@ function updateClockDisplays() {
   const text = clockMode === 'timer' ? formatSec(remainingSec) : formatSec(stopwatchSec);
   const label = clockMode === 'timer' ? 'TIMER MODE' : 'STOPWATCH MODE';
   ['clockDisplay', 'modalClockDisplay'].forEach((id) => { document.getElementById(id).textContent = text; });
-  ['clockModeLabel', 'modalClockModeLabel'].forEach((id) => { document.getElementById(id).textContent = label; });
-  const btnText = clockRunning ? '일시정지' : '시작';
-  ['clockStartBtn', 'modalClockStartBtn'].forEach((id) => { document.getElementById(id).textContent = btnText; });
-}
-
-function setClockMode(mode) {
-  stopClockInterval();
-  clockMode = mode;
-  document.getElementById('modeTimerBtn').classList.toggle('is-active', mode === 'timer');
-  document.getElementById('modeStopwatchBtn').classList.toggle('is-active', mode === 'stopwatch');
-  document.getElementById('modalModeTimerBtn').classList.toggle('is-active', mode === 'timer');
-  document.getElementById('modalModeStopwatchBtn').classList.toggle('is-active', mode === 'stopwatch');
-  updateClockDisplays();
-}
-
-function setTimerMinutes(mins) {
-  stopClockInterval();
-  timerInitialSec = Math.round(Number(mins) * 60);
-  remainingSec = timerInitialSec;
-  setClockMode('timer');
-}
-
-function stopClockInterval() {
-  clockRunning = false;
-  if (clockInterval) { clearInterval(clockInterval); clockInterval = null; }
-  updateClockDisplays();
-}
-
-function toggleClockRun() {
-  if (clockRunning) return stopClockInterval();
-  if (clockMode === 'timer' && remainingSec <= 0) remainingSec = timerInitialSec;
-  clockRunning = true;
-  updateClockDisplays();
-  clockInterval = setInterval(() => {
-    if (clockMode === 'timer') {
-      remainingSec -= 1;
-      if (remainingSec <= 0) { remainingSec = 0; stopClockInterval(); hub.showNotice('타이머 시간이 종료되었습니다!', 'ok', 4000); }
-    } else { stopwatchSec += 1; }
-    updateClockDisplays();
-  }, 1000);
-}
-
-function resetClock() {
-  stopClockInterval();
-  if (clockMode === 'timer') remainingSec = timerInitialSec; else stopwatchSec = 0;
-  laps = [];
-  document.getElementById('lapList').innerHTML = '';
-  updateClockDisplays();
-}
-
-function recordLap() {
-  const stamp = clockMode === 'timer' ? formatSec(remainingSec) : formatSec(stopwatchSec);
-  laps.unshift(`#${laps.length + 1} · ${stamp}`);
-  document.getElementById('lapList').innerHTML = laps.map((l) => `<div>${hub.escapeHtml(l)}</div>`).join('');
-  hub.showNotice(`랩 기록: ${stamp}`, 'info', 1800);
-}
-
-function openBigClockModal() { document.getElementById('bigClockModal').style.display = 'flex'; updateClockDisplays(); }
-function closeBigClockModal() { document.getElementById('bigClockModal').style.display = 'none'; }
+  ['clockModeLabel', 'modalClockModeLabel'].forEach((id) => { document.getElementById(id).textContent
