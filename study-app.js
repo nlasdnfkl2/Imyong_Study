@@ -12,6 +12,8 @@ const Q_FB_PREFIX_RE = /^\[\[Q_FB::([^\]]+)\]\]\s*([\s\S]*)$/;
 const UI_DEMO_RESTRICTION_MSG = 'UI 체험 모드로, 피드를 남기거나 볼 수 없습니다.';
 const UI_DEMO_MEMO_RESTRICTION_MSG = 'UI 체험 모드로, 메모를 남기거나 볼 수 없습니다.';
 const activeQuestionEditors = new Set();
+const expandedQuestionAnswers = new Set();
+const largeTextQuestionAnswers = new Set();
 
 const localFileStore = new Map();
 let stagedPostFiles = [];
@@ -765,6 +767,13 @@ function getActionIconSvg(type) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>`;
 }
 
+function getZoomIconSvg(isLarge) {
+  if (isLarge) {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>`;
+  }
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>`;
+}
+
 const buildStagedEntry = (file, slot = '') => ({ id: `staged_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, file, customName: file.name, slot });
 
 function onTogglePostMemberSplit(checked) {
@@ -1334,6 +1343,25 @@ function parseQuestionPostData(post) {
   return { answers, feedbacks, generalComments };
 }
 
+function toggleQuestionAnswerExpand(postId, memberName, expand) {
+  const key = `${postId}::${memberName}`;
+  const nextState = typeof expand === 'boolean' ? expand : !expandedQuestionAnswers.has(key);
+  if (nextState) expandedQuestionAnswers.add(key);
+  else expandedQuestionAnswers.delete(key);
+  renderFeed();
+  renderFeedOnly();
+  renderQuestionsOnly();
+}
+
+function toggleQuestionAnswerLargeText(postId, memberName) {
+  const key = `${postId}::${memberName}`;
+  if (largeTextQuestionAnswers.has(key)) largeTextQuestionAnswers.delete(key);
+  else largeTextQuestionAnswers.add(key);
+  renderFeed();
+  renderFeedOnly();
+  renderQuestionsOnly();
+}
+
 function toggleQuestionAnswerEditor(postId, memberName, open) {
   if (isUiDemoUser()) return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
   const key = `${postId}::${memberName}`;
@@ -1446,7 +1474,7 @@ function renderQuestionMembersSection(post, interactive = true) {
     <div class="q-members-wrap">
       <div class="q-members-header">
         <span>멤버별 면접 답변 작성 및 개별 익명 피드백 (4인)</span>
-        <span style="font-size:0.72rem; font-weight:700; color:#444;">각 칸에서 답변 작성/수정 및 익명 피드백 등록 가능</span>
+        <span style="font-size:0.72rem; font-weight:700; color:#444;">작성된 답변은 기본 접힘 상태이며 버튼을 눌러 펼칠 수 있습니다</span>
       </div>
       <div class="q-members-grid">
         ${QUESTION_MEMBERS.map((memberName) => {
@@ -1455,6 +1483,8 @@ function renderQuestionMembersSection(post, interactive = true) {
           const isMe = myName === memberName;
           const editorKey = `${post.id}::${memberName}`;
           const isEditing = interactive && activeQuestionEditors.has(editorKey);
+          const isExpanded = expandedQuestionAnswers.has(editorKey);
+          const isLargeText = largeTextQuestionAnswers.has(editorKey);
 
           const fbListHtml = fbList.length
             ? fbList.map((fb) => `
@@ -1477,6 +1507,36 @@ function renderQuestionMembersSection(post, interactive = true) {
               <button type="submit" class="btn sm cyan" style="padding:4px 8px; font-size:0.73rem;">피드백</button>
             </form>` : '';
 
+          let answerAreaHtml = '';
+          if (isEditing) {
+            answerAreaHtml = `
+              <div style="display:flex; flex-direction:column; gap:6px;">
+                <textarea id="qAnsTextarea_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" rows="4" placeholder="${hub.escapeHtml(memberName)}의 면접 답변을 작성하세요..." style="font-size:0.83rem; padding:7px 9px;">${hub.escapeHtml(ansObj.text)}</textarea>
+                <div class="row-actions" style="justify-content:flex-end;">
+                  <button type="button" class="btn sm" onclick="toggleQuestionAnswerEditor('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', false)">취소</button>
+                  <button type="button" class="btn sm green" id="qAnsSaveBtn_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" onclick="handleSaveQuestionAnswer('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">답변 저장</button>
+                </div>
+              </div>`;
+          } else if (!ansObj.text) {
+            answerAreaHtml = `
+              <div class="q-member-answer-text is-empty">아직 작성된 답변이 없습니다. 우측 상단 버튼으로 답변을 작성해 주세요.</div>`;
+          } else if (!isExpanded) {
+            answerAreaHtml = `
+              <div class="q-answer-collapsed-box">
+                <span style="font-size:0.78rem; font-weight:800; color:#333;">작성된 답변이 접혀 있습니다 (${ansObj.text.length}자)</span>
+                <button type="button" class="btn sm cyan" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', true)">▼ 답변 펼치기</button>
+              </div>
+              ${ansObj.updatedAt ? `<div style="font-size:0.68rem; color:#555; font-weight:700; text-align:right;">최근 저장: ${hub.escapeHtml(ansObj.updatedAt)}</div>` : ''}`;
+          } else {
+            answerAreaHtml = `
+              <div class="q-answer-toolbar">
+                <button type="button" class="btn sm" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerExpand('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', false)">▲ 답변 접기</button>
+                <button type="button" class="icon-btn zoom ${isLargeText ? 'is-active' : ''}" title="${isLargeText ? '답변 글자 기본 크기로' : '답변 글자 크게 보기'}" aria-label="${isLargeText ? '답변 글자 기본 크기로' : '답변 글자 크게 보기'}" aria-pressed="${isLargeText ? 'true' : 'false'}" onclick="toggleQuestionAnswerLargeText('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">${getZoomIconSvg(isLargeText)}</button>
+              </div>
+              <div class="q-member-answer-text ${isLargeText ? 'is-large-text' : ''}">${formatTextWithMentions(ansObj.text)}</div>
+              ${ansObj.updatedAt ? `<div style="font-size:0.68rem; color:#555; font-weight:700; text-align:right;">최근 저장: ${hub.escapeHtml(ansObj.updatedAt)}</div>` : ''}`;
+          }
+
           return `
             <div class="q-member-card ${isMe ? 'is-me' : ''}">
               <div class="q-member-head">
@@ -1492,18 +1552,7 @@ function renderQuestionMembersSection(post, interactive = true) {
                   : ''}
               </div>
 
-              ${isEditing ? `
-                <div style="display:flex; flex-direction:column; gap:6px;">
-                  <textarea id="qAnsTextarea_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" rows="4" placeholder="${hub.escapeHtml(memberName)}의 면접 답변을 작성하세요..." style="font-size:0.83rem; padding:7px 9px;">${hub.escapeHtml(ansObj.text)}</textarea>
-                  <div class="row-actions" style="justify-content:flex-end;">
-                    <button type="button" class="btn sm" onclick="toggleQuestionAnswerEditor('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}', false)">취소</button>
-                    <button type="button" class="btn sm green" id="qAnsSaveBtn_${hub.escapeHtml(post.id)}_${hub.escapeHtml(memberName)}" onclick="handleSaveQuestionAnswer('${hub.escapeHtml(post.id)}', '${hub.escapeHtml(memberName)}')">답변 저장</button>
-                  </div>
-                </div>
-              ` : `
-                <div class="q-member-answer-text ${ansObj.text ? '' : 'is-empty'}">${ansObj.text ? formatTextWithMentions(ansObj.text) : '아직 작성된 답변이 없습니다. 우측 상단 버튼으로 답변을 작성해 주세요.'}</div>
-                ${ansObj.updatedAt ? `<div style="font-size:0.68rem; color:#555; font-weight:700; text-align:right;">최근 저장: ${hub.escapeHtml(ansObj.updatedAt)}</div>` : ''}
-              `}
+              ${answerAreaHtml}
 
               <div class="q-member-fb-box">
                 <div style="font-size:0.73rem; font-weight:900;">피드백 (${fbList.length})</div>
