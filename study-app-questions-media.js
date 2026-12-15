@@ -90,6 +90,8 @@ function getQuestionEditorId(postId, memberName) {
   return `qAnsEditor_${makeQuestionDomSafeKey(postId, memberName)}`;
 }
 
+window.getQuestionEditorId = getQuestionEditorId;
+
 function getQuestionNoticeId(postId, memberName) {
   return `qAnsNotice_${makeQuestionDomSafeKey(postId, memberName)}`;
 }
@@ -152,13 +154,36 @@ function setQuestionMemberUiState(postId, memberName, patch, shouldRender = true
   }
 }
 
+function findQuestionAnswerEditorElement(postId, memberName) {
+  const directEl = document.getElementById(getQuestionEditorId(postId, memberName));
+  if (directEl) return directEl;
+
+  const byAttr = document.querySelector(
+    `textarea[data-q-post-id="${CSS.escape(String(postId))}"][data-q-member="${CSS.escape(String(memberName))}"]`
+  );
+  if (byAttr) return byAttr;
+
+  const cardEl = document.querySelector(`[data-post-card-id="${CSS.escape(String(postId))}"]`);
+  if (cardEl) {
+    const textareas = Array.from(cardEl.querySelectorAll('textarea'));
+    if (textareas.length === 1) return textareas[0];
+    const matched = textareas.find(ta =>
+      String(ta.dataset?.qMember || '') === String(memberName) ||
+      String(ta.placeholder || '').includes(String(memberName))
+    );
+    if (matched) return matched;
+  }
+
+  return null;
+}
+
 function setQuestionAnswerEmptyError(postId, memberName, message = '') {
   const cleanMsg = String(message || '').trim();
   const st = getQuestionMemberUiState(postId, memberName);
   st.emptyErrorMsg = cleanMsg;
 
   const noticeEl = document.getElementById(getQuestionNoticeId(postId, memberName));
-  const editorEl = document.getElementById(getQuestionEditorId(postId, memberName));
+  const editorEl = findQuestionAnswerEditorElement(postId, memberName);
 
   if (noticeEl) {
     if (cleanMsg) {
@@ -182,7 +207,7 @@ function setQuestionAnswerEmptyError(postId, memberName, message = '') {
 }
 
 function syncEditorDraftFromDom(postId, memberName, editorEl = null) {
-  const el = editorEl || document.getElementById(getQuestionEditorId(postId, memberName));
+  const el = editorEl || findQuestionAnswerEditorElement(postId, memberName);
   if (!el) return '';
   const currentVal = String(el.value ?? '');
   const st = getQuestionMemberUiState(postId, memberName);
@@ -194,13 +219,13 @@ function syncEditorDraftFromDom(postId, memberName, editorEl = null) {
 }
 
 function onQuestionAnswerEditorInput(postId, memberName) {
-  const editorEl = document.getElementById(getQuestionEditorId(postId, memberName));
+  const editorEl = findQuestionAnswerEditorElement(postId, memberName);
   syncEditorDraftFromDom(postId, memberName, editorEl);
 }
 
 function onQuestionAnswerEditorPaste(event, postId, memberName) {
   const pasted = event?.clipboardData?.getData?.('text/plain') ?? '';
-  const editorEl = document.getElementById(getQuestionEditorId(postId, memberName));
+  const editorEl = findQuestionAnswerEditorElement(postId, memberName);
 
   if (normalizeAnswerText(pasted).length > 0) {
     setQuestionAnswerEmptyError(postId, memberName, '');
@@ -511,6 +536,8 @@ function buildQuestionCardHtml(post) {
         </div>
         <textarea
           id="${editorId}"
+          data-q-post-id="${escapeHtml(postId)}"
+          data-q-member="${escapeHtml(member)}"
           rows="6"
           oninput="onQuestionAnswerEditorInput('${escapeHtml(postId)}', '${escapeHtml(member)}')"
           onpaste="onQuestionAnswerEditorPaste(event, '${escapeHtml(postId)}', '${escapeHtml(member)}')"
@@ -700,7 +727,7 @@ async function saveMemberQuestionAnswer(postId, memberName, event = null) {
   }
 
   const st = getQuestionMemberUiState(postId, memberName);
-  const editor = document.getElementById(getQuestionEditorId(postId, memberName));
+  const editor = findQuestionAnswerEditorElement(postId, memberName);
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   const parsed = post ? parseQuestionAnswersAndFeedback(post) : { answersByMember: {} };
   const existingAns = parsed.answersByMember?.[memberName] || { id: '', text: '', files: [], authorId: '' };
@@ -741,7 +768,7 @@ async function saveMemberQuestionAnswer(postId, memberName, event = null) {
       emptyErrorMsg: emptyMsg,
       draftText: rawSnapshot
     }, true);
-    const reopenedEditor = document.getElementById(getQuestionEditorId(postId, memberName));
+    const reopenedEditor = findQuestionAnswerEditorElement(postId, memberName);
     if (reopenedEditor) {
       reopenedEditor.value = rawSnapshot;
     }
@@ -1014,6 +1041,12 @@ async function handleAddQuestionFeedbackFromModal(event) {
 
 async function handleAddMemoFromModal(event) {
   event.preventDefault();
+  const ownerId = String(AppState.session?.userId || AppState.session?.name || '').trim();
+  if (!ownerId) {
+    alert('로그인 후 개인 메모를 작성해 주세요.');
+    return;
+  }
+
   const tEl = document.getElementById('qModalMemoTitle');
   const bEl = document.getElementById('qModalMemoBody');
   const title = tEl?.value.trim() || '';
@@ -1022,6 +1055,7 @@ async function handleAddMemoFromModal(event) {
 
   AppState.memos.unshift({
     id: `memo_${Date.now()}`,
+    ownerId,
     title,
     body,
     createdAt: new Date().toLocaleString('ko-KR')
@@ -1030,34 +1064,37 @@ async function handleAddMemoFromModal(event) {
   if (bEl) bEl.value = '';
   window.renderMemos?.();
   renderQuestionModalSidePanels();
-  try {
-    await window.callStudyApi('saveUserData', {
-      dataKey: 'personal_memos_v1',
-      data: { memos: AppState.memos, tempMemos: AppState.tempMemos }
-    });
-  } catch (_) {}
+
+  if (typeof window.persistPersonalMemos === 'function') {
+    await window.persistPersonalMemos();
+  }
 }
 
 async function handleAddTempMemoFromModal(event) {
   event.preventDefault();
+  const ownerId = String(AppState.session?.userId || AppState.session?.name || '').trim();
+  if (!ownerId) {
+    alert('로그인 후 임시 메모를 작성해 주세요.');
+    return;
+  }
+
   const inp = document.getElementById('qModalTempMemoInput');
   const text = inp?.value.trim() || '';
   if (!text) return;
 
   AppState.tempMemos.unshift({
     id: `tmemo_${Date.now()}`,
+    ownerId,
     text,
     createdAt: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
   });
   if (inp) inp.value = '';
   window.renderTempMemos?.();
   renderQuestionModalSidePanels();
-  try {
-    await window.callStudyApi('saveUserData', {
-      dataKey: 'personal_memos_v1',
-      data: { memos: AppState.memos, tempMemos: AppState.tempMemos }
-    });
-  } catch (_) {}
+
+  if (typeof window.persistPersonalMemos === 'function') {
+    await window.persistPersonalMemos();
+  }
 }
 
 window.openQuestionAnswerModal = openQuestionAnswerModal;
@@ -1180,6 +1217,7 @@ function openOcrModal(target = 'post', postId = '', memberName = '') {
   const labelEl = document.getElementById('ocrTargetLabel');
   if (labelEl) {
     if (target === 'comment') labelEl.textContent = '적용 대상: 댓글 입력칸';
+    else if (target === 'q_answer') labelEl.textContent = `적용 대상: ${memberName || '선택 멤버'} 답변 입력칸`;
     else labelEl.textContent = '적용 대상: 스터디 피드 본문';
   }
 
@@ -1290,6 +1328,11 @@ function applyOcrText(mode = 'replace') {
   let targetEl = null;
   if (AppState.ocrState.target === 'comment') {
     targetEl = document.getElementById(`cmtInput_${CSS.escape(AppState.ocrState.targetPostId)}`);
+  } else if (AppState.ocrState.target === 'q_answer') {
+    targetEl = findQuestionAnswerEditorElement(AppState.ocrState.targetPostId, AppState.ocrState.targetMember);
+    if (targetEl) {
+      syncEditorDraftFromDom(AppState.ocrState.targetPostId, AppState.ocrState.targetMember, targetEl);
+    }
   } else {
     targetEl = document.getElementById('postContent');
   }
@@ -1299,6 +1342,9 @@ function applyOcrText(mode = 'replace') {
       targetEl.value = `${normalizeAnswerText(targetEl.value)}\n${text}`;
     } else {
       targetEl.value = text;
+    }
+    if (AppState.ocrState.target === 'q_answer') {
+      syncEditorDraftFromDom(AppState.ocrState.targetPostId, AppState.ocrState.targetMember, targetEl);
     }
     targetEl.focus();
   }
@@ -1569,7 +1615,7 @@ async function confirmAttachVoiceRecording() {
 
     if (targetType === 'q_answer' && targetPostId && targetMember) {
       const uploaded = await window.uploadStagedItemsToMybox?.([{ file: fileObj, customName: fileName, slot: targetMember }], '면접답변녹음', false) || [];
-      const editor = document.getElementById(getQuestionEditorId(targetPostId, targetMember));
+      const editor = findQuestionAnswerEditorElement(targetPostId, targetMember);
       const post = (AppState.posts || []).find(p => String(p.id) === String(targetPostId));
       const parsed = post ? parseQuestionAnswersAndFeedback(post) : { answersByMember: {} };
       const existingAns = parsed.answersByMember?.[targetMember] || { id: '', text: '', files: [] };
