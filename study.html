@@ -378,6 +378,33 @@
     .modal-card { background: #fff; border: 4px solid #111; box-shadow: 10px 10px 0 #111; width: 100%; max-height: 92vh; overflow-y: auto; }
     .modal-card.q-modal-card { overflow: hidden; }
 
+    /* 세로로 긴 화면에서 페이지 스크롤 시 상단 기능 바 보완 */
+    #portraitTopUtilityBar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 38px;
+      z-index: 950;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 3px 10px;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 2px solid var(--black, #111);
+      box-sizing: border-box;
+    }
+    body.has-portrait-top-bar #portraitTopUtilityBar {
+      display: flex;
+    }
+    @media (max-width: 768px), (max-aspect-ratio: 10/11.5) {
+      body.has-portrait-top-bar {
+        padding-top: 42px;
+      }
+    }
+
     @media (max-width: 640px) {
       .page-wrap { padding: 10px; }
       .topbar { padding: 12px 13px; gap: 10px; margin-bottom: 12px; }
@@ -1062,6 +1089,55 @@
 
     window.attachBirthdateDateInputGuards = attachBirthdateDateInputGuards;
 
+    /* 메모 리스트 렌더링 시 수정 버튼이 없으면 자동 보완 */
+    function ensureMemoEditButtonsInDom() {
+      const configs = [
+        { containerId: 'memoList', kind: 'memo', attrName: 'data-edit-memo-id', clsName: 'js-edit-memo-btn' },
+        { containerId: 'tempMemoList', kind: 'temp', attrName: 'data-edit-temp-memo-id', clsName: 'js-edit-temp-memo-btn' }
+      ];
+
+      configs.forEach(({ containerId, kind, attrName, clsName }) => {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+
+        const items = Array.from(container.children).filter(el =>
+          !el.classList.contains('js-inline-memo-editor') &&
+          (el.classList.contains('memo-item') || el.classList.contains('temp-memo-box') || el.hasAttribute('data-memo-id') || el.hasAttribute('data-memo-index'))
+        );
+
+        items.forEach((itemEl, idx) => {
+          const hasEditBtn = itemEl.querySelector(`[${attrName}], .${clsName}`);
+          if (hasEditBtn) return;
+
+          const memoId = itemEl.getAttribute('data-memo-id') || itemEl.dataset.memoId || String(idx);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `btn sm ${clsName}`;
+          btn.setAttribute(attrName, memoId);
+          btn.dataset.memoIndex = String(idx);
+          btn.style.cssText = 'padding:2px 8px; font-size:0.72rem; font-weight:800;';
+          btn.textContent = '수정';
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (typeof window.startEditMemo === 'function') {
+              window.startEditMemo(kind, memoId);
+            }
+          });
+
+          const actionBar = itemEl.querySelector('.row-actions');
+          if (actionBar) {
+            actionBar.prepend(btn);
+          } else {
+            const wrap = document.createElement('div');
+            wrap.className = 'row-actions';
+            wrap.style.marginTop = '4px';
+            wrap.appendChild(btn);
+            itemEl.appendChild(wrap);
+          }
+        });
+      });
+    }
+
     window.addEventListener('DOMContentLoaded', function () {
       ['schDate', 'schRepeatEnd', 'postScheduleDate'].forEach((id) => {
         const el = document.getElementById(id);
@@ -1070,6 +1146,17 @@
 
       document.querySelectorAll('input[type="date"][data-birthdate="true"]').forEach((el) => {
         attachBirthdateDateInputGuards(el);
+      });
+
+      ensureMemoEditButtonsInDom();
+      ['memoList', 'tempMemoList'].forEach((id) => {
+        const target = document.getElementById(id);
+        if (!target) return;
+        const obs = new MutationObserver(() => {
+          ensureMemoEditButtonsInDom();
+          window.renderMemoEditEditors?.();
+        });
+        obs.observe(target, { childList: true, subtree: true });
       });
 
       if (typeof window.renderCalendar === 'function') {
