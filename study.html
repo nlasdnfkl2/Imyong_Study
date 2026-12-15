@@ -374,36 +374,55 @@
     }
     .nb-mute-btn:hover { background: var(--yellow); }
     .nb-mute-btn.is-muted { background: #ff8787; }
-    .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(17, 17, 17, 0.86); align-items: center; justify-content: center; padding: 14px; }
+
+    /* 배경 블러 처리 + 팝업 모달 공통 스타일 */
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0;
+      background: rgba(17, 17, 17, 0.52);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      align-items: center; justify-content: center; padding: 14px;
+    }
     .modal-card { background: #fff; border: 4px solid #111; box-shadow: 10px 10px 0 #111; width: 100%; max-height: 92vh; overflow-y: auto; }
     .modal-card.q-modal-card { overflow: hidden; }
 
-    /* 세로로 긴 화면에서 페이지 스크롤 시 상단 기능 바 보완 */
+    /* 상단 기능 바(3버튼: 캘린더, 타이머/스톱워치 통합, 개인별 메모) */
     #portraitTopUtilityBar {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
-      height: 38px;
+      height: 44px;
       z-index: 950;
       display: none;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      padding: 3px 10px;
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(8px);
+      padding: 4px 10px;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border-bottom: 2px solid var(--black, #111);
       box-sizing: border-box;
     }
-    body.has-portrait-top-bar #portraitTopUtilityBar {
+    body.has-portrait-top-bar #portraitTopUtilityBar,
+    body.show-top-utility-bar #portraitTopUtilityBar {
       display: flex;
     }
-    @media (max-width: 768px), (max-aspect-ratio: 10/11.5) {
-      body.has-portrait-top-bar {
-        padding-top: 42px;
-      }
+    body.has-portrait-top-bar,
+    body.show-top-utility-bar {
+      padding-top: 50px;
     }
+    .top-utility-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      background: var(--yellow); color: var(--black);
+      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black);
+      padding: 4px 11px; font-family: inherit; font-size: 0.78rem; font-weight: 900;
+      cursor: pointer; white-space: nowrap;
+      transition: transform 0.08s ease, background 0.1s ease;
+    }
+    .top-utility-btn:hover { background: var(--cyan); transform: translate(-1px, -1px); }
+    .top-utility-btn[data-top-modal="clock"] { background: var(--cyan); }
+    .top-utility-btn[data-top-modal="memo"] { background: var(--green); }
 
     @media (max-width: 640px) {
       .page-wrap { padding: 10px; }
@@ -441,6 +460,7 @@
       .modal-card textarea { font-size: 1rem; min-height: 40px; }
       .page-wrap textarea,
       .modal-card textarea { min-height: 76px; }
+      .top-utility-btn { padding: 4px 8px; font-size: 0.73rem; }
     }
 
     .page-loading-overlay {
@@ -469,6 +489,13 @@
     </div>
   </div>
 
+  <!-- 상단 고정 기능 바 (버튼 3개: 캘린더, 타이머/스톱워치 통합, 개인별 메모) -->
+  <div id="portraitTopUtilityBar" role="region" aria-label="상단 빠른 기능 바">
+    <button type="button" class="top-utility-btn" data-top-modal="calendar" onclick="openTopPopup('calendar')">📅 캘린더</button>
+    <button type="button" class="top-utility-btn" data-top-modal="clock" onclick="openTopPopup('clock')">⏱️ 타이머/스톱워치</button>
+    <button type="button" class="top-utility-btn" data-top-modal="memo" onclick="openTopPopup('memo')">📝 개인별 메모</button>
+  </div>
+
   <div class="lib-grid-bg" aria-hidden="true"></div>
 
   <div class="page-wrap">
@@ -478,6 +505,11 @@
         <div class="topbar-sub" id="sessionInfoText">세션 확인 중...</div>
       </div>
       <div class="row-actions">
+        <!-- 상단 기능 버튼 3개 (캘린더 / 타이머·스톱워치 통합 / 개인별 메모) -->
+        <button type="button" class="btn sm yellow" onclick="openTopPopup('calendar')">📅 캘린더</button>
+        <button type="button" class="btn sm cyan" onclick="openTopPopup('clock')">⏱️ 타이머/스톱워치</button>
+        <button type="button" class="btn sm green" onclick="openTopPopup('memo')">📝 개인별 메모</button>
+
         <!-- 답변 안 한 질문 알림 버튼 + 개수 배지 -->
         <div class="unanswered-notif-wrap" id="unansweredNotifWrap">
           <button type="button" class="unanswered-notif-btn" id="unansweredNotifBtn" onclick="toggleUnansweredPopover(event)" aria-label="미답변 질문 알림">
@@ -499,76 +531,78 @@
 
         <button type="button" class="btn sm" onclick="refreshAllData()">전체 새로고침</button>
         <button type="button" class="btn green sm" onclick="openPasswordModal(false)">비밀번호 변경</button>
-        <button type="button" class="btn cyan sm" onclick="openBigClockModal()">큰 화면 타이머/스톱워치</button>
         <button type="button" class="btn orange sm" onclick="window.location.href='myeonjeob_login.html'">임용 면접 바로가기</button>
         <button type="button" class="btn sm" onclick="handleStudyLogout()">로그아웃</button>
       </div>
     </header>
 
-    <section class="calendar-panel" id="mainCalendarSection">
-      <div class="panel-head">
-        <h2>스터디 캘린더 (일정 저장·편집 · 특정 요일 반복 · 회차 자동 증가)</h2>
-        <span style="font-size:0.78rem; font-weight:800;" id="selectedDateLabel">선택일: -</span>
-      </div>
-      <div class="cal-layout">
-        <div>
-          <div class="cal-header">
-            <button type="button" class="btn sm" onclick="shiftMonth(-1)">◀ 이전 달</button>
-            <span class="cal-month-label" id="calMonthTitle">2026년 12월</span>
-            <div class="row-actions">
-              <button type="button" class="btn sm yellow" onclick="goToday()">오늘</button>
-              <button type="button" class="btn sm" onclick="shiftMonth(1)">다음 달 ▶</button>
-            </div>
-          </div>
-          <div class="cal-weekdays">
-            <div class="cal-wd">일</div><div class="cal-wd">월</div><div class="cal-wd">화</div><div class="cal-wd">수</div><div class="cal-wd">목</div><div class="cal-wd">금</div><div class="cal-wd">토</div>
-          </div>
-          <div class="cal-days" id="calDaysGrid"></div>
+    <!-- 캘린더 팝업 이동용 앵커 컨테이너 -->
+    <div id="calendarPopupAnchor">
+      <section class="calendar-panel" id="mainCalendarSection">
+        <div class="panel-head">
+          <h2>스터디 캘린더 (일정 저장·편집 · 특정 요일 반복 · 회차 자동 증가)</h2>
+          <span style="font-size:0.78rem; font-weight:800;" id="selectedDateLabel">선택일: -</span>
         </div>
-
-        <div class="cal-side-box">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <strong style="font-size:0.9rem; overflow-wrap:anywhere;" id="dayScheduleHeading">선택 날짜 일정</strong>
-            <button type="button" class="btn sm" onclick="startNewSchedule()">+ 새 일정</button>
-          </div>
-          <div id="dayScheduleList" style="display:flex; flex-direction:column; gap:7px;"></div>
-
-          <form id="scheduleForm" onsubmit="handleSaveSchedule(event)" style="border-top:2px solid var(--black); padding-top:10px; display:flex; flex-direction:column; gap:8px; min-width:0;">
-            <input type="hidden" id="schId">
-            <div class="sch-row-dt">
-              <input type="date" id="schDate" required onchange="refreshRoundDropdowns()">
-              <input type="text" id="schTime" placeholder="시간 (예: 19:30)">
-            </div>
-            <div class="sch-row-meta">
-              <select id="schCategory"><option value="스터디">스터디</option><option value="면접">면접</option><option value="수업실연">수업실연</option></select>
-              <select id="schRound" aria-label="일정 회차 선택"><option value="">회차 없음</option></select>
-              <input type="text" id="schTitle" placeholder="일정 제목" required>
-            </div>
-            <div style="min-width:0;">
-              <div style="font-size:0.75rem; font-weight:900; margin-bottom:4px; overflow-wrap:anywhere;">특정 요일 반복 (매주 선택 요일마다 1, 2, 3회차… 순으로 자동 증가)</div>
-              <div class="weekday-checks" id="repeatWeekdayChecks">
-                <label class="wd-chip"><input type="checkbox" value="0"><span>일</span></label>
-                <label class="wd-chip"><input type="checkbox" value="1"><span>월</span></label>
-                <label class="wd-chip"><input type="checkbox" value="2"><span>화</span></label>
-                <label class="wd-chip"><input type="checkbox" value="3"><span>수</span></label>
-                <label class="wd-chip"><input type="checkbox" value="4"><span>목</span></label>
-                <label class="wd-chip"><input type="checkbox" value="5"><span>금</span></label>
-                <label class="wd-chip"><input type="checkbox" value="6"><span>토</span></label>
+        <div class="cal-layout">
+          <div>
+            <div class="cal-header">
+              <button type="button" class="btn sm" onclick="shiftMonth(-1)">◀ 이전 달</button>
+              <span class="cal-month-label" id="calMonthTitle">2026년 12월</span>
+              <div class="row-actions">
+                <button type="button" class="btn sm yellow" onclick="goToday()">오늘</button>
+                <button type="button" class="btn sm" onclick="shiftMonth(1)">다음 달 ▶</button>
               </div>
             </div>
-            <div class="sch-row-end">
-              <span style="font-size:0.75rem; font-weight:800;">반복 종료일(선택)</span>
-              <input type="date" id="schRepeatEnd">
+            <div class="cal-weekdays">
+              <div class="cal-wd">일</div><div class="cal-wd">월</div><div class="cal-wd">화</div><div class="cal-wd">수</div><div class="cal-wd">목</div><div class="cal-wd">금</div><div class="cal-wd">토</div>
             </div>
-            <input type="text" id="schMemo" placeholder="메모 / 준비물 / 링크">
-            <div class="row-actions">
-              <button type="submit" class="btn green sm" id="schSaveBtn">일정 저장</button>
-              <button type="button" class="btn sm" onclick="startNewSchedule()">입력 초기화</button>
+            <div class="cal-days" id="calDaysGrid"></div>
+          </div>
+
+          <div class="cal-side-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <strong style="font-size:0.9rem; overflow-wrap:anywhere;" id="dayScheduleHeading">선택 날짜 일정</strong>
+              <button type="button" class="btn sm" onclick="startNewSchedule()">+ 새 일정</button>
             </div>
-          </form>
+            <div id="dayScheduleList" style="display:flex; flex-direction:column; gap:7px;"></div>
+
+            <form id="scheduleForm" onsubmit="handleSaveSchedule(event)" style="border-top:2px solid var(--black); padding-top:10px; display:flex; flex-direction:column; gap:8px; min-width:0;">
+              <input type="hidden" id="schId">
+              <div class="sch-row-dt">
+                <input type="date" id="schDate" required onchange="refreshRoundDropdowns()">
+                <input type="text" id="schTime" placeholder="시간 (예: 19:30)">
+              </div>
+              <div class="sch-row-meta">
+                <select id="schCategory"><option value="스터디">스터디</option><option value="면접">면접</option><option value="수업실연">수업실연</option></select>
+                <select id="schRound" aria-label="일정 회차 선택"><option value="">회차 없음</option></select>
+                <input type="text" id="schTitle" placeholder="일정 제목" required>
+              </div>
+              <div style="min-width:0;">
+                <div style="font-size:0.75rem; font-weight:900; margin-bottom:4px; overflow-wrap:anywhere;">특정 요일 반복 (매주 선택 요일마다 1, 2, 3회차… 순으로 자동 증가)</div>
+                <div class="weekday-checks" id="repeatWeekdayChecks">
+                  <label class="wd-chip"><input type="checkbox" value="0"><span>일</span></label>
+                  <label class="wd-chip"><input type="checkbox" value="1"><span>월</span></label>
+                  <label class="wd-chip"><input type="checkbox" value="2"><span>화</span></label>
+                  <label class="wd-chip"><input type="checkbox" value="3"><span>수</span></label>
+                  <label class="wd-chip"><input type="checkbox" value="4"><span>목</span></label>
+                  <label class="wd-chip"><input type="checkbox" value="5"><span>금</span></label>
+                  <label class="wd-chip"><input type="checkbox" value="6"><span>토</span></label>
+                </div>
+              </div>
+              <div class="sch-row-end">
+                <span style="font-size:0.75rem; font-weight:800;">반복 종료일(선택)</span>
+                <input type="date" id="schRepeatEnd">
+              </div>
+              <input type="text" id="schMemo" placeholder="메모 / 준비물 / 링크">
+              <div class="row-actions">
+                <button type="submit" class="btn green sm" id="schSaveBtn">일정 저장</button>
+                <button type="button" class="btn sm" onclick="startNewSchedule()">입력 초기화</button>
+              </div>
+            </form>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
 
     <nav class="nav-strip" aria-label="주요 메뉴">
       <button type="button" class="nav-card-btn is-active" data-view="feed" onclick="switchView('feed', this)">
@@ -725,33 +759,89 @@
         </section>
       </div>
 
-      <!-- 우측 개인 메모 2종 -->
-      <div class="memo-floating-col" id="memoFloatingCol">
-        <section class="panel">
-          <div class="panel-head"><h2>피드백 메모 (개인 저장용)</h2><span style="font-size:0.75rem; font-weight:800;">개인 저장용 · 나만 보기</span></div>
-          <div style="font-size:0.75rem; font-weight:700; color:#444; background:var(--bg-subtle); border:1.5px solid var(--black); padding:6px 8px; margin-bottom:10px; overflow-wrap:anywhere;">
-            이 메모는 다른 스터디원에게 공개되지 않는 <strong>개인 저장용</strong> 메모입니다.
-          </div>
-          <form onsubmit="handleAddMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px; min-width:0;">
-            <input type="text" id="memoTitle" placeholder="개인 저장용 메모 제목" required>
-            <textarea id="memoBody" rows="3" placeholder="개인 저장용 피드백 메모를 적으세요..." required></textarea>
-            <button type="submit" class="btn orange">개인 메모 저장</button>
-          </form>
-          <div id="memoList"></div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head"><h2>개인별 임시 메모</h2><span style="font-size:0.75rem; font-weight:800;">개인 저장용 · 빠른 초안</span></div>
-          <form onsubmit="handleAddTempMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px; min-width:0;">
-            <textarea id="tempMemoInput" rows="2" placeholder="임시로 적어둘 키워드나 답변 초안..." required></textarea>
-            <div class="row-actions">
-              <button type="submit" class="btn yellow sm">임시 메모 추가</button>
-              <button type="button" class="btn sm" onclick="clearAllTempMemos()">전체 비우기</button>
+      <!-- 우측 개인 메모 2종 (팝업 이동용 앵커 컨테이너) -->
+      <div id="memoPopupAnchor">
+        <div class="memo-floating-col" id="memoFloatingCol">
+          <section class="panel">
+            <div class="panel-head"><h2>피드백 메모 (개인 저장용)</h2><span style="font-size:0.75rem; font-weight:800;">개인 저장용 · 나만 보기</span></div>
+            <div style="font-size:0.75rem; font-weight:700; color:#444; background:var(--bg-subtle); border:1.5px solid var(--black); padding:6px 8px; margin-bottom:10px; overflow-wrap:anywhere;">
+              이 메모는 다른 스터디원에게 공개되지 않는 <strong>개인 저장용</strong> 메모입니다.
             </div>
-          </form>
-          <div id="tempMemoList"></div>
-        </section>
+            <form onsubmit="handleAddMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px; min-width:0;">
+              <input type="text" id="memoTitle" placeholder="개인 저장용 메모 제목" required>
+              <textarea id="memoBody" rows="3" placeholder="개인 저장용 피드백 메모를 적으세요..." required></textarea>
+              <button type="submit" class="btn orange">개인 메모 저장</button>
+            </form>
+            <div id="memoList"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><h2>개인별 임시 메모</h2><span style="font-size:0.75rem; font-weight:800;">개인 저장용 · 빠른 초안</span></div>
+            <form onsubmit="handleAddTempMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px; min-width:0;">
+              <textarea id="tempMemoInput" rows="2" placeholder="임시로 적어둘 키워드나 답변 초안..." required></textarea>
+              <div class="row-actions">
+                <button type="submit" class="btn yellow sm">임시 메모 추가</button>
+                <button type="button" class="btn sm" onclick="clearAllTempMemos()">전체 비우기</button>
+              </div>
+            </form>
+            <div id="tempMemoList"></div>
+          </section>
+        </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 1. 상단 캘린더 팝업 (배경 블러) -->
+  <div id="topCalendarModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'calendar')">
+    <div class="modal-card" style="max-width:1120px; padding:18px 20px; display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
+        <strong style="font-size:1.08rem;">📅 스터디 캘린더 팝업</strong>
+        <button type="button" class="btn sm red" onclick="closeTopPopup('calendar')">닫기</button>
+      </div>
+      <div id="topCalendarModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 2. 상단 타이머/스톱워치 통합 팝업 (배경 블러) -->
+  <div id="topClockModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'clock')">
+    <div class="modal-card" style="max-width:780px; padding:22px; display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
+        <div class="row-actions">
+          <strong style="font-size:1.08rem; margin-right:6px;">⏱️ 타이머 · 스톱워치 통합</strong>
+          <button type="button" class="btn sm is-active" id="topModalModeTimerBtn" onclick="setClockMode('timer')">타이머</button>
+          <button type="button" class="btn sm" id="topModalModeStopwatchBtn" onclick="setClockMode('stopwatch')">스톱워치</button>
+        </div>
+        <button type="button" class="btn sm red" onclick="closeTopPopup('clock')">닫기</button>
+      </div>
+      <div class="big-clock-box" style="padding:28px 18px; margin-bottom:0;">
+        <div class="big-clock-mode" id="topModalClockModeLabel">TIMER MODE</div>
+        <div class="big-clock-digits" id="topModalClockDisplay" style="font-size:clamp(3rem, 10vw, 6rem);">02:30</div>
+      </div>
+      <div class="timer-presets" style="justify-content:center; margin-bottom:0;">
+        <button type="button" class="btn sm" onclick="setTimerMinutes(1)">1분</button>
+        <button type="button" class="btn sm" onclick="setTimerMinutes(2)">2분</button>
+        <button type="button" class="btn sm" onclick="setTimerMinutes(2.5)">2분 30초</button>
+        <button type="button" class="btn sm" onclick="setTimerMinutes(3)">3분</button>
+        <button type="button" class="btn sm" onclick="setTimerMinutes(5)">5분</button>
+        <button type="button" class="btn sm" onclick="setTimerMinutes(10)">10분</button>
+      </div>
+      <div class="row-actions" style="justify-content:center;">
+        <button type="button" class="btn green" id="topModalClockStartBtn" onclick="toggleClockRun()">시작</button>
+        <button type="button" class="btn yellow" onclick="resetClock()">초기화</button>
+        <button type="button" class="btn" onclick="recordLap()">랩 기록</button>
+      </div>
+      <div id="topModalLapList" style="font-size:0.82rem; font-weight:800;"></div>
+    </div>
+  </div>
+
+  <!-- 3. 상단 개인별 메모 팝업 (배경 블러) -->
+  <div id="topMemoModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'memo')">
+    <div class="modal-card" style="max-width:740px; padding:18px 20px; display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
+        <strong style="font-size:1.08rem;">📝 개인별 메모 팝업</strong>
+        <button type="button" class="btn sm red" onclick="closeTopPopup('memo')">닫기</button>
+      </div>
+      <div id="topMemoModalBody"></div>
     </div>
   </div>
 
@@ -1089,6 +1179,110 @@
 
     window.attachBirthdateDateInputGuards = attachBirthdateDateInputGuards;
 
+    /* 상단 3버튼 팝업 제어 (캘린더 / 타이머·스톱워치 통합 / 개인별 메모) */
+    function syncTopClockModalDisplay() {
+      const srcDisplay = document.getElementById('clockDisplay');
+      const srcMode = document.getElementById('clockModeLabel');
+      const srcStart = document.getElementById('clockStartBtn');
+      const srcLaps = document.getElementById('lapList');
+
+      const dstDisplay = document.getElementById('topModalClockDisplay');
+      const dstMode = document.getElementById('topModalClockModeLabel');
+      const dstStart = document.getElementById('topModalClockStartBtn');
+      const dstLaps = document.getElementById('topModalLapList');
+
+      if (srcDisplay && dstDisplay) dstDisplay.textContent = srcDisplay.textContent;
+      if (srcMode && dstMode) dstMode.textContent = srcMode.textContent;
+      if (srcStart && dstStart) dstStart.textContent = srcStart.textContent;
+      if (srcLaps && dstLaps) dstLaps.innerHTML = srcLaps.innerHTML;
+
+      const isStopwatch = String(srcMode?.textContent || '').includes('STOPWATCH');
+      document.getElementById('topModalModeTimerBtn')?.classList.toggle('is-active', !isStopwatch);
+      document.getElementById('topModalModeStopwatchBtn')?.classList.toggle('is-active', isStopwatch);
+    }
+
+    function openTopPopup(kind) {
+      closeUnansweredPopover();
+      if (kind === 'calendar') {
+        const calSec = document.getElementById('mainCalendarSection');
+        const calBody = document.getElementById('topCalendarModalBody');
+        if (calSec && calBody && !calBody.contains(calSec)) {
+          calBody.appendChild(calSec);
+        }
+        if (typeof window.renderCalendar === 'function') {
+          window.renderCalendar();
+        }
+        const m = document.getElementById('topCalendarModal');
+        if (m) m.style.display = 'flex';
+        return;
+      }
+
+      if (kind === 'clock') {
+        if (typeof window.renderClockDisplay === 'function') {
+          window.renderClockDisplay();
+        }
+        syncTopClockModalDisplay();
+        const m = document.getElementById('topClockModal');
+        if (m) m.style.display = 'flex';
+        return;
+      }
+
+      if (kind === 'memo') {
+        const memoCol = document.getElementById('memoFloatingCol');
+        const memoBody = document.getElementById('topMemoModalBody');
+        if (memoCol && memoBody && !memoBody.contains(memoCol)) {
+          memoBody.appendChild(memoCol);
+        }
+        window.renderMemos?.();
+        window.renderTempMemos?.();
+        ensureMemoEditButtonsInDom();
+        const m = document.getElementById('topMemoModal');
+        if (m) m.style.display = 'flex';
+      }
+    }
+
+    function restoreMovedPanelsFromPopups() {
+      const calSec = document.getElementById('mainCalendarSection');
+      const calAnchor = document.getElementById('calendarPopupAnchor');
+      if (calSec && calAnchor && !calAnchor.contains(calSec)) {
+        calAnchor.appendChild(calSec);
+      }
+
+      const memoCol = document.getElementById('memoFloatingCol');
+      const memoAnchor = document.getElementById('memoPopupAnchor');
+      if (memoCol && memoAnchor && !memoAnchor.contains(memoCol)) {
+        memoAnchor.appendChild(memoCol);
+      }
+    }
+
+    function closeTopPopup(kind) {
+      if (kind === 'calendar') {
+        const m = document.getElementById('topCalendarModal');
+        if (m) m.style.display = 'none';
+      } else if (kind === 'clock') {
+        const m = document.getElementById('topClockModal');
+        if (m) m.style.display = 'none';
+      } else if (kind === 'memo') {
+        const m = document.getElementById('topMemoModal');
+        if (m) m.style.display = 'none';
+      }
+      restoreMovedPanelsFromPopups();
+    }
+
+    function handleTopPopupBackdrop(event, kind) {
+      if (event.target && event.target.id === {
+        calendar: 'topCalendarModal',
+        clock: 'topClockModal',
+        memo: 'topMemoModal'
+      }[kind]) {
+        closeTopPopup(kind);
+      }
+    }
+
+    window.openTopPopup = openTopPopup;
+    window.closeTopPopup = closeTopPopup;
+    window.handleTopPopupBackdrop = handleTopPopupBackdrop;
+
     /* 메모 리스트 렌더링 시 수정 버튼이 없으면 자동 보완 */
     function ensureMemoEditButtonsInDom() {
       const configs = [
@@ -1138,6 +1332,13 @@
       });
     }
 
+    function updateScrollTopBarVisibility() {
+      const isPortrait = window.matchMedia('(max-width: 768px), (max-aspect-ratio: 10/11.5)').matches;
+      const scrolled = window.scrollY > 90;
+      document.body.classList.toggle('has-portrait-top-bar', isPortrait && scrolled);
+      document.body.classList.toggle('show-top-utility-bar', !isPortrait && scrolled);
+    }
+
     window.addEventListener('DOMContentLoaded', function () {
       ['schDate', 'schRepeatEnd', 'postScheduleDate'].forEach((id) => {
         const el = document.getElementById(id);
@@ -1147,6 +1348,12 @@
       document.querySelectorAll('input[type="date"][data-birthdate="true"]').forEach((el) => {
         attachBirthdateDateInputGuards(el);
       });
+
+      const clockDisp = document.getElementById('clockDisplay');
+      if (clockDisp) {
+        const clockObs = new MutationObserver(() => syncTopClockModalDisplay());
+        clockObs.observe(clockDisp, { childList: true, characterData: true, subtree: true });
+      }
 
       ensureMemoEditButtonsInDom();
       ['memoList', 'tempMemoList'].forEach((id) => {
@@ -1158,6 +1365,10 @@
         });
         obs.observe(target, { childList: true, subtree: true });
       });
+
+      updateScrollTopBarVisibility();
+      window.addEventListener('scroll', updateScrollTopBarVisibility, { passive: true });
+      window.addEventListener('resize', updateScrollTopBarVisibility, { passive: true });
 
       if (typeof window.renderCalendar === 'function') {
         window.renderCalendar();
