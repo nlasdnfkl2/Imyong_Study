@@ -242,14 +242,9 @@
       if (res && res.ok && res.items && res.items[dataKey]) {
         const val = res.items[dataKey].data;
         writeCache(dataKey, val);
-        updateSessionBanner(`서버 동기화 완료 (${formatNow()})`);
         return val;
       }
     } catch (_) {}
-
-    if (cached !== null) {
-      updateSessionBanner(`로컬 캐시 사용 (${formatNow()})`);
-    }
     return cached;
   }
 
@@ -257,11 +252,6 @@
     writeCache(dataKey, data);
     broadcastSync(`userdata:${dataKey}`);
     const res = await callGasApi('saveUserData', { dataKey, data }, 'POST');
-    if (res && res.ok) {
-      updateSessionBanner(`저장 및 동기화 완료 (${formatNow()})`);
-    } else {
-      updateSessionBanner(`로컬 저장됨 · 서버 대기 (${formatNow()})`);
-    }
     return res;
   }
 
@@ -277,10 +267,8 @@
     if (res && res.ok) {
       const list = Array.isArray(res.posts) ? res.posts : (Array.isArray(res.items) ? res.items : []);
       writeCache(cacheKey, list);
-      updateSessionBanner(`피드 동기화 완료 (${formatNow()})`);
       return Object.assign({}, res, { posts: list });
     }
-    updateSessionBanner(`로컬 피드 캐시 반영 (${formatNow()})`);
     return { ok: true, posts: Array.isArray(cachedPosts) ? cachedPosts : [], fromCache: true };
   }
 
@@ -303,10 +291,8 @@
 
     const res = await callGasApi('createPost', postPayload, 'POST');
     if (res && res.ok) {
-      updateSessionBanner(`게시물 동기화 완료 (${formatNow()})`);
       showNotice('피드에 등록되고 동기화되었습니다.', 'success');
     } else {
-      updateSessionBanner(`로컬 저장됨 · 서버 재시도 필요 (${formatNow()})`);
       showNotice('로컬에 먼저 저장되었습니다. 연결 상태를 확인해 주세요.', 'info');
     }
     return res && res.ok ? res : { ok: true, post: localPost, fromCache: true };
@@ -314,20 +300,12 @@
 
   async function updatePostFiles(fileUpdatePayload) {
     broadcastSync('posts');
-    const res = await callGasApi('updatePostFiles', fileUpdatePayload, 'POST');
-    if (res && res.ok) {
-      updateSessionBanner(`첨부 파일 동기화 완료 (${formatNow()})`);
-    }
-    return res;
+    return callGasApi('updatePostFiles', fileUpdatePayload, 'POST');
   }
 
   async function addComment(commentPayload) {
     broadcastSync('posts');
-    const res = await callGasApi('addComment', commentPayload, 'POST');
-    if (res && res.ok) {
-      updateSessionBanner(`댓글 동기화 완료 (${formatNow()})`);
-    }
-    return res;
+    return callGasApi('addComment', commentPayload, 'POST');
   }
 
   async function deletePost(postId) {
@@ -336,11 +314,7 @@
       writeCache('posts_ALL', allCached.filter((p) => (p.id || p.postId) !== postId));
     }
     broadcastSync('posts');
-    const res = await callGasApi('deletePost', { postId }, 'POST');
-    if (res && res.ok) {
-      updateSessionBanner(`삭제 동기화 완료 (${formatNow()})`);
-    }
-    return res;
+    return callGasApi('deletePost', { postId }, 'POST');
   }
 
   async function listSchedules() {
@@ -349,7 +323,6 @@
     if (res && res.ok) {
       const list = Array.isArray(res.schedules) ? res.schedules : (Array.isArray(res.items) ? res.items : []);
       writeCache('schedules_ALL', list);
-      updateSessionBanner(`일정 동기화 완료 (${formatNow()})`);
       return Object.assign({}, res, { schedules: list });
     }
     return { ok: true, schedules: Array.isArray(cachedSchedules) ? cachedSchedules : [], fromCache: true };
@@ -365,9 +338,6 @@
     broadcastSync('schedules');
 
     const res = await callGasApi('saveSchedule', item, 'POST');
-    if (res && res.ok) {
-      updateSessionBanner(`일정 동기화 완료 (${formatNow()})`);
-    }
     return res && res.ok ? res : { ok: true, schedule: item, fromCache: true };
   }
 
@@ -377,32 +347,22 @@
       writeCache('schedules_ALL', cached.filter((x) => x.id !== id));
     }
     broadcastSync('schedules');
-    const res = await callGasApi('deleteSchedule', { id }, 'POST');
-    if (res && res.ok) {
-      updateSessionBanner(`일정 삭제 동기화 완료 (${formatNow()})`);
-    }
-    return res;
+    return callGasApi('deleteSchedule', { id }, 'POST');
   }
 
   /* ==================== 수동 / 자동 전체 동기화 헬퍼 ==================== */
   async function syncNow() {
-    showLoadingNotice('스터디 데이터를 동기화하는 중...');
-    updateSessionBanner('동기화 진행 중...');
-    try {
-      if (typeof window.refreshAllData === 'function') {
-        await window.refreshAllData(true);
-      } else {
-        await Promise.allSettled([
-          listPosts('ALL'),
-          listSchedules()
-        ]);
-      }
-      broadcastSync('all');
-      showNotice('동기화가 완료되었습니다.', 'success');
-    } finally {
-      hideLoadingNotice();
+    if (typeof window.refreshAllData === 'function') {
+      await window.refreshAllData(true);
+    } else {
+      await Promise.allSettled([
+        listPosts('ALL'),
+        listSchedules()
+      ]);
       hidePageLoadingOverlay();
     }
+    broadcastSync('all');
+    showNotice('동기화가 완료되었습니다.', 'success');
   }
 
   /* ==================== 4. 네이버 마이박스 API (GAS 프록시 연동) ==================== */
@@ -677,11 +637,9 @@
     }, duration);
   }
 
-  // 다른 탭/창 변경 수신 -> 화면 갱신 트리거
   function handleExternalSyncEvent() {
-    updateSessionBanner(`다른 탭 변경 반영 (${formatNow()})`);
     if (typeof window.refreshAllData === 'function') {
-      window.refreshAllData(true);
+      window.refreshAllData(false);
     }
   }
 
@@ -693,11 +651,6 @@
     if (e.key === `${LOCAL_CACHE_PREFIX}__last_sync__` || (e.key && e.key.startsWith(LOCAL_CACHE_PREFIX))) {
       handleExternalSyncEvent();
     }
-  });
-
-  window.addEventListener('DOMContentLoaded', () => {
-    updateSessionBanner('준비됨');
-    setTimeout(hidePageLoadingOverlay, 1200);
   });
 
   const apiObj = {
