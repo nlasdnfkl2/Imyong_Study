@@ -108,6 +108,27 @@ function hasExistingAnswerOrFiles(ansObj) {
   return hasText || hasFiles;
 }
 
+function getCurrentUserIdentity() {
+  const session = AppState.session || window.ImyongHub?.getSession?.() || {};
+  const userId = String(session.userId || '').trim();
+  const name = String(session.name || '').trim();
+  return { userId, name };
+}
+
+function canEditMemberAnswer(ansObj, memberName) {
+  const { userId, name } = getCurrentUserIdentity();
+  const authorId = String(ansObj?.authorId || '').trim();
+  const targetMember = String(memberName || '').trim();
+
+  if (authorId && userId) {
+    return authorId === userId;
+  }
+  if (name && targetMember) {
+    return name === targetMember;
+  }
+  return false;
+}
+
 function getQuestionMemberUiState(postId, memberName) {
   const key = `${String(postId)}::${String(memberName)}`;
   if (!window.__questionCardUiState[key]) {
@@ -216,7 +237,13 @@ function toggleQuestionAnswerView(postId, memberName, hasAnswer) {
 function startEditingQuestionAnswer(postId, memberName) {
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   const parsed = post ? parseQuestionAnswersAndFeedback(post) : { answersByMember: {} };
-  const ansObj = parsed.answersByMember?.[memberName] || { text: '', files: [] };
+  const ansObj = parsed.answersByMember?.[memberName] || { text: '', files: [], authorId: '' };
+
+  if (hasExistingAnswerOrFiles(ansObj) && !canEditMemberAnswer(ansObj, memberName)) {
+    alert('본인이 작성한 답변만 수정할 수 있습니다.');
+    return;
+  }
+
   const seedText = normalizeAnswerText(ansObj.text) || (Array.isArray(ansObj.files) && ansObj.files.length > 0 ? `${memberName} 첨부/녹음 답변` : '');
 
   setQuestionMemberUiState(postId, memberName, {
@@ -444,10 +471,11 @@ function buildQuestionCardHtml(post) {
   const qDate = getEffectiveQuestionDate(post);
 
   const memberCardsHtml = STUDY_MEMBERS.map(member => {
-    const ansObj = answersByMember[member] || { id: '', text: '', updatedAt: '', files: [] };
+    const ansObj = answersByMember[member] || { id: '', text: '', updatedAt: '', authorId: '', files: [] };
     const fbs = fbByMember[member] || [];
     const hasAnswer = hasExistingAnswerOrFiles(ansObj);
     const isMe = member === myName;
+    const canEditAnswer = canEditMemberAnswer(ansObj, member);
     const uiState = getQuestionMemberUiState(postId, member);
 
     const editorId = getQuestionEditorId(postId, member);
@@ -467,7 +495,7 @@ function buildQuestionCardHtml(post) {
           <span style="font-size:0.7rem; color:#666; font-weight:700;">${ansObj.updatedAt ? `수정일: ${escapeHtml(ansObj.updatedAt)}` : ''}</span>
           <div class="row-actions" style="gap:4px;">
             <button type="button" class="btn sm cyan" style="padding:3px 8px; font-size:0.72rem;" onclick="openQuestionAnswerModal('${escapeHtml(postId)}', '${escapeHtml(member)}')">크게 보기</button>
-            <button type="button" class="btn sm yellow" style="padding:3px 8px; font-size:0.72rem;" onclick="startEditingQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}')">답변 수정</button>
+            ${canEditAnswer ? `<button type="button" class="btn sm yellow" style="padding:3px 8px; font-size:0.72rem;" onclick="startEditingQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}')">답변 수정</button>` : ''}
           </div>
         </div>
       </div>
@@ -666,6 +694,7 @@ async function persistMemberQuestionAnswer(postId, memberName, finalText, existi
     files: mergedFiles
   });
 }
+
 async function saveMemberQuestionAnswer(postId, memberName, event = null) {
   if (event) {
     event.preventDefault?.();
@@ -676,7 +705,20 @@ async function saveMemberQuestionAnswer(postId, memberName, event = null) {
   const editor = document.getElementById(getQuestionEditorId(postId, memberName));
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   const parsed = post ? parseQuestionAnswersAndFeedback(post) : { answersByMember: {} };
-  const existingAns = parsed.answersByMember?.[memberName] || { id: '', text: '', files: [] };
+  const existingAns = parsed.answersByMember?.[memberName] || { id: '', text: '', files: [], authorId: '' };
+
+  if (hasExistingAnswerOrFiles(existingAns) && !canEditMemberAnswer(existingAns, memberName)) {
+    const denyMsg = '본인이 작성한 답변만 수정할 수 있습니다.';
+    setQuestionMemberUiState(postId, memberName, {
+      editing: false,
+      viewOpen: true,
+      emptyErrorMsg: denyMsg,
+      draftText: null
+    }, true);
+    alert(denyMsg);
+    return;
+  }
+
   const hasFiles = Array.isArray(existingAns.files) && existingAns.files.length > 0;
 
   const domRaw = editor ? String(editor.value ?? '') : '';
