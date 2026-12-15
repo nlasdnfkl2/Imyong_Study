@@ -76,6 +76,8 @@ const AppState = {
 
 window.AppState = AppState;
 
+let loadingOverlayRefCount = 0;
+
 function getGasEndpoint() {
   const hub = window.ImyongHub;
   if (hub && hub.apiUrl) return String(hub.apiUrl).trim();
@@ -150,14 +152,23 @@ function formatFileSize(bytes) {
 function setLoadingOverlay(show, labelText) {
   const overlay = document.getElementById('pageLoadingOverlay');
   const textEl = document.getElementById('pageLoadingText');
-  if (textEl && labelText) textEl.textContent = labelText;
   if (!overlay) return;
+
   if (show) {
+    loadingOverlayRefCount += 1;
+    if (textEl && labelText && loadingOverlayRefCount === 1) {
+      textEl.textContent = labelText;
+    }
     overlay.classList.remove('is-hidden');
   } else {
-    overlay.classList.add('is-hidden');
+    loadingOverlayRefCount = Math.max(0, loadingOverlayRefCount - 1);
+    if (loadingOverlayRefCount === 0) {
+      overlay.classList.add('is-hidden');
+    }
   }
 }
+
+window.setLoadingOverlay = setLoadingOverlay;
 
 async function callStudyApi(action, extraPayload = {}) {
   const hub = window.ImyongHub;
@@ -326,7 +337,6 @@ function getOccurrencesForScheduleOnDate(sch, targetDateStr) {
   const targetDow = targetDt.getDay();
   if (!repeatDays.includes(targetDow)) return [];
 
-  // 시작일부터 targetDate까지 해당 요일이 몇 번째 등장하는지 계산
   const diffDays = Math.round((targetDt.getTime() - startDt.getTime()) / (1000 * 60 * 60 * 24));
   let countForDow = 0;
   for (let d = 0; d <= diffDays; d++) {
@@ -375,7 +385,6 @@ function refreshRoundDropdowns() {
   const dt = parseIsoDateLocal(schDateVal) || new Date();
   const dow = dt.getDay();
 
-  // 동일 요일 기존 일정 개수를 기반으로 추천 회차 생성
   let sameDowCount = 0;
   (AppState.schedules || []).forEach(s => {
     const sDt = parseIsoDateLocal(s.date);
@@ -449,13 +458,12 @@ function getLinkedQuestionsForSchedule(sch) {
   const posts = AppState.posts || [];
 
   const matched = posts.filter(p => {
-    if (p.category !== '질문') return false;
+    if (String(p?.category || '').trim() !== '질문') return false;
     if (explicitIds.includes(String(p.id))) return true;
     if (schId && String(p.scheduleId || '').trim() === schId) return true;
     return false;
   });
 
-  // 중복 제거
   const seen = new Set();
   return matched.filter(q => {
     if (seen.has(q.id)) return false;
@@ -489,7 +497,6 @@ function renderCalendar() {
   const prevMonthDays = new Date(year, month, 0).getDate();
 
   const cells = [];
-  // 이전 달 꼬리
   for (let i = startDow - 1; i >= 0; i--) {
     const dNum = prevMonthDays - i;
     const prevY = month === 0 ? year - 1 : year;
@@ -497,12 +504,10 @@ function renderCalendar() {
     const iso = formatDateIso(new Date(prevY, prevM, dNum, 12, 0, 0));
     cells.push({ iso, dayNum: dNum, muted: true });
   }
-  // 현재 달
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = formatDateIso(new Date(year, month, d, 12, 0, 0));
     cells.push({ iso, dayNum: d, muted: false });
   }
-  // 다음 달 채움 (최소 35 또는 42칸)
   const totalCells = cells.length <= 35 ? 35 : 42;
   let nextDay = 1;
   while (cells.length < totalCells) {
@@ -572,7 +577,6 @@ function goToday() {
   selectCalendarDate(today);
 }
 
-/* 캘린더 선택 날짜 일정 카드 + 하위 연결된 질문 목록 및 연결 해제 */
 function renderDayScheduleList() {
   const listEl = document.getElementById('dayScheduleList');
   if (!listEl) return;
@@ -758,13 +762,12 @@ async function deleteScheduleById(schId) {
   }
 }
 
-/* 일정 카드에서 질문 선택하여 하위 요소로 연결 */
 async function openScheduleQuestionLinker(scheduleId, occurrenceDate, roundLabel) {
   const sch = (AppState.schedules || []).find(s => s.id === scheduleId);
   if (!sch) return;
 
   const currentLinkedIds = new Set(getLinkedQuestionsForSchedule(sch).map(q => q.id));
-  const candidates = (AppState.posts || []).filter(p => p.category === '질문');
+  const candidates = (AppState.posts || []).filter(p => String(p?.category || '').trim() === '질문');
   if (!candidates.length) {
     alert('연결할 수 있는 질문 게시물이 없습니다. 먼저 질문을 등록해 주세요.');
     return;
@@ -884,7 +887,7 @@ function jumpToPost(postId, preferredView = null) {
 
   let targetView = preferredView;
   if (!targetView) {
-    targetView = post.category === '질문' ? 'questions' : 'feed';
+    targetView = String(post?.category || '').trim() === '질문' ? 'questions' : 'feed';
   }
   if (targetView === 'feed' && AppState.feedCategory !== 'ALL' && AppState.feedCategory !== post.category) {
     AppState.feedCategory = 'ALL';
@@ -964,40 +967,51 @@ async function refreshPersonalMemos() {
   }
 }
 
+let activeRefreshAllPromise = null;
+
 async function refreshAllData(showOverlay = false) {
-  if (showOverlay) setLoadingOverlay(true, '스터디 데이터를 불러오는 중...');
-  try {
-    await Promise.all([
-      refreshPostsOnly(),
-      refreshSchedulesOnly(),
-      refreshPersonalMemos()
-    ]);
-
-    if (!AppState.selectedDate) {
-      AppState.selectedDate = getTodayKstDateStr();
-      const dt = parseIsoDateLocal(AppState.selectedDate);
-      if (dt) {
-        AppState.calYear = dt.getFullYear();
-        AppState.calMonth = dt.getMonth();
-      }
-    }
-
-    refreshRoundDropdowns();
-    refreshPostScheduleDropdown();
-    renderCalendar();
-    window.renderFeed?.();
-    window.renderFeedOnly?.();
-    window.renderQuestionsOnly?.();
-    window.renderMyFeedback?.();
-    window.renderMemos?.();
-    window.renderTempMemos?.();
-    window.updateUnansweredBadge?.();
-  } catch (err) {
-    console.error('데이터 로딩 오류:', err);
-    alert(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
-  } finally {
-    if (showOverlay) setLoadingOverlay(false);
+  if (activeRefreshAllPromise) {
+    return activeRefreshAllPromise;
   }
+
+  activeRefreshAllPromise = (async () => {
+    if (showOverlay) setLoadingOverlay(true, '스터디 데이터를 불러오는 중...');
+    try {
+      await Promise.all([
+        refreshPostsOnly(),
+        refreshSchedulesOnly(),
+        refreshPersonalMemos()
+      ]);
+
+      if (!AppState.selectedDate) {
+        AppState.selectedDate = getTodayKstDateStr();
+        const dt = parseIsoDateLocal(AppState.selectedDate);
+        if (dt) {
+          AppState.calYear = dt.getFullYear();
+          AppState.calMonth = dt.getMonth();
+        }
+      }
+
+      refreshRoundDropdowns();
+      refreshPostScheduleDropdown();
+      renderCalendar();
+      window.renderFeed?.();
+      window.renderFeedOnly?.();
+      window.renderQuestionsOnly?.();
+      window.renderMyFeedback?.();
+      window.renderMemos?.();
+      window.renderTempMemos?.();
+      window.updateUnansweredBadge?.();
+    } catch (err) {
+      console.error('데이터 로딩 오류:', err);
+      alert(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
+    } finally {
+      if (showOverlay) setLoadingOverlay(false);
+      activeRefreshAllPromise = null;
+    }
+  })();
+
+  return activeRefreshAllPromise;
 }
 
 window.refreshAllData = refreshAllData;
@@ -1010,8 +1024,12 @@ window.addEventListener('DOMContentLoaded', async function () {
   window.initPostDropzone?.();
   initFloatingMemoColumn();
 
-  const authed = await ensureAuthenticatedSession();
-  if (!authed) return;
-
-  await refreshAllData(true);
+  setLoadingOverlay(true, '세션 및 데이터를 준비하는 중...');
+  try {
+    const authed = await ensureAuthenticatedSession();
+    if (!authed) return;
+    await refreshAllData(false);
+  } finally {
+    setLoadingOverlay(false);
+  }
 });
