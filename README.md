@@ -41,7 +41,9 @@
 ### 스터디 허브 (Google Apps Script 연동)
 - `index.html` — 스터디원 로그인 및 세션 진입 화면
 - `study.html` — 캘린더, 피드, 질문 모아보기, 내 피드백, 타이머, 개인 메모 메인 작업실
-- `study-app.js` — `study.html`의 캘린더, 피드·질문 렌더링, 파일 미리보기, 타이머, 메모 제어 로직
+- study-app-core.js — 전역 상태, 세션 검증, GAS API 호출, 날짜·회차 계산, 캘린더 및 일정-질문 하위 연결 제어, 뷰 전환
+- study-app-feed.js — 피드·피드 모아보기 렌더링, 게시물 작성/수정/삭제, 파일 스테이징 및 마이박스 업로드/미리보기, 댓글 및 @멘션, 개인 메모·임시 메모 제어
+- study-app-questions-media.js — 현재 날짜 기준 질문 분류, 4인 답변 및 익명 피드백, 답변 크게 보기 팝업, 미답변 알림, OCR 모달, 즉석 음성 녹음 모달, 타이머·스톱워치 제어
 - `common.js` — Google Apps Script API 통신, 세션 관리, 공통 유틸리티
 - `common.css` — 스터디 허브 공통 스타일시트
 - `Code.gs` — Google Apps Script 백엔드 (`users`, `user_data`, `posts`, `comments`, `schedules` 시트 관리 및 `doGet`/`doPost` 엔드포인트)
