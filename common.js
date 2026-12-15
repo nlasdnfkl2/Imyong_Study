@@ -5,8 +5,15 @@
   const MYBOX_INDEX_DATA_KEY = 'mybox_files_index';
   const LOCAL_CACHE_PREFIX = 'libteacher_cache_v2_';
   const MYBOX_FOLDER_PATH = '/study';
+  const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
+  const API_TIMEOUT_MS = 12000;
+
+  const syncChannel = typeof BroadcastChannel !== 'undefined'
+    ? new BroadcastChannel(SYNC_CHANNEL_NAME)
+    : null;
 
   let activeLoadingToast = null;
+  let lastSyncLabel = '대기 중';
 
   function getSession() {
     try {
@@ -21,12 +28,14 @@
     try {
       localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionObj || {}));
     } catch (_) {}
+    updateSessionBanner();
   }
 
   function clearSession() {
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch (_) {}
+    updateSessionBanner();
   }
 
   function requireSessionOrRedirect() {
@@ -44,6 +53,47 @@
       GAS_WEBAPP_URL.startsWith('https://') &&
       !GAS_WEBAPP_URL.includes('YOUR_DEPLOYMENT_ID')
     );
+  }
+
+  function hidePageLoadingOverlay() {
+    const overlay = document.getElementById('pageLoadingOverlay');
+    if (overlay) overlay.classList.add('is-hidden');
+  }
+
+  function updateSessionBanner(customStatus) {
+    const el = document.getElementById('sessionInfoText');
+    if (!el) return;
+    if (customStatus) lastSyncLabel = customStatus;
+    const s = getSession();
+    const who = (s && (s.name || s.userId)) ? `${s.name} (${s.role || '스터디원'})` : '로컬/게스트 세션';
+    el.textContent = `${who} · 동기화: ${lastSyncLabel}`;
+  }
+
+  function broadcastSync(kind = 'all') {
+    const stamp = Date.now();
+    try {
+      localStorage.setItem(`${LOCAL_CACHE_PREFIX}__last_sync__`, JSON.stringify({ kind, stamp }));
+    } catch (_) {}
+    if (syncChannel) {
+      try {
+        syncChannel.postMessage({ kind, stamp });
+      } catch (_) {}
+    }
+  }
+
+  function readCache(key, fallback = null) {
+    try {
+      const raw = localStorage.getItem(`${LOCAL_CACHE_PREFIX}${key}`);
+      return raw !== null ? JSON.parse(raw) : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function writeCache(key, value) {
+    try {
+      localStorage.setItem(`${LOCAL_CACHE_PREFIX}${key}`, JSON.stringify(value));
+    } catch (_) {}
   }
 
   async function parseResponseJson(res) {
@@ -72,6 +122,11 @@
       payload || {}
     );
 
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timerId = controller
+      ? setTimeout(() => controller.abort(), API_TIMEOUT_MS)
+      : null;
+
     try {
       if (method === 'GET') {
         const qs = new URLSearchParams();
@@ -82,7 +137,8 @@
         });
         const res = await fetch(`${GAS_WEBAPP_URL}?${qs.toString()}`, {
           method: 'GET',
-          redirect: 'follow'
+          redirect: 'follow',
+          signal: controller ? controller.signal : undefined
         });
         return await parseResponseJson(res);
       }
@@ -91,14 +147,20 @@
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(merged),
-        redirect: 'follow'
+        redirect: 'follow',
+        signal: controller ? controller.signal : undefined
       });
       return await parseResponseJson(res);
     } catch (err) {
+      const isAbort = err && err.name === 'AbortError';
       return {
         ok: false,
-        error: `네트워크 요청 실패: ${err && err.message ? err.message : String(err)}`
+        error: isAbort
+          ? '서버 응답 시간이 초과되었습니다. 로컬 캐시 상태로 전환합니다.'
+          : `네트워크 요청 실패: ${err && err.message ? err.message : String(err)}`
       };
+    } finally {
+      if (timerId) clearTimeout(timerId);
     }
   }
 
@@ -172,64 +234,175 @@
     return callGasApi('changeMyPassword', { currentPassword, newPassword }, 'POST');
   }
 
-  /* ==================== 2. 개인 데이터(user_data 시트) ==================== */
+  /* ==================== 2. 개인 데이터(user_data 시트 + 로컬 캐시) ==================== */
   async function loadUserDataKey(dataKey) {
+    const cached = readCache(dataKey, null);
     try {
       const res = await callGasApi('loadUserData', { dataKey }, 'POST');
       if (res && res.ok && res.items && res.items[dataKey]) {
-        try {
-          localStorage.setItem(`${LOCAL_CACHE_PREFIX}${dataKey}`, JSON.stringify(res.items[dataKey].data));
-        } catch (_) {}
-        return res.items[dataKey].data;
+        const val = res.items[dataKey].data;
+        writeCache(dataKey, val);
+        updateSessionBanner(`서버 동기화 완료 (${formatNow()})`);
+        return val;
       }
     } catch (_) {}
 
-    try {
-      const fallback = localStorage.getItem(`${LOCAL_CACHE_PREFIX}${dataKey}`);
-      return fallback ? JSON.parse(fallback) : null;
-    } catch (_) {
-      return null;
+    if (cached !== null) {
+      updateSessionBanner(`로컬 캐시 사용 (${formatNow()})`);
     }
+    return cached;
   }
 
   async function saveUserDataKey(dataKey, data) {
-    try {
-      localStorage.setItem(`${LOCAL_CACHE_PREFIX}${dataKey}`, JSON.stringify(data));
-    } catch (_) {}
-    return callGasApi('saveUserData', { dataKey, data }, 'POST');
+    writeCache(dataKey, data);
+    broadcastSync(`userdata:${dataKey}`);
+    const res = await callGasApi('saveUserData', { dataKey, data }, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`저장 및 동기화 완료 (${formatNow()})`);
+    } else {
+      updateSessionBanner(`로컬 저장됨 · 서버 대기 (${formatNow()})`);
+    }
+    return res;
   }
 
-  /* ==================== 3. 피드 · 댓글 · 일정 API ==================== */
+  /* ==================== 3. 피드 · 댓글 · 일정 API (캐시 폴백 포함) ==================== */
+  function getPostsCacheKey(category) {
+    return `posts_${category || 'ALL'}`;
+  }
+
   async function listPosts(category = 'ALL') {
-    return callGasApi('listPosts', { category }, 'POST');
+    const cacheKey = getPostsCacheKey(category);
+    const cachedPosts = readCache(cacheKey, null) || readCache('posts_ALL', []);
+    const res = await callGasApi('listPosts', { category }, 'POST');
+    if (res && res.ok) {
+      const list = Array.isArray(res.posts) ? res.posts : (Array.isArray(res.items) ? res.items : []);
+      writeCache(cacheKey, list);
+      updateSessionBanner(`피드 동기화 완료 (${formatNow()})`);
+      return Object.assign({}, res, { posts: list });
+    }
+    updateSessionBanner(`로컬 피드 캐시 반영 (${formatNow()})`);
+    return { ok: true, posts: Array.isArray(cachedPosts) ? cachedPosts : [], fromCache: true };
   }
 
   async function createPost(postPayload) {
-    return callGasApi('createPost', postPayload, 'POST');
+    const nowStr = formatNow();
+    const s = getSession() || {};
+    const tempId = `local_post_${Date.now()}`;
+    const localPost = Object.assign({
+      id: tempId,
+      postId: tempId,
+      author: postPayload.isAnonymous ? '익명' : (s.name || '스터디원'),
+      createdAt: nowStr,
+      comments: [],
+      files: postPayload.files || []
+    }, postPayload);
+
+    const allCached = readCache('posts_ALL', []);
+    writeCache('posts_ALL', [localPost, ...(Array.isArray(allCached) ? allCached : [])]);
+    broadcastSync('posts');
+
+    const res = await callGasApi('createPost', postPayload, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`게시물 동기화 완료 (${formatNow()})`);
+      showNotice('피드에 등록되고 동기화되었습니다.', 'success');
+    } else {
+      updateSessionBanner(`로컬 저장됨 · 서버 재시도 필요 (${formatNow()})`);
+      showNotice('로컬에 먼저 저장되었습니다. 연결 상태를 확인해 주세요.', 'info');
+    }
+    return res && res.ok ? res : { ok: true, post: localPost, fromCache: true };
   }
 
   async function updatePostFiles(fileUpdatePayload) {
-    return callGasApi('updatePostFiles', fileUpdatePayload, 'POST');
+    broadcastSync('posts');
+    const res = await callGasApi('updatePostFiles', fileUpdatePayload, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`첨부 파일 동기화 완료 (${formatNow()})`);
+    }
+    return res;
   }
 
   async function addComment(commentPayload) {
-    return callGasApi('addComment', commentPayload, 'POST');
+    broadcastSync('posts');
+    const res = await callGasApi('addComment', commentPayload, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`댓글 동기화 완료 (${formatNow()})`);
+    }
+    return res;
   }
 
   async function deletePost(postId) {
-    return callGasApi('deletePost', { postId }, 'POST');
+    const allCached = readCache('posts_ALL', []);
+    if (Array.isArray(allCached)) {
+      writeCache('posts_ALL', allCached.filter((p) => (p.id || p.postId) !== postId));
+    }
+    broadcastSync('posts');
+    const res = await callGasApi('deletePost', { postId }, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`삭제 동기화 완료 (${formatNow()})`);
+    }
+    return res;
   }
 
   async function listSchedules() {
-    return callGasApi('listSchedules', {}, 'POST');
+    const cachedSchedules = readCache('schedules_ALL', []);
+    const res = await callGasApi('listSchedules', {}, 'POST');
+    if (res && res.ok) {
+      const list = Array.isArray(res.schedules) ? res.schedules : (Array.isArray(res.items) ? res.items : []);
+      writeCache('schedules_ALL', list);
+      updateSessionBanner(`일정 동기화 완료 (${formatNow()})`);
+      return Object.assign({}, res, { schedules: list });
+    }
+    return { ok: true, schedules: Array.isArray(cachedSchedules) ? cachedSchedules : [], fromCache: true };
   }
 
   async function saveSchedule(schedulePayload) {
-    return callGasApi('saveSchedule', schedulePayload, 'POST');
+    const id = schedulePayload.id || `sch_${Date.now()}`;
+    const item = Object.assign({}, schedulePayload, { id });
+    const cached = readCache('schedules_ALL', []);
+    const next = Array.isArray(cached) ? cached.filter((x) => x.id !== id) : [];
+    next.push(item);
+    writeCache('schedules_ALL', next);
+    broadcastSync('schedules');
+
+    const res = await callGasApi('saveSchedule', item, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`일정 동기화 완료 (${formatNow()})`);
+    }
+    return res && res.ok ? res : { ok: true, schedule: item, fromCache: true };
   }
 
   async function deleteSchedule(id) {
-    return callGasApi('deleteSchedule', { id }, 'POST');
+    const cached = readCache('schedules_ALL', []);
+    if (Array.isArray(cached)) {
+      writeCache('schedules_ALL', cached.filter((x) => x.id !== id));
+    }
+    broadcastSync('schedules');
+    const res = await callGasApi('deleteSchedule', { id }, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`일정 삭제 동기화 완료 (${formatNow()})`);
+    }
+    return res;
+  }
+
+  /* ==================== 수동 / 자동 전체 동기화 헬퍼 ==================== */
+  async function syncNow() {
+    showLoadingNotice('스터디 데이터를 동기화하는 중...');
+    updateSessionBanner('동기화 진행 중...');
+    try {
+      if (typeof window.refreshAllData === 'function') {
+        await window.refreshAllData(true);
+      } else {
+        await Promise.allSettled([
+          listPosts('ALL'),
+          listSchedules()
+        ]);
+      }
+      broadcastSync('all');
+      showNotice('동기화가 완료되었습니다.', 'success');
+    } finally {
+      hideLoadingNotice();
+      hidePageLoadingOverlay();
+    }
   }
 
   /* ==================== 4. 네이버 마이박스 API (GAS 프록시 연동) ==================== */
@@ -504,7 +677,30 @@
     }, duration);
   }
 
-  window.ImyongHub = {
+  // 다른 탭/창 변경 수신 -> 화면 갱신 트리거
+  function handleExternalSyncEvent() {
+    updateSessionBanner(`다른 탭 변경 반영 (${formatNow()})`);
+    if (typeof window.refreshAllData === 'function') {
+      window.refreshAllData(true);
+    }
+  }
+
+  if (syncChannel) {
+    syncChannel.onmessage = handleExternalSyncEvent;
+  }
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === `${LOCAL_CACHE_PREFIX}__last_sync__` || (e.key && e.key.startsWith(LOCAL_CACHE_PREFIX))) {
+      handleExternalSyncEvent();
+    }
+  });
+
+  window.addEventListener('DOMContentLoaded', () => {
+    updateSessionBanner('준비됨');
+    setTimeout(hidePageLoadingOverlay, 1200);
+  });
+
+  const apiObj = {
     getSession,
     saveSession,
     clearSession,
@@ -525,6 +721,7 @@
     listSchedules,
     saveSchedule,
     deleteSchedule,
+    syncNow,
     uploadFileToMyboxStudy,
     getMyboxDownloadUrl,
     getMyboxFileBlob,
@@ -538,4 +735,6 @@
     hideLoadingNotice,
     showNotice
   };
+
+  window.ImyongHub = apiObj;
 })();
