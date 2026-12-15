@@ -531,30 +531,19 @@
     return cached;
   }
 
+/* ==================== 2. 개인 데이터 ==================== */
   async function saveUserDataKey(dataKey, data) {
     writeCache(dataKey, data);
-    broadcastSync(`userdata:${dataKey}`);
-    return callGasApi('saveUserData', { dataKey, data }, 'GET');
-  }
-
-  /* ==================== 3. 피드 · 댓글 · 일정 API (캐시 폴백 포함) ==================== */
-  function getPostsCacheKey(category) {
-    return `posts_${category || 'ALL'}`;
-  }
-
-  async function listPosts(category = 'ALL') {
-    const cacheKey = getPostsCacheKey(category);
-    const cachedPosts = readCache(cacheKey, null) || readCache('posts_ALL', []);
-    const res = await callGasApi('listPosts', { category }, 'GET', { silent: true });
+    const res = await callGasApi('saveUserData', { dataKey, data }, 'POST', {
+      fallbackToGetOnError: true
+    });
     if (res && res.ok) {
-      const list = Array.isArray(res.posts) ? res.posts : (Array.isArray(res.items) ? res.items : []);
-      writeCache(cacheKey, list);
-      updateSessionBanner('방금 완료');
-      return Object.assign({}, res, { posts: list });
+      broadcastSync(`userdata:${dataKey}`);
     }
-    return { ok: true, posts: Array.isArray(cachedPosts) ? cachedPosts : [], fromCache: true };
+    return res;
   }
 
+  /* ==================== 3. 피드 · 댓글 · 일정 API ==================== */
   async function createPost(postPayload) {
     const nowStr = formatNow();
     const s = getSession() || {};
@@ -570,10 +559,18 @@
 
     const allCached = readCache('posts_ALL', []);
     writeCache('posts_ALL', [localPost, ...(Array.isArray(allCached) ? allCached : [])]);
-    broadcastSync('posts');
+    if (postPayload.category) {
+      const catKey = getPostsCacheKey(postPayload.category);
+      const catCached = readCache(catKey, []);
+      writeCache(catKey, [localPost, ...(Array.isArray(catCached) ? catCached : [])]);
+    }
 
-    const res = await callGasApi('createPost', postPayload, 'GET', { silent: true });
+    const res = await callGasApi('createPost', postPayload, 'POST', {
+      silent: true,
+      fallbackToGetOnError: true
+    });
     if (res && res.ok) {
+      broadcastSync('posts');
       showNotice('피드에 등록되고 동기화되었습니다.', 'success');
     } else {
       showNotice((res && res.error) || '로컬에 먼저 저장되었습니다. 연결 상태를 확인해 주세요.', 'info');
@@ -581,22 +578,8 @@
     return res && res.ok ? res : { ok: true, post: localPost, fromCache: true };
   }
 
-  async function updatePostFiles(fileUpdatePayload) {
-    broadcastSync('posts');
-    return callGasApi('updatePostFiles', fileUpdatePayload, 'GET');
-  }
-
-  async function addComment(commentPayload) {
-    const normalized = normalizeCommentPayload(commentPayload);
-    broadcastSync('posts');
-    return callGasApi('addComment', normalized, 'POST', {
-      fallbackToGetOnError: true
-    });
-  }
-
-  async function updateComment(commentUpdatePayload) {
-    const normalized = normalizeCommentPayload(commentUpdatePayload);
-    const res = await callGasApi('updateComment', normalized, 'POST', {
+  async function updatePost(postUpdatePayload) {
+    const res = await callGasApi('updatePost', postUpdatePayload, 'POST', {
       fallbackToGetOnError: true
     });
     if (res && res.ok) {
@@ -605,24 +588,25 @@
     return res;
   }
 
-  async function deletePost(postId) {
-    const allCached = readCache('posts_ALL', []);
-    if (Array.isArray(allCached)) {
-      writeCache('posts_ALL', allCached.filter((p) => (p.id || p.postId) !== postId));
+  async function updatePostFiles(fileUpdatePayload) {
+    const res = await callGasApi('updatePostFiles', fileUpdatePayload, 'POST', {
+      fallbackToGetOnError: true
+    });
+    if (res && res.ok) {
+      broadcastSync('posts');
     }
-    broadcastSync('posts');
-    return callGasApi('deletePost', { postId }, 'GET');
+    return res;
   }
 
-  async function listSchedules() {
-    const cachedSchedules = readCache('schedules_ALL', []);
-    const res = await callGasApi('listSchedules', {}, 'GET', { silent: true });
+  async function addComment(commentPayload) {
+    const normalized = normalizeCommentPayload(commentPayload);
+    const res = await callGasApi('addComment', normalized, 'POST', {
+      fallbackToGetOnError: true
+    });
     if (res && res.ok) {
-      const list = Array.isArray(res.schedules) ? res.schedules : (Array.isArray(res.items) ? res.items : []);
-      writeCache('schedules_ALL', list);
-      return Object.assign({}, res, { schedules: list });
+      broadcastSync('posts');
     }
-    return { ok: true, schedules: Array.isArray(cachedSchedules) ? cachedSchedules : [], fromCache: true };
+    return res;
   }
 
   async function saveSchedule(schedulePayload) {
@@ -632,49 +616,50 @@
     const next = Array.isArray(cached) ? cached.filter((x) => x.id !== id) : [];
     next.push(item);
     writeCache('schedules_ALL', next);
-    broadcastSync('schedules');
 
-    const res = await callGasApi('saveSchedule', item, 'GET', { silent: true });
+    const res = await callGasApi('saveSchedule', item, 'POST', {
+      silent: true,
+      fallbackToGetOnError: true
+    });
+    if (res && res.ok) {
+      broadcastSync('schedules');
+    }
     return res && res.ok ? res : { ok: true, schedule: item, fromCache: true };
   }
 
-  async function deleteSchedule(id) {
-    const cached = readCache('schedules_ALL', []);
-    if (Array.isArray(cached)) {
-      writeCache('schedules_ALL', cached.filter((x) => x.id !== id));
+  async function linkQuestionsToSchedule(scheduleId, questionIds, targetDate = '', roundLabel = '') {
+    const res = await callGasApi('linkQuestionsToSchedule', {
+      scheduleId,
+      questionIds,
+      targetDate,
+      roundLabel
+    }, 'POST', { fallbackToGetOnError: true });
+    if (res && res.ok) {
+      broadcastSync('all');
     }
-    broadcastSync('schedules');
-    return callGasApi('deleteSchedule', { id }, 'GET');
+    return res;
   }
 
-  /* ==================== 수동 / 자동 전체 동기화 헬퍼 ==================== */
-  async function syncNow() {
-    if (typeof window.refreshAllData === 'function') {
-      await window.refreshAllData(true);
-    } else {
-      await Promise.allSettled([
-        listPosts('ALL'),
-        listSchedules()
-      ]);
-      hidePageLoadingOverlay();
+  async function unlinkQuestionFromSchedule(scheduleId, questionId) {
+    const res = await callGasApi('unlinkQuestionFromSchedule', {
+      scheduleId,
+      questionId
+    }, 'GET');
+    if (res && res.ok) {
+      broadcastSync('all');
     }
-    restoreSavedScrollPosition();
-    broadcastSync('all');
-    showNotice('동기화가 완료되었습니다.', 'success');
+    return res;
   }
 
-  /* ==================== 4. 네이버 마이박스 API (GAS 프록시 연동) ==================== */
-  function fileToBase64(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = String(reader.result || '');
-        const commaIdx = result.indexOf(',');
-        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
-      };
-      reader.onerror = () => reject(new Error('파일을 읽지 못했습니다.'));
-      reader.readAsDataURL(file);
-    });
+  /* ==================== 4. 마이박스 인덱스 조회 ==================== */
+  async function getSavedMyboxFileIndex() {
+    const cached = readCache(MYBOX_INDEX_DATA_KEY, []);
+    const res = await callGasApi('listMyboxFiles', {}, 'GET', { silent: true });
+    if (res && res.ok && Array.isArray(res.files)) {
+      writeCache(MYBOX_INDEX_DATA_KEY, res.files);
+      return res.files;
+    }
+    return Array.isArray(cached) ? cached : [];
   }
 
   async function uploadFileToMyboxStudy(file, meta = {}) {
@@ -970,6 +955,9 @@
     logout,
     changeMyPassword,
     loadUserDataKey,
+    updatePost,
+    linkQuestionsToSchedule,
+    unlinkQuestionFromSchedule,
     saveUserDataKey,
     saveViewState,
     getSavedViewState,
