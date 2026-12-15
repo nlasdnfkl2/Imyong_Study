@@ -1,0 +1,2044 @@
+/* ==========================================================================
+   study-app-core.js
+- 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
+- 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 질문-일정 하위 연결 관리
+- 질문 상태 분류 (답할 질문 / 예정된 질문 / 지난 질문)
+- 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분)
+- 개인 메모 수정 기능 & 우측 메모 동행 '바로 사용 가능한 미니 타이머'
+- 세로로 긴 화면에서 페이지 내릴 때 상단 기능 바(타이머 / 메모) 동기화
+- 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
+   ========================================================================== */
+
+const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
+const MEMBER_SLOTS = ['양승민', '박은정', '이인혜', '문태양', '공통'];
+const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
+
+const AppState = {
+  session: null,
+  posts: [],
+  schedules: [],
+  selectedDate: '',
+  calYear: 2026,
+  calMonth: 11, // 0-based (11 = 12월)
+  editingScheduleId: null,
+  linkingSchedule: null, // { scheduleId, occurrenceDate, roundLabel }
+  editingPostId: null,
+  editingMemoState: {
+    kind: null, // 'memo' | 'temp' | null
+    idOrIndex: null
+  },
+  activeView: 'feed',
+  feedCategory: 'ALL',
+  feedOnlyCategory: 'ALL',
+  feedbackTab: 'received',
+  unansweredMode: 'mine',
+  memos: [],
+  tempMemos: [],
+  stagedPostFiles: [],
+  memberSplitFiles: {
+    '양승민': [],
+    '박은정': [],
+    '이인혜': [],
+    '문태양': [],
+    '공통': []
+  },
+  commentStagedFiles: {}, // postId -> File[]
+  modalState: {
+    postId: '',
+    memberName: '문태양',
+    fontSize: 'lg',
+    sideTab: 'all',
+    questionCollapsed: false
+  },
+  ocrState: {
+    target: 'post', // 'post' | 'comment' | 'q_answer'
+    targetPostId: '',
+    targetMember: '',
+    imageSrc: '',
+    lastText: '',
+    running: false
+  },
+  recState: {
+    targetType: 'post', // 'post' | 'comment' | 'q_answer'
+    targetPostId: '',
+    targetMember: '',
+    mediaRecorder: null,
+    audioStream: null,
+    audioCtx: null,
+    analyser: null,
+    rafId: null,
+    timerId: null,
+    chunks: [],
+    elapsedSec: 0,
+    paused: false,
+    recordedBlob: null,
+    recordedMime: 'audio/webm'
+  },
+  clockState: {
+    mode: 'timer', // 'timer' | 'stopwatch'
+    running: false,
+    remainingSec: 150, // 2분 30초
+    elapsedSec: 0,
+    lastTickMs: 0,
+    intervalId: null,
+    laps: []
+  }
+};
+
+window.AppState = AppState;
+
+let loadingOverlayRefCount = 0;
+
+function readJsonStorage(key, fallback = null) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function writeJsonStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (_) {}
+}
+
+function getGasEndpoint() {
+  const hub = window.ImyongHub;
+  if (hub && hub.apiUrl) return String(hub.apiUrl).trim();
+  if (window.GAS_WEB_APP_URL) return String(window.GAS_WEB_APP_URL).trim();
+  return '';
+}
+
+function getTodayKstDateStr() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Seoul',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date());
+    const y = parts.find(p => p.type === 'year')?.value || '2026';
+    const m = parts.find(p => p.type === 'month')?.value || '01';
+    const d = parts.find(p => p.type === 'day')?.value || '01';
+    return `${y}-${m}-${d}`;
+  } catch (_) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+}
+
+function parseIsoDateLocal(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '').trim())) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0);
+}
+
+function formatDateIso(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysIso(dateStr, deltaDays) {
+  const dt = parseIsoDateLocal(dateStr);
+  if (!dt) return '';
+  dt.setDate(dt.getDate() + Number(deltaDays || 0));
+  return formatDateIso(dt);
+}
+
+function compareIsoDate(a, b) {
+  const sa = String(a || '').slice(0, 10);
+  const sb = String(b || '').slice(0, 10);
+  if (!sa && !sb) return 0;
+  if (!sa) return 1;
+  if (!sb) return -1;
+  return sa.localeCompare(sb);
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatFileSize(bytes) {
+  const n = Number(bytes || 0);
+  if (!n || n <= 0) return '0B';
+  if (n < 1024) return `${n}B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+}
+
+function setLoadingOverlay(show, labelText) {
+  const overlay = document.getElementById('pageLoadingOverlay');
+  const textEl = document.getElementById('pageLoadingText');
+  if (!overlay) return;
+
+  if (show) {
+    loadingOverlayRefCount += 1;
+    if (textEl && labelText && loadingOverlayRefCount === 1) {
+      textEl.textContent = labelText;
+    }
+    overlay.classList.remove('is-hidden');
+  } else {
+    loadingOverlayRefCount = Math.max(0, loadingOverlayRefCount - 1);
+    if (loadingOverlayRefCount === 0) {
+      overlay.classList.add('is-hidden');
+    }
+  }
+}
+
+window.setLoadingOverlay = setLoadingOverlay;
+
+async function callStudyApi(action, extraPayload = {}) {
+  const hub = window.ImyongHub;
+  if (hub && typeof hub.callGasApi === 'function') {
+    const data = await hub.callGasApi(action, extraPayload, 'POST', {
+      fallbackToGetOnError: true
+    });
+    if (!data || data.ok === false) {
+      throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`);
+    }
+    return data;
+  }
+
+  const url = getGasEndpoint();
+  if (!url) {
+    throw new Error('GAS 웹 앱 URL이 설정되지 않았습니다. common.js를 확인해 주세요.');
+  }
+
+  const token = AppState.session?.token || hub?.getSession?.()?.token || '';
+  const body = Object.assign({ action, token }, extraPayload);
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body),
+    redirect: 'follow'
+  });
+
+  if (!res.ok) {
+    throw new Error(`서버 응답 오류 (HTTP ${res.status})`);
+  }
+
+  const data = await res.json();
+  if (!data || data.ok === false) {
+    throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`);
+  }
+  return data;
+}
+
+/* ==========================================================================
+   답변 작성 TEXTAREA 자동 높이 확장 (마지막 줄 + 여백 1줄 + 여유분)
+   ========================================================================== */
+
+function isAnswerTextarea(el) {
+  if (!el || el.tagName !== 'TEXTAREA') return false;
+  if (el.dataset.noAutoExpand === '1') return false;
+  const meta = [
+    el.id || '',
+    el.name || '',
+    el.className || '',
+    el.getAttribute('placeholder') || '',
+    el.getAttribute('aria-label') || ''
+  ].join(' ').toLowerCase();
+
+  return (
+    meta.includes('answer') ||
+    meta.includes('reply') ||
+    meta.includes('답변') ||
+    meta.includes('q_answer') ||
+    meta.includes('qanswer')
+  );
+}
+
+function autoExpandTextarea(el) {
+  if (!isAnswerTextarea(el)) return;
+  const computed = window.getComputedStyle(el);
+  const fontSize = parseFloat(computed.fontSize) || 15;
+  const parsedLineHeight = parseFloat(computed.lineHeight);
+  const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : fontSize * 1.45;
+  const paddingTop = parseFloat(computed.paddingTop) || 0;
+  const paddingBottom = parseFloat(computed.paddingBottom) || 0;
+  const borderTop = parseFloat(computed.borderTopWidth) || 0;
+  const borderBottom = parseFloat(computed.borderBottomWidth) || 0;
+  const chromeHeight = paddingTop + paddingBottom + borderTop + borderBottom;
+
+  const minRows = Math.max(2, Number(el.dataset.minRows || el.rows || 3));
+  const minHeight = Math.round(minRows * lineHeight + chromeHeight);
+
+  const extraBuffer = Math.round(lineHeight * 1.35);
+
+  el.style.height = 'auto';
+  const contentHeight = el.scrollHeight;
+  const targetHeight = Math.max(minHeight, contentHeight + extraBuffer);
+  el.style.height = `${targetHeight}px`;
+  el.style.overflowY = 'hidden';
+}
+
+function expandAllAnswerTextareas() {
+  document.querySelectorAll('textarea').forEach(ta => {
+    if (isAnswerTextarea(ta)) {
+      autoExpandTextarea(ta);
+    }
+  });
+}
+
+function initAutoExpandTextareas() {
+  expandAllAnswerTextareas();
+
+  document.addEventListener('input', event => {
+    const target = event.target;
+    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
+      autoExpandTextarea(target);
+    }
+  }, true);
+
+  document.addEventListener('change', event => {
+    const target = event.target;
+    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
+      autoExpandTextarea(target);
+    }
+  }, true);
+
+  document.addEventListener('focusin', event => {
+    const target = event.target;
+    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
+      autoExpandTextarea(target);
+    }
+  }, true);
+
+  const observer = new MutationObserver(mutations => {
+    let needsExpand = false;
+    for (const m of mutations) {
+      if (m.type === 'childList' && (m.addedNodes.length || m.removedNodes.length)) {
+        needsExpand = true;
+        break;
+      }
+      if (m.type === 'attributes' && m.target?.tagName === 'TEXTAREA') {
+        needsExpand = true;
+        break;
+      }
+    }
+    if (needsExpand) {
+      requestAnimationFrame(expandAllAnswerTextareas);
+    }
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['style', 'class', 'hidden']
+  });
+
+  window.addEventListener('resize', () => {
+    requestAnimationFrame(expandAllAnswerTextareas);
+  }, { passive: true });
+}
+
+window.autoExpandTextarea = autoExpandTextarea;
+window.expandAllAnswerTextareas = expandAllAnswerTextareas;
+
+/* ==========================================================================
+   세션 확인 및 비밀번호 변경 모달
+   ========================================================================== */
+
+async function verifySessionInBackground(cachedSession) {
+  const hub = window.ImyongHub;
+  const token = cachedSession?.token || hub?.getSession?.()?.token || '';
+  if (!token) return;
+
+  try {
+    const verified = await callStudyApi('verifySession', { token });
+    if (verified && verified.user) {
+      AppState.session = Object.assign({}, cachedSession, verified.user, { token });
+      if (typeof hub?.saveSession === 'function') {
+        hub.saveSession(AppState.session);
+      }
+      renderSessionHeader();
+      if (verified.mustChangePassword) {
+        openPasswordModal(true);
+      }
+    }
+  } catch (err) {
+    console.warn('세션 검증 경고:', err);
+  }
+}
+
+function renderSessionHeader() {
+  const el = document.getElementById('sessionInfoText');
+  if (!el) return;
+  const u = AppState.session || {};
+  const name = u.name || u.userId || '스터디원';
+  const roleLabel = u.role === 'admin' ? '관리자' : '스터디원';
+  const bdayBadge = u.isBirthdayToday ? ' · 🎂 오늘 생일 축하합니다!' : '';
+  el.textContent = `${name} (${roleLabel}) · 오늘(${getTodayKstDateStr()})${bdayBadge}`;
+}
+
+function openPasswordModal(forceMode = false) {
+  const modal = document.getElementById('passwordModal');
+  const notice = document.getElementById('pwForceNotice');
+  const closeBtn = document.getElementById('pwModalCloseBtn');
+  if (!modal) return;
+  modal.dataset.force = forceMode ? '1' : '0';
+  if (notice) notice.style.display = forceMode ? 'block' : 'none';
+  if (closeBtn) closeBtn.style.display = forceMode ? 'none' : 'inline-flex';
+  modal.style.display = 'flex';
+}
+
+function closePasswordModal() {
+  const modal = document.getElementById('passwordModal');
+  if (!modal) return;
+  if (modal.dataset.force === '1') {
+    alert('초기 비밀번호(생일) 상태에서는 새 비밀번호를 먼저 변경해 주세요.');
+    return;
+  }
+  modal.style.display = 'none';
+  ['curPwInput', 'newPwInput', 'newPwConfirmInput'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+}
+
+async function handleChangePassword(event) {
+  event.preventDefault();
+  const curPw = document.getElementById('curPwInput')?.value.trim() || '';
+  const newPw = document.getElementById('newPwInput')?.value.trim() || '';
+  const confirmPw = document.getElementById('newPwConfirmInput')?.value.trim() || '';
+
+  if (newPw.length < 4) {
+    alert('새 비밀번호는 4자 이상으로 입력해 주세요.');
+    return;
+  }
+  if (newPw !== confirmPw) {
+    alert('새 비밀번호와 확인 비밀번호가 일치하지 않습니다.');
+    return;
+  }
+
+  const btn = document.getElementById('pwChangeSubmitBtn');
+  if (btn) btn.disabled = true;
+  try {
+    await callStudyApi('changeMyPassword', {
+      currentPassword: curPw,
+      newPassword: newPw
+    });
+    alert('비밀번호가 변경되었습니다.');
+    const modal = document.getElementById('passwordModal');
+    if (modal) modal.dataset.force = '0';
+    closePasswordModal();
+  } catch (err) {
+    alert(err.message || '비밀번호 변경에 실패했습니다.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+window.openPasswordModal = openPasswordModal;
+window.closePasswordModal = closePasswordModal;
+window.handleChangePassword = handleChangePassword;
+
+/* ==========================================================================
+   회차 계산 및 날짜별 일정 확장 (반복 요일 & 회차 자동 증가)
+   ========================================================================== */
+
+function getOccurrencesForScheduleOnDate(sch, targetDateStr) {
+  if (!sch || !sch.date || !/^\d{4}-\d{2}-\d{2}$/.test(targetDateStr)) return [];
+  const startDt = parseIsoDateLocal(sch.date);
+  const targetDt = parseIsoDateLocal(targetDateStr);
+  if (!startDt || !targetDt || targetDt < startDt) return [];
+
+  if (sch.repeatEndDate && /^\d{4}-\d{2}-\d{2}$/.test(sch.repeatEndDate)) {
+    const endDt = parseIsoDateLocal(sch.repeatEndDate);
+    if (endDt && targetDt > endDt) return [];
+  }
+
+  const repeatDays = Array.isArray(sch.repeatDays) ? sch.repeatDays.map(Number) : [];
+  if (!repeatDays.length) {
+    return targetDateStr === sch.date
+      ? [{ schedule: sch, occurrenceDate: targetDateStr, computedRound: sch.roundLabel || '' }]
+      : [];
+  }
+
+  const targetDow = targetDt.getDay();
+  if (!repeatDays.includes(targetDow)) return [];
+
+  const diffDays = Math.round((targetDt.getTime() - startDt.getTime()) / (1000 * 60 * 60 * 24));
+  let countForDow = 0;
+  for (let d = 0; d <= diffDays; d++) {
+    const checkDt = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate() + d, 12, 0, 0);
+    if (checkDt.getDay() === targetDow) {
+      countForDow += 1;
+    }
+  }
+
+  const baseMatch = String(sch.roundLabel || '').match(/(\d+)/);
+  const startRoundNum = baseMatch ? Math.max(1, Number(baseMatch[1])) : 1;
+  const roundNum = startRoundNum + Math.max(0, countForDow - 1);
+  const computedRound = `${roundNum}회차`;
+
+  return [{ schedule: sch, occurrenceDate: targetDateStr, computedRound }];
+}
+
+function getSchedulesForDate(dateStr) {
+  const results = [];
+  (AppState.schedules || []).forEach(sch => {
+    const occs = getOccurrencesForScheduleOnDate(sch, dateStr);
+    occs.forEach(o => results.push(o));
+  });
+  results.sort((a, b) => String(a.schedule.time || '99:99').localeCompare(String(b.schedule.time || '99:99')));
+  return results;
+}
+
+function getAllScheduleOptions() {
+  const list = [];
+  (AppState.schedules || []).forEach(sch => {
+    const roundPrefix = sch.roundLabel ? `[${sch.roundLabel}] ` : '';
+    const timePart = sch.time ? ` ${sch.time}` : '';
+    list.push({
+      id: sch.id,
+      date: sch.date,
+      roundLabel: sch.roundLabel || '',
+      label: `${sch.date}${timePart} · ${roundPrefix}${sch.title}`
+    });
+  });
+  list.sort((a, b) => b.date.localeCompare(a.date));
+  return list;
+}
+
+function refreshRoundDropdowns() {
+  const schDateVal = document.getElementById('schDate')?.value || AppState.selectedDate || getTodayKstDateStr();
+  const dt = parseIsoDateLocal(schDateVal) || new Date();
+  const dow = dt.getDay();
+
+  let sameDowCount = 0;
+  (AppState.schedules || []).forEach(s => {
+    const sDt = parseIsoDateLocal(s.date);
+    if (sDt && sDt.getDay() === dow) sameDowCount += 1;
+  });
+
+  const roundOptions = [''];
+  for (let i = 1; i <= Math.max(20, sameDowCount + 5); i++) {
+    roundOptions.push(`${i}회차`);
+  }
+
+  const schRoundSel = document.getElementById('schRound');
+  if (schRoundSel) {
+    const prevVal = schRoundSel.value;
+    schRoundSel.innerHTML = roundOptions.map((r, idx) =>
+      idx === 0
+        ? '<option value="">회차 없음</option>'
+        : `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`
+    ).join('');
+    if (prevVal && roundOptions.includes(prevVal)) {
+      schRoundSel.value = prevVal;
+    } else if (!AppState.editingScheduleId) {
+      schRoundSel.value = `${sameDowCount + 1}회차`;
+    }
+  }
+
+  const postRoundSel = document.getElementById('postRound');
+  if (postRoundSel) {
+    const prevPostRound = postRoundSel.value;
+    postRoundSel.innerHTML = roundOptions.map((r, idx) =>
+      idx === 0
+        ? '<option value="">회차 없음</option>'
+        : `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`
+    ).join('');
+    if (prevPostRound && roundOptions.includes(prevPostRound)) {
+      postRoundSel.value = prevPostRound;
+    }
+  }
+}
+
+function refreshPostScheduleDropdown(selectedSchId = '') {
+  const sel = document.getElementById('postScheduleSelect');
+  if (!sel) return;
+  const current = selectedSchId || sel.value;
+  const opts = getAllScheduleOptions();
+  sel.innerHTML = '<option value="">연결할 스터디 일정 선택 (선택)</option>' + opts.map(o =>
+    `<option value="${escapeHtml(o.id)}" data-date="${escapeHtml(o.date)}" data-round="${escapeHtml(o.roundLabel)}">${escapeHtml(o.label)}</option>`
+  ).join('');
+  if (current) sel.value = current;
+}
+
+function syncScheduleDateFromSelect() {
+  const sel = document.getElementById('postScheduleSelect');
+  const dateInput = document.getElementById('postScheduleDate');
+  const roundSel = document.getElementById('postRound');
+  if (!sel) return;
+  const opt = sel.options[sel.selectedIndex];
+  const d = opt?.dataset?.date || '';
+  const r = opt?.dataset?.round || '';
+  if (d && dateInput) dateInput.value = d;
+  if (r && roundSel) roundSel.value = r;
+}
+
+/* ==========================================================================
+   질문 상태 분류 유틸
+   ========================================================================== */
+
+function normalizeIso10(val) {
+  const s = String(val || '').trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
+}
+
+function getLinkedScheduleObjForQuestion(question) {
+  const qId = String(question?.id || '').trim();
+  const directSchId = String(question?.scheduleId || '').trim();
+  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
+
+  if (directSchId) {
+    const byId = schedules.find(s => String(s?.id || '').trim() === directSchId);
+    if (byId) return byId;
+  }
+
+  if (qId) {
+    const byLinkedList = schedules.find(s => {
+      const ids = Array.isArray(s?.linkedQuestionIds) ? s.linkedQuestionIds.map(v => String(v).trim()) : [];
+      return ids.includes(qId);
+    });
+    if (byLinkedList) return byLinkedList;
+  }
+
+  return null;
+}
+
+function getLinkedScheduleIdForQuestion(question) {
+  const sch = getLinkedScheduleObjForQuestion(question);
+  if (sch && sch.id) return String(sch.id).trim();
+  return String(question?.scheduleId || '').trim();
+}
+
+function resolveQuestionTargetDate(question) {
+  const sch = getLinkedScheduleObjForQuestion(question);
+  if (sch) {
+    const schDate = normalizeIso10(sch.date);
+    if (schDate) return schDate;
+  }
+
+  const directDate = normalizeIso10(question?.scheduleDate);
+  if (directDate) return directDate;
+
+  return '';
+}
+
+function isStudyScheduleItem(sch) {
+  if (!sch) return false;
+  const cat = String(sch.category || '').trim();
+  const title = String(sch.title || '').trim();
+  if (!cat && !title) return true;
+  if (cat.includes('스터디') || title.includes('스터디')) return true;
+  return !/휴일|공휴일|시험일|발표일/.test(cat + ' ' + title);
+}
+
+function hasStudyBetweenDates(startExclusiveIso, endExclusiveIso) {
+  const startIso = normalizeIso10(startExclusiveIso);
+  const endIso = normalizeIso10(endExclusiveIso);
+  if (!startIso || !endIso) return false;
+  if (compareIsoDate(startIso, endIso) >= 0) return false;
+
+  let cursor = addDaysIso(startIso, 1);
+  let guard = 0;
+  while (cursor && compareIsoDate(cursor, endIso) < 0 && guard < 366) {
+    const occs = getSchedulesForDate(cursor);
+    const hasStudy = occs.some(occ => isStudyScheduleItem(occ?.schedule));
+    if (hasStudy) {
+      return true;
+    }
+    cursor = addDaysIso(cursor, 1);
+    guard += 1;
+  }
+  return false;
+}
+
+function classifyQuestionStatus(question, todayOverride = '') {
+  const todayStr = normalizeIso10(todayOverride) || getTodayKstDateStr();
+  const linkedSch = getLinkedScheduleObjForQuestion(question);
+  const linkedSchId = String(question?.scheduleId || '').trim();
+  const targetDate = resolveQuestionTargetDate(question);
+
+  if (!linkedSch && !linkedSchId && !targetDate) {
+    return 'scheduled';
+  }
+  if (!targetDate) {
+    return 'scheduled';
+  }
+
+  if (compareIsoDate(todayStr, targetDate) >= 0) {
+    return 'past';
+  }
+
+  if (hasStudyBetweenDates(todayStr, targetDate)) {
+    return 'scheduled';
+  }
+
+  return 'answerable';
+}
+
+function getQuestionStatusLabel(status) {
+  if (status === 'answerable') return '답할 질문';
+  if (status === 'past') return '지난 질문';
+  return '예정된 질문';
+}
+
+function syncQuestionClassificationMetadata() {
+  const todayStr = getTodayKstDateStr();
+  (AppState.posts || []).forEach(p => {
+    if (String(p?.category || '').trim() !== '질문') return;
+    const status = classifyQuestionStatus(p, todayStr);
+    p.questionStatus = status;
+    p.questionStatusLabel = getQuestionStatusLabel(status);
+  });
+}
+
+window.getLinkedScheduleIdForQuestion = getLinkedScheduleIdForQuestion;
+window.resolveQuestionTargetDate = resolveQuestionTargetDate;
+window.hasStudyBetweenDates = hasStudyBetweenDates;
+window.classifyQuestionStatus = classifyQuestionStatus;
+window.getQuestionStatusLabel = getQuestionStatusLabel;
+
+/* ==========================================================================
+   개인 메모 수정 기능 (메모 & 임시 메모 인라인 편집 + 저장/취소)
+   ========================================================================== */
+
+function extractMemoText(item) {
+  if (typeof item === 'string') return item;
+  if (!item || typeof item !== 'object') return '';
+  return String(item.text ?? item.content ?? item.memo ?? item.body ?? item.title ?? '');
+}
+
+function applyMemoText(item, newText, ownerKey) {
+  const nowIso = new Date().toISOString();
+  if (typeof item === 'string') {
+    return {
+      id: `memo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      text: newText,
+      content: newText,
+      ownerId: ownerKey,
+      updatedAt: nowIso
+    };
+  }
+  return Object.assign({}, item, {
+    text: newText,
+    content: newText,
+    ownerId: ownerKey,
+    updatedAt: nowIso
+  });
+}
+
+function findMemoIndex(list, idOrIndex) {
+  if (!Array.isArray(list) || !list.length) return -1;
+  if (typeof idOrIndex === 'number' && Number.isInteger(idOrIndex)) {
+    return idOrIndex >= 0 && idOrIndex < list.length ? idOrIndex : -1;
+  }
+  const strKey = String(idOrIndex ?? '').trim();
+  if (/^\d+$/.test(strKey)) {
+    const idx = Number(strKey);
+    if (idx >= 0 && idx < list.length) {
+      const item = list[idx];
+      if (!item || item.id === undefined || String(item.id) === strKey) return idx;
+    }
+  }
+  return list.findIndex(item => item && String(item.id ?? '') === strKey);
+}
+
+async function persistPersonalMemos() {
+  const { ownerKey, memosKey } = getScopedCacheKeys();
+  const normalized = normalizeMemoBundle({
+    memos: AppState.memos,
+    tempMemos: AppState.tempMemos
+  }, ownerKey);
+  AppState.memos = normalized.memos;
+  AppState.tempMemos = normalized.tempMemos;
+
+  writeJsonStorage(memosKey, {
+    ownerId: ownerKey,
+    memos: AppState.memos,
+    tempMemos: AppState.tempMemos
+  });
+
+  try {
+    await callStudyApi('saveUserData', {
+      dataKey: 'personal_memos_v1',
+      ownerUserId: ownerKey,
+      data: {
+        ownerId: ownerKey,
+        memos: AppState.memos,
+        tempMemos: AppState.tempMemos
+      }
+    });
+  } catch (err) {
+    console.warn('메모 서버 동기화 경고:', err);
+  }
+}
+
+function renderMemoEditEditors() {
+  const state = AppState.editingMemoState;
+  document.querySelectorAll('.js-inline-memo-editor').forEach(el => el.remove());
+
+  if (!state || !state.kind) return;
+
+  const targetList = state.kind === 'temp' ? AppState.tempMemos : AppState.memos;
+  const idx = findMemoIndex(targetList, state.idOrIndex);
+  if (idx < 0) return;
+
+  const item = targetList[idx];
+  const currentText = extractMemoText(item);
+  const containerId = state.kind === 'temp' ? 'tempMemoList' : 'memoList';
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const rowEl =
+    container.querySelector(`[data-memo-id="${CSS.escape(String(item?.id ?? idx))}"]`) ||
+    container.querySelector(`[data-memo-index="${idx}"]`) ||
+    container.children[idx] ||
+    null;
+
+  const editor = document.createElement('div');
+  editor.className = 'js-inline-memo-editor';
+  editor.style.cssText = [
+    'margin-top:6px',
+    'padding:8px',
+    'background:#fffef5',
+    'border:2px solid var(--black, #111)',
+    'display:flex',
+    'flex-direction:column',
+    'gap:6px'
+  ].join(';');
+
+  editor.innerHTML = `
+    <textarea class="js-memo-edit-textarea" rows="3" style="width:100%; box-sizing:border-box; padding:6px; font-size:0.82rem; font-weight:700; border:1.5px solid var(--black, #111); resize:vertical;">${escapeHtml(currentText)}</textarea>
+    <div style="display:flex; gap:6px; justify-content:flex-end;">
+      <button type="button" class="btn sm green js-memo-edit-save" style="padding:3px 9px; font-size:0.74rem; font-weight:800;">수정 저장</button>
+      <button type="button" class="btn sm js-memo-edit-cancel" style="padding:3px 9px; font-size:0.74rem; font-weight:800;">취소</button>
+    </div>
+  `;
+
+  const ta = editor.querySelector('.js-memo-edit-textarea');
+  editor.querySelector('.js-memo-edit-save')?.addEventListener('click', () => {
+    saveEditedMemo(state.kind, state.idOrIndex, ta ? ta.value : currentText);
+  });
+  editor.querySelector('.js-memo-edit-cancel')?.addEventListener('click', () => {
+    cancelEditMemo();
+  });
+
+  if (rowEl && rowEl.parentNode) {
+    rowEl.insertAdjacentElement('afterend', editor);
+  } else {
+    container.appendChild(editor);
+  }
+
+  if (ta) {
+    setTimeout(() => {
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    }, 20);
+  }
+}
+
+function startEditMemo(kindOrId, maybeIdOrIndex) {
+  let kind = 'memo';
+  let idOrIndex = kindOrId;
+
+  if (kindOrId === 'memo' || kindOrId === 'temp') {
+    kind = kindOrId;
+    idOrIndex = maybeIdOrIndex;
+  } else {
+    const inTemp = findMemoIndex(AppState.tempMemos, kindOrId);
+    if (inTemp >= 0 && findMemoIndex(AppState.memos, kindOrId) < 0) {
+      kind = 'temp';
+    }
+  }
+
+  AppState.editingMemoState = { kind, idOrIndex };
+  if (kind === 'temp') {
+    window.renderTempMemos?.();
+  } else {
+    window.renderMemos?.();
+  }
+  requestAnimationFrame(renderMemoEditEditors);
+}
+
+function cancelEditMemo() {
+  AppState.editingMemoState = { kind: null, idOrIndex: null };
+  document.querySelectorAll('.js-inline-memo-editor').forEach(el => el.remove());
+  window.renderMemos?.();
+  window.renderTempMemos?.();
+}
+
+async function saveEditedMemo(kind, idOrIndex, newText) {
+  const cleaned = String(newText ?? '').trim();
+  if (!cleaned) {
+    alert('메모 내용을 입력해 주세요.');
+    return;
+  }
+
+  const { ownerKey } = getScopedCacheKeys();
+  const targetList = kind === 'temp' ? AppState.tempMemos : AppState.memos;
+  const idx = findMemoIndex(targetList, idOrIndex);
+  if (idx < 0) return;
+
+  targetList[idx] = applyMemoText(targetList[idx], cleaned, ownerKey);
+  AppState.editingMemoState = { kind: null, idOrIndex: null };
+
+  await persistPersonalMemos();
+
+  if (kind === 'temp') {
+    window.renderTempMemos?.();
+  } else {
+    window.renderMemos?.();
+  }
+  requestAnimationFrame(renderMemoEditEditors);
+}
+
+function initMemoEditDelegation() {
+  document.addEventListener('click', event => {
+    const editBtn = event.target.closest('[data-edit-memo-id], [data-edit-temp-memo-id], .js-edit-memo-btn, .js-edit-temp-memo-btn');
+    if (!editBtn) return;
+
+    if (editBtn.hasAttribute('data-edit-temp-memo-id') || editBtn.classList.contains('js-edit-temp-memo-btn')) {
+      const key = editBtn.getAttribute('data-edit-temp-memo-id') ?? editBtn.dataset.memoIndex ?? editBtn.dataset.memoId;
+      if (key !== undefined && key !== null) {
+        startEditMemo('temp', key);
+      }
+      return;
+    }
+
+    const key = editBtn.getAttribute('data-edit-memo-id') ?? editBtn.dataset.memoIndex ?? editBtn.dataset.memoId;
+    if (key !== undefined && key !== null) {
+      startEditMemo('memo', key);
+    }
+  });
+}
+
+window.startEditMemo = startEditMemo;
+window.cancelEditMemo = cancelEditMemo;
+window.saveEditedMemo = saveEditedMemo;
+window.renderMemoEditEditors = renderMemoEditEditors;
+
+/* ==========================================================================
+   캘린더 & 일정 CRUD + 인라인 질문 연결 패널
+   ========================================================================== */
+
+function getLinkedQuestionsForSchedule(sch) {
+  const schId = String(sch?.id || '').trim();
+  const explicitIds = Array.isArray(sch?.linkedQuestionIds) ? sch.linkedQuestionIds.map(String) : [];
+  const posts = AppState.posts || [];
+
+  const matched = posts.filter(p => {
+    if (String(p?.category || '').trim() !== '질문') return false;
+    if (explicitIds.includes(String(p.id))) return true;
+    if (schId && String(p.scheduleId || '').trim() === schId) return true;
+    return false;
+  });
+
+  const seen = new Set();
+  return matched.filter(q => {
+    if (seen.has(q.id)) return false;
+    seen.add(q.id);
+    return true;
+  });
+}
+
+function renderCalendar() {
+  const grid = document.getElementById('calDaysGrid');
+  const titleEl = document.getElementById('calMonthTitle');
+  const selLabel = document.getElementById('selectedDateLabel');
+  const dayHeading = document.getElementById('dayScheduleHeading');
+  if (!grid || !titleEl) return;
+
+  if (!AppState.selectedDate) {
+    AppState.selectedDate = getTodayKstDateStr();
+  }
+
+  const year = AppState.calYear;
+  const month = AppState.calMonth;
+  titleEl.textContent = `${year}년 ${month + 1}월`;
+
+  const todayStr = getTodayKstDateStr();
+  if (selLabel) selLabel.textContent = `선택일: ${AppState.selectedDate}`;
+  if (dayHeading) dayHeading.textContent = `${AppState.selectedDate} 일정`;
+
+  const firstDayOfMonth = new Date(year, month, 1);
+  const startDow = firstDayOfMonth.getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const prevMonthDays = new Date(year, month, 0).getDate();
+
+  const cells = [];
+  for (let i = startDow - 1; i >= 0; i--) {
+    const dNum = prevMonthDays - i;
+    const prevY = month === 0 ? year - 1 : year;
+    const prevM = month === 0 ? 11 : month - 1;
+    const iso = formatDateIso(new Date(prevY, prevM, dNum, 12, 0, 0));
+    cells.push({ iso, dayNum: dNum, muted: true });
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = formatDateIso(new Date(year, month, d, 12, 0, 0));
+    cells.push({ iso, dayNum: d, muted: false });
+  }
+  const totalCells = cells.length <= 35 ? 35 : 42;
+  let nextDay = 1;
+  while (cells.length < totalCells) {
+    const nextY = month === 11 ? year + 1 : year;
+    const nextM = month === 11 ? 0 : month + 1;
+    const iso = formatDateIso(new Date(nextY, nextM, nextDay, 12, 0, 0));
+    cells.push({ iso, dayNum: nextDay, muted: true });
+    nextDay += 1;
+  }
+
+  grid.innerHTML = cells.map(c => {
+    const occs = getSchedulesForDate(c.iso);
+    const isToday = c.iso === todayStr;
+    const isSelected = c.iso === AppState.selectedDate;
+    const cls = [
+      'cal-day-btn',
+      c.muted ? 'is-muted' : '',
+      isToday ? 'is-today' : '',
+      isSelected ? 'is-selected' : ''
+    ].filter(Boolean).join(' ');
+
+    const pillsHtml = occs.slice(0, 2).map(o => {
+      const roundTag = o.computedRound ? `${o.computedRound} ` : '';
+      return `<span class="cal-dot-item">${escapeHtml(roundTag + o.schedule.title)}</span>`;
+    }).join('');
+
+    const moreHtml = occs.length > 2
+      ? `<span style="font-size:0.65rem; font-weight:900; color:#333;">+${occs.length - 2}건</span>`
+      : '';
+
+    return `
+      <button type="button" class="${cls}" onclick="selectCalendarDate('${c.iso}')">
+        <span class="cal-day-num">${c.dayNum}</span>
+        ${pillsHtml}
+        ${moreHtml}
+      </button>
+    `;
+  }).join('');
+
+  renderDayScheduleList();
+}
+
+function selectCalendarDate(isoDate) {
+  AppState.selectedDate = isoDate;
+  const dt = parseIsoDateLocal(isoDate);
+  if (dt) {
+    AppState.calYear = dt.getFullYear();
+    AppState.calMonth = dt.getMonth();
+  }
+  const schDateEl = document.getElementById('schDate');
+  if (schDateEl && !AppState.editingScheduleId) {
+    schDateEl.value = isoDate;
+  }
+  refreshRoundDropdowns();
+  renderCalendar();
+}
+
+function shiftMonth(delta) {
+  const dt = new Date(AppState.calYear, AppState.calMonth + Number(delta || 0), 1, 12, 0, 0);
+  AppState.calYear = dt.getFullYear();
+  AppState.calMonth = dt.getMonth();
+  renderCalendar();
+}
+
+function goToday() {
+  const today = getTodayKstDateStr();
+  selectCalendarDate(today);
+}
+
+function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
+  const linking = AppState.linkingSchedule;
+  if (!linking || String(linking.scheduleId) !== String(sch.id)) return '';
+
+  const candidates = (AppState.posts || []).filter(p => {
+    if (String(p?.category || '').trim() !== '질문') return false;
+    const linkedSchId = getLinkedScheduleIdForQuestion(p);
+    return !linkedSchId;
+  });
+
+  if (!candidates.length) {
+    return `
+      <div class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#f8f9fa; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
+        <div style="font-size:0.76rem; font-weight:800; color:#555;">연결 가능한 미배정 질문이 없습니다. (다른 일정에 이미 연결된 질문은 제외됩니다.)</div>
+        <div class="row-actions" style="gap:4px;">
+          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">닫기</button>
+        </div>
+      </div>
+    `;
+  }
+
+  const checkIdPrefix = `linkQ_${sch.id}`;
+  const itemsHtml = candidates.map((q, idx) => {
+    const dateInfo = q.scheduleDate ? ` (${q.scheduleDate})` : '';
+    const titleText = q.title || q.content.slice(0, 40);
+    return `
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.76rem; font-weight:700; padding:3px 4px; background:#fff; border:1px solid #ddd; cursor:pointer;">
+        <input type="checkbox" class="js-linker-q-cb" value="${escapeHtml(q.id)}" id="${escapeHtml(`${checkIdPrefix}_${idx}`)}">
+        <span style="overflow-wrap:anywhere;">Q. ${escapeHtml(titleText)}${escapeHtml(dateInfo)}</span>
+      </label>
+    `;
+  }).join('');
+
+  return `
+    <div id="inlineLinkerBox_${escapeHtml(sch.id)}" class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#eef6ff; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
+      <div style="font-size:0.76rem; font-weight:900; color:#0b5394;">하위 연결할 면접 질문 선택</div>
+      <div style="display:flex; flex-direction:column; gap:4px; max-height:170px; overflow-y:auto;">
+        ${itemsHtml}
+      </div>
+      <div class="row-actions" style="gap:6px; justify-content:flex-end;">
+        <button type="button" class="btn sm green" style="padding:3px 9px; font-size:0.72rem;" onclick="submitInlineQuestionLinks('${escapeHtml(sch.id)}', '${escapeHtml(occurrenceDate || sch.date)}', '${escapeHtml(computedRound || '')}')">연결 저장</button>
+        <button type="button" class="btn sm" style="padding:3px 9px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">취소</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderDayScheduleList() {
+  const listEl = document.getElementById('dayScheduleList');
+  if (!listEl) return;
+
+  const targetDate = AppState.selectedDate || getTodayKstDateStr();
+  const occs = getSchedulesForDate(targetDate);
+
+  if (!occs.length) {
+    listEl.innerHTML = `<div style="font-size:0.78rem; font-weight:700; color:#555; background:#fff; border:1.5px dashed var(--black); padding:8px 10px;">${escapeHtml(targetDate)}에 등록된 일정이 없습니다.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = occs.map(occ => {
+    const sch = occ.schedule;
+    const isEditing = AppState.editingScheduleId === sch.id;
+    const roundBadge = occ.computedRound ? `<span class="pill round">${escapeHtml(occ.computedRound)}</span>` : '';
+    const timeText = sch.time ? ` · ${escapeHtml(sch.time)}` : '';
+    const repeatText = Array.isArray(sch.repeatDays) && sch.repeatDays.length
+      ? ` · 반복(${sch.repeatDays.map(d => WEEKDAY_LABELS[d]).join(',')})`
+      : '';
+
+    const linkedQuestions = getLinkedQuestionsForSchedule(sch);
+    const inlineLinkerHtml = buildInlineLinkerPanelHtml(sch, occ.occurrenceDate, occ.computedRound);
+
+    const linkedHtml = `
+      <div class="sch-linked-questions-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <strong style="font-size:0.75rem; color:#0b5394;">연결된 면접 질문 (${linkedQuestions.length}개)</strong>
+          <button type="button" class="btn sm cyan" style="padding:2px 6px; font-size:0.68rem;" onclick="openScheduleQuestionLinker('${escapeHtml(sch.id)}', '${escapeHtml(occ.occurrenceDate)}', '${escapeHtml(occ.computedRound || '')}')">+ 질문 연결</button>
+        </div>
+        ${linkedQuestions.length ? linkedQuestions.map(q => `
+          <div class="sch-linked-q-item">
+            <button type="button" class="sch-linked-q-link" onclick="jumpToPost('${escapeHtml(q.id)}', 'questions')">Q. ${escapeHtml(q.title || q.content.slice(0, 40))}</button>
+            <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.66rem;" onclick="unlinkQuestionFromSchedule('${escapeHtml(sch.id)}', '${escapeHtml(q.id)}')">해제</button>
+          </div>
+        `).join('') : '<span style="font-size:0.72rem; font-weight:700; color:#666;">이 일정에 연결된 질문이 아직 없습니다.</span>'}
+        ${inlineLinkerHtml}
+      </div>
+    `;
+
+    return `
+      <div class="sch-card ${isEditing ? 'is-highlight' : ''}">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; flex-wrap:wrap;">
+          <div style="min-width:0;">
+            <span class="pill" style="background:var(--green);">${escapeHtml(sch.category || '스터디')}</span>
+            ${roundBadge}
+            <strong style="font-size:0.88rem; margin-left:4px; overflow-wrap:anywhere;">${escapeHtml(sch.title)}</strong>
+            <div style="font-size:0.73rem; font-weight:700; color:#444; margin-top:2px;">${escapeHtml(occ.occurrenceDate)}${timeText}${repeatText}</div>
+          </div>
+          <div class="row-actions" style="gap:4px;">
+            <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.72rem;" onclick="editScheduleById('${escapeHtml(sch.id)}')">수정</button>
+            <button type="button" class="btn sm red" style="padding:2px 7px; font-size:0.72rem;" onclick="deleteScheduleById('${escapeHtml(sch.id)}')">삭제</button>
+          </div>
+        </div>
+        ${sch.memo ? `<div style="font-size:0.78rem; font-weight:700; color:#222; white-space:pre-line; overflow-wrap:anywhere;">${escapeHtml(sch.memo)}</div>` : ''}
+        ${linkedHtml}
+      </div>
+    `;
+  }).join('');
+}
+
+function startNewSchedule() {
+  AppState.editingScheduleId = null;
+  const idEl = document.getElementById('schId');
+  const dateEl = document.getElementById('schDate');
+  const timeEl = document.getElementById('schTime');
+  const catEl = document.getElementById('schCategory');
+  const titleEl = document.getElementById('schTitle');
+  const endEl = document.getElementById('schRepeatEnd');
+  const memoEl = document.getElementById('schMemo');
+  const saveBtn = document.getElementById('schSaveBtn');
+
+  if (idEl) idEl.value = '';
+  if (dateEl) dateEl.value = AppState.selectedDate || getTodayKstDateStr();
+  if (timeEl) timeEl.value = '';
+  if (catEl) catEl.value = '스터디';
+  if (titleEl) titleEl.value = '';
+  if (endEl) endEl.value = '';
+  if (memoEl) memoEl.value = '';
+  if (saveBtn) saveBtn.textContent = '일정 저장';
+
+  document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach(cb => {
+    cb.checked = false;
+  });
+  refreshRoundDropdowns();
+  renderDayScheduleList();
+}
+
+function editScheduleById(schId) {
+  const sch = (AppState.schedules || []).find(s => String(s.id) === String(schId));
+  if (!sch) return;
+
+  AppState.editingScheduleId = sch.id;
+  document.getElementById('schId').value = sch.id;
+  document.getElementById('schDate').value = sch.date || AppState.selectedDate || getTodayKstDateStr();
+  document.getElementById('schTime').value = sch.time || '';
+  document.getElementById('schCategory').value = sch.category || '스터디';
+  document.getElementById('schTitle').value = sch.title || '';
+  document.getElementById('schRepeatEnd').value = sch.repeatEndDate || '';
+  document.getElementById('schMemo').value = sch.memo || '';
+  document.getElementById('schSaveBtn').textContent = '일정 수정 저장';
+
+  refreshRoundDropdowns();
+  const roundSel = document.getElementById('schRound');
+  if (roundSel) roundSel.value = sch.roundLabel || '';
+
+  const repeatSet = new Set((sch.repeatDays || []).map(Number));
+  document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach(cb => {
+    cb.checked = repeatSet.has(Number(cb.value));
+  });
+  renderDayScheduleList();
+}
+
+async function handleSaveSchedule(event) {
+  event.preventDefault();
+  const id = document.getElementById('schId')?.value.trim() || '';
+  const date = document.getElementById('schDate')?.value.trim() || '';
+  const time = document.getElementById('schTime')?.value.trim() || '';
+  const category = document.getElementById('schCategory')?.value || '스터디';
+  const roundLabel = document.getElementById('schRound')?.value || '';
+  const title = document.getElementById('schTitle')?.value.trim() || '';
+  const repeatEndDate = document.getElementById('schRepeatEnd')?.value.trim() || '';
+  const memo = document.getElementById('schMemo')?.value.trim() || '';
+
+  const repeatDays = Array.from(document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]:checked'))
+    .map(cb => Number(cb.value));
+
+  if (!title || !date) {
+    alert('일정 제목과 날짜를 입력해 주세요.');
+    return;
+  }
+
+  const btn = document.getElementById('schSaveBtn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const existingSch = id ? (AppState.schedules || []).find(s => s.id === id) : null;
+    const res = await callStudyApi('saveSchedule', {
+      id,
+      date,
+      time,
+      category,
+      roundLabel,
+      title,
+      repeatDays,
+      repeatEndDate,
+      memo,
+      linkedQuestionIds: existingSch?.linkedQuestionIds || []
+    });
+
+    if (res.schedule) {
+      const idx = (AppState.schedules || []).findIndex(s => s.id === res.schedule.id);
+      if (idx >= 0) {
+        AppState.schedules[idx] = res.schedule;
+      } else {
+        AppState.schedules.push(res.schedule);
+      }
+    }
+
+    AppState.selectedDate = date;
+    AppState.editingScheduleId = null;
+    startNewSchedule();
+    await refreshPostsOnly();
+    refreshPostScheduleDropdown();
+    renderCalendar();
+    window.renderQuestionsOnly?.();
+  } catch (err) {
+    alert(err.message || '일정 저장에 실패했습니다.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function deleteScheduleById(schId) {
+  if (!confirm('이 일정을 삭제하시겠습니까?')) return;
+  try {
+    await callStudyApi('deleteSchedule', { id: schId });
+    AppState.schedules = (AppState.schedules || []).filter(s => s.id !== schId);
+    if (AppState.editingScheduleId === schId) {
+      startNewSchedule();
+    }
+    if (AppState.linkingSchedule && String(AppState.linkingSchedule.scheduleId) === String(schId)) {
+      AppState.linkingSchedule = null;
+    }
+    await refreshPostsOnly();
+    refreshPostScheduleDropdown();
+    renderCalendar();
+    window.renderQuestionsOnly?.();
+  } catch (err) {
+    alert(err.message || '일정 삭제에 실패했습니다.');
+  }
+}
+
+function openScheduleQuestionLinker(scheduleId, occurrenceDate, roundLabel) {
+  const sch = (AppState.schedules || []).find(s => String(s.id) === String(scheduleId));
+  if (!sch) return;
+
+  if (AppState.linkingSchedule && String(AppState.linkingSchedule.scheduleId) === String(scheduleId)) {
+    AppState.linkingSchedule = null;
+  } else {
+    AppState.linkingSchedule = {
+      scheduleId: sch.id,
+      occurrenceDate: occurrenceDate || sch.date,
+      roundLabel: roundLabel || sch.roundLabel || ''
+    };
+  }
+  renderDayScheduleList();
+}
+
+function cancelScheduleQuestionLinker() {
+  AppState.linkingSchedule = null;
+  renderDayScheduleList();
+}
+
+async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel) {
+  const sch = (AppState.schedules || []).find(s => String(s.id) === String(scheduleId));
+  if (!sch) return;
+
+  const existingLinkedIds = getLinkedQuestionsForSchedule(sch).map(q => String(q.id));
+  const box = document.getElementById(`inlineLinkerBox_${CSS.escape(String(scheduleId))}`);
+  const checkedBoxes = box
+    ? Array.from(box.querySelectorAll('input.js-linker-q-cb:checked'))
+    : [];
+  const newlyPickedIds = checkedBoxes.map(cb => String(cb.value));
+  const chosenIds = Array.from(new Set([...existingLinkedIds, ...newlyPickedIds]));
+
+  try {
+    const res = await callStudyApi('linkQuestionsToSchedule', {
+      scheduleId,
+      questionIds: chosenIds,
+      targetDate: occurrenceDate || sch.date,
+      roundLabel: roundLabel || sch.roundLabel || ''
+    });
+    if (res.linkedQuestionIds) {
+      sch.linkedQuestionIds = res.linkedQuestionIds;
+    } else {
+      sch.linkedQuestionIds = chosenIds;
+    }
+    AppState.linkingSchedule = null;
+    await refreshPostsOnly();
+    renderCalendar();
+    window.renderQuestionsOnly?.();
+  } catch (err) {
+    alert(err.message || '질문 연결에 실패했습니다.');
+  }
+}
+
+async function unlinkQuestionFromSchedule(scheduleId, questionId) {
+  if (!confirm('이 일정에서 해당 질문 연결을 해제하시겠습니까?')) return;
+  try {
+    const res = await callStudyApi('unlinkQuestionFromSchedule', {
+      scheduleId,
+      questionId
+    });
+    const sch = (AppState.schedules || []).find(s => s.id === scheduleId);
+    if (sch) {
+      sch.linkedQuestionIds = res.linkedQuestionIds || (sch.linkedQuestionIds || []).filter(id => id !== questionId);
+    }
+    await refreshPostsOnly();
+    renderCalendar();
+    window.renderQuestionsOnly?.();
+  } catch (err) {
+    alert(err.message || '질문 연결 해제에 실패했습니다.');
+  }
+}
+
+window.renderCalendar = renderCalendar;
+window.selectCalendarDate = selectCalendarDate;
+window.shiftMonth = shiftMonth;
+window.goToday = goToday;
+window.startNewSchedule = startNewSchedule;
+window.editScheduleById = editScheduleById;
+window.handleSaveSchedule = handleSaveSchedule;
+window.deleteScheduleById = deleteScheduleById;
+window.openScheduleQuestionLinker = openScheduleQuestionLinker;
+window.cancelScheduleQuestionLinker = cancelScheduleQuestionLinker;
+window.submitInlineQuestionLinks = submitInlineQuestionLinks;
+window.unlinkQuestionFromSchedule = unlinkQuestionFromSchedule;
+window.syncScheduleDateFromSelect = syncScheduleDateFromSelect;
+window.refreshRoundDropdowns = refreshRoundDropdowns;
+
+/* ==========================================================================
+   바로 사용 가능한 미니 타이머 (우측 메모 동행 + 세로 화면 스크롤 상단 바)
+   ========================================================================== */
+
+let floatingTimerTickId = null;
+let floatingTimerLastMs = 0;
+
+function formatClockSec(sec) {
+  const total = Math.max(0, Math.floor(Number(sec || 0)));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function syncMiniTimerUi() {
+  const cs = AppState.clockState;
+  const displaySec = cs.mode === 'stopwatch' ? cs.elapsedSec : cs.remainingSec;
+  const formatted = formatClockSec(displaySec);
+
+  const timeEl = document.getElementById('miniTimerDisplay');
+  if (timeEl) timeEl.textContent = formatted;
+
+  const modeBadge = document.getElementById('miniTimerModeBtn');
+  if (modeBadge) {
+    modeBadge.textContent = cs.mode === 'stopwatch' ? '스톱워치' : '타이머';
+  }
+
+  const toggleBtn = document.getElementById('miniTimerToggleBtn');
+  if (toggleBtn) {
+    toggleBtn.textContent = cs.running ? '일시정지' : '시작';
+  }
+
+  const topBarTimerBtn = document.getElementById('portraitBarTimerBtn');
+  if (topBarTimerBtn) {
+    topBarTimerBtn.textContent = cs.running ? `타이머 ${formatted}` : `타이머 (${formatted})`;
+    topBarTimerBtn.classList.toggle('is-active', AppState.activeView === 'timer' || cs.running);
+  }
+}
+
+function stepFloatingClock() {
+  const cs = AppState.clockState;
+  const now = Date.now();
+  if (!cs.running) {
+    floatingTimerLastMs = now;
+    return;
+  }
+  if (!floatingTimerLastMs) {
+    floatingTimerLastMs = now;
+  }
+  const deltaSec = Math.floor((now - floatingTimerLastMs) / 1000);
+  if (deltaSec >= 1) {
+    floatingTimerLastMs += deltaSec * 1000;
+    if (cs.mode === 'stopwatch') {
+      cs.elapsedSec += deltaSec;
+    } else {
+      cs.remainingSec = Math.max(0, cs.remainingSec - deltaSec);
+      if (cs.remainingSec === 0) {
+        cs.running = false;
+      }
+    }
+    syncMiniTimerUi();
+    window.renderClockDisplay?.();
+  }
+}
+
+function ensureFloatingClockLoop() {
+  if (floatingTimerTickId) return;
+  floatingTimerLastMs = Date.now();
+  floatingTimerTickId = window.setInterval(stepFloatingClock, 250);
+}
+
+function toggleMiniTimerRunning() {
+  const cs = AppState.clockState;
+  if (!cs.running && cs.mode === 'timer' && cs.remainingSec <= 0) {
+    cs.remainingSec = 150;
+  }
+  cs.running = !cs.running;
+  floatingTimerLastMs = Date.now();
+  ensureFloatingClockLoop();
+  syncMiniTimerUi();
+  window.renderClockDisplay?.();
+}
+
+function resetMiniTimer() {
+  const cs = AppState.clockState;
+  cs.running = false;
+  if (cs.mode === 'stopwatch') {
+    cs.elapsedSec = 0;
+    cs.laps = [];
+  } else {
+    cs.remainingSec = 150;
+  }
+  floatingTimerLastMs = Date.now();
+  syncMiniTimerUi();
+  window.renderClockDisplay?.();
+}
+
+function toggleMiniTimerMode() {
+  const cs = AppState.clockState;
+  cs.running = false;
+  cs.mode = cs.mode === 'timer' ? 'stopwatch' : 'timer';
+  if (cs.mode === 'timer' && cs.remainingSec <= 0) {
+    cs.remainingSec = 150;
+  }
+  syncMiniTimerUi();
+  window.renderClockDisplay?.();
+}
+
+function setMiniTimerPreset(sec) {
+  const cs = AppState.clockState;
+  cs.mode = 'timer';
+  cs.remainingSec = Math.max(10, Number(sec || 150));
+  floatingTimerLastMs = Date.now();
+  syncMiniTimerUi();
+  window.renderClockDisplay?.();
+}
+
+window.toggleMiniTimerRunning = toggleMiniTimerRunning;
+window.resetMiniTimer = resetMiniTimer;
+window.toggleMiniTimerMode = toggleMiniTimerMode;
+window.setMiniTimerPreset = setMiniTimerPreset;
+window.syncMiniTimerUi = syncMiniTimerUi;
+
+function ensureFloatingMiniTimerInMemoCol() {
+  const col = document.getElementById('memoFloatingCol');
+  if (!col || document.getElementById('floatingMiniTimerWidget')) return;
+
+  const widget = document.createElement('div');
+  widget.id = 'floatingMiniTimerWidget';
+  widget.style.cssText = [
+    'margin-top:12px',
+    'padding:10px 12px',
+    'background:#fff',
+    'border:2px solid var(--black, #111)',
+    'box-shadow:3px 3px 0 var(--black, #111)',
+    'display:flex',
+    'flex-direction:column',
+    'gap:8px'
+  ].join(';');
+
+  widget.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+      <button type="button" id="miniTimerModeBtn" class="btn sm" style="padding:2px 7px; font-size:0.72rem; font-weight:800;" onclick="toggleMiniTimerMode()">타이머</button>
+      <span id="miniTimerDisplay" style="font-size:1.15rem; font-weight:900; letter-spacing:0.04em; font-variant-numeric:tabular-nums;">02:30</span>
+    </div>
+    <div style="display:flex; gap:4px; flex-wrap:wrap;">
+      <button type="button" id="miniTimerToggleBtn" class="btn sm green" style="flex:1; padding:3px 6px; font-size:0.74rem; font-weight:800;" onclick="toggleMiniTimerRunning()">시작</button>
+      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.74rem; font-weight:800;" onclick="resetMiniTimer()">초기화</button>
+      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800;" onclick="setMiniTimerPreset(150)">2:30</button>
+      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800;" onclick="setMiniTimerPreset(300)">5:00</button>
+    </div>
+  `;
+
+  col.appendChild(widget);
+  ensureFloatingClockLoop();
+  syncMiniTimerUi();
+}
+
+/* ==========================================================================
+   뷰 전환 & 점프 내비게이션 & 우측 메모 스크롤 추종 & 세로 화면 스크롤 상단 바
+   ========================================================================== */
+
+const VIEW_IDS = ['view-feed', 'view-feedonly', 'view-questions', 'view-myfeedback', 'view-timer'];
+
+function isPortraitLongScreen() {
+  return window.innerHeight > window.innerWidth * 1.15 || window.innerWidth <= 768;
+}
+
+function getCurrentScrollTop() {
+  return window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+}
+
+function focusMemoSection() {
+  const memoCol = document.getElementById('memoFloatingCol');
+  const memoTarget = memoCol || document.querySelector('.memo-panel, #memoList, #tempMemoList');
+  if (memoTarget) {
+    memoTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const input = memoTarget.querySelector('textarea, input[type="text"]');
+    if (input) {
+      setTimeout(() => input.focus({ preventScroll: true }), 220);
+    }
+  }
+}
+
+window.focusMemoSection = focusMemoSection;
+
+function ensurePortraitTopUtilityBar() {
+  const bar = document.getElementById('portraitTopUtilityBar');
+  if (!bar) return;
+
+  const isPortrait = window.matchMedia('(max-width: 768px), (max-aspect-ratio: 10/11.5)').matches;
+  const scrolled = getCurrentScrollTop() > 90;
+
+  document.body.classList.toggle('has-portrait-top-bar', isPortrait && scrolled);
+  document.body.classList.toggle('show-top-utility-bar', !isPortrait && scrolled);
+
+  const shouldShow = (isPortrait || !isPortrait) && scrolled;
+  bar.style.display = shouldShow ? 'flex' : 'none';
+  document.body.style.paddingTop = shouldShow ? '50px' : '';
+  syncMiniTimerUi();
+}
+
+function switchView(viewName, triggerBtn = null, options = {}) {
+  const nextView = VIEW_IDS.includes(`view-${viewName}`) ? viewName : 'feed';
+  AppState.activeView = nextView;
+
+  if (!options.skipSave) {
+    window.ImyongHub?.saveViewState?.({ activeView: nextView });
+  }
+
+  VIEW_IDS.forEach(id => {
+    const sec = document.getElementById(id);
+    if (!sec) return;
+    if (id === `view-${nextView}`) {
+      sec.classList.remove('hidden-view');
+    } else {
+      sec.classList.add('hidden-view');
+    }
+  });
+
+  document.querySelectorAll('.nav-card-btn').forEach(btn => {
+    btn.classList.toggle('is-active', btn.dataset.view === nextView);
+  });
+  if (triggerBtn && triggerBtn.classList) {
+    triggerBtn.classList.add('is-active');
+  }
+
+  if (nextView === 'feed') {
+    window.renderFeed?.();
+  } else if (nextView === 'feedonly') {
+    window.renderFeedOnly?.();
+  } else if (nextView === 'questions') {
+    window.renderQuestionsOnly?.();
+  } else if (nextView === 'myfeedback') {
+    window.renderMyFeedback?.();
+  } else if (nextView === 'timer') {
+    window.renderClockDisplay?.();
+  }
+
+  syncMiniTimerUi();
+  requestAnimationFrame(expandAllAnswerTextareas);
+}
+
+function jumpToPost(postId, preferredView = null) {
+  const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
+  if (!post) return;
+
+  let targetView = preferredView;
+  if (!targetView) {
+    targetView = String(post?.category || '').trim() === '질문' ? 'questions' : 'feed';
+  }
+  if (targetView === 'feed' && AppState.feedCategory !== 'ALL' && AppState.feedCategory !== post.category) {
+    AppState.feedCategory = 'ALL';
+    document.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('is-active', b.dataset.cat === 'ALL'));
+  }
+
+  const navBtn = document.querySelector(`.nav-card-btn[data-view="${targetView}"]`);
+  switchView(targetView, navBtn);
+
+  setTimeout(() => {
+    const card = document.querySelector(`[data-post-card-id="${CSS.escape(postId)}"]`);
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('is-jump-target');
+      setTimeout(() => card.classList.remove('is-jump-target'), 1800);
+    }
+  }, 80);
+}
+
+function initFloatingMemoColumn() {
+  const col = document.getElementById('memoFloatingCol');
+  const grid = document.getElementById('workspaceGrid');
+  ensureFloatingMiniTimerInMemoCol();
+  ensurePortraitTopUtilityBar();
+
+  const updateFollow = () => {
+    ensureFloatingMiniTimerInMemoCol();
+    ensurePortraitTopUtilityBar();
+
+    const topBarOffset = document.body.classList.contains('has-portrait-top-bar') ? 54 : 18;
+
+    if (!col || !grid || window.innerWidth <= 980) {
+      if (col) {
+        col.style.transform = 'none';
+        col.classList.remove('is-following');
+      }
+      return;
+    }
+
+    const gridRect = grid.getBoundingClientRect();
+    const colHeight = col.offsetHeight;
+    const gridHeight = grid.offsetHeight;
+
+    let clamped = 0;
+    if (gridHeight > colHeight + 24) {
+      const rawShift = Math.max(0, -gridRect.top + topBarOffset);
+      const maxShift = Math.max(0, gridHeight - colHeight);
+      clamped = Math.min(rawShift, maxShift);
+    }
+
+    col.style.transform = `translateY(${clamped}px)`;
+    col.classList.toggle('is-following', clamped > 4);
+  };
+
+  window.addEventListener('scroll', updateFollow, { passive: true });
+  window.addEventListener('resize', updateFollow, { passive: true });
+  setTimeout(updateFollow, 150);
+}
+
+/* ==========================================================================
+   전체 데이터 로드 및 새로고침 (작성자별 개인 메모 격리 + 캐시 가속)
+   ========================================================================== */
+
+function getCurrentMemoOwnerKey() {
+  const s = AppState.session || window.ImyongHub?.getSession?.() || {};
+  const rawId = String(s.userId || s.name || '').trim();
+  return rawId || 'guest_only';
+}
+
+function getScopedCacheKeys() {
+  const ownerKey = getCurrentMemoOwnerKey();
+  return {
+    ownerKey,
+    postsKey: `study_posts_cache_v1__${ownerKey}`,
+    schedulesKey: `study_schedules_cache_v1__${ownerKey}`,
+    memosKey: `personal_memos_v1__${ownerKey}`
+  };
+}
+
+function normalizeMemoBundle(rawData, ownerKey) {
+  let parsed = rawData;
+  if (typeof parsed === 'string' && parsed.trim()) {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch (_) {
+      parsed = null;
+    }
+  }
+
+  const filterOwned = (arr) => {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(item => {
+        if (!item || typeof item !== 'object') return false;
+        const itemOwner = String(item.ownerId || item.userId || item.authorId || '').trim();
+        if (itemOwner) {
+          return itemOwner === ownerKey;
+        }
+        return true;
+      })
+      .map(item => Object.assign({}, item, { ownerId: ownerKey }));
+  };
+
+  if (Array.isArray(parsed)) {
+    return {
+      memos: filterOwned(parsed),
+      tempMemos: []
+    };
+  }
+
+  if (parsed && typeof parsed === 'object') {
+    return {
+      memos: filterOwned(parsed.memos),
+      tempMemos: filterOwned(parsed.tempMemos)
+    };
+  }
+
+  return { memos: [], tempMemos: [] };
+}
+
+function applySavedViewFromStorage() {
+  const saved = window.ImyongHub?.getSavedViewState?.();
+  if (saved && saved.activeView && VIEW_IDS.includes(`view-${saved.activeView}`)) {
+    const btn = document.querySelector(`.nav-card-btn[data-view="${saved.activeView}"]`);
+    switchView(saved.activeView, btn, { skipSave: true });
+  }
+}
+
+function applyCachedSnapshotToUi() {
+  const { ownerKey, postsKey, schedulesKey, memosKey } = getScopedCacheKeys();
+  const cachedPosts = readJsonStorage(postsKey, null);
+  const cachedSchedules = readJsonStorage(schedulesKey, null);
+  const cachedMemos = readJsonStorage(memosKey, null);
+
+  let renderedAny = false;
+  if (Array.isArray(cachedPosts)) {
+    AppState.posts = cachedPosts;
+    renderedAny = true;
+  }
+  if (Array.isArray(cachedSchedules)) {
+    AppState.schedules = cachedSchedules;
+    renderedAny = true;
+  }
+  if (cachedMemos) {
+    const norm = normalizeMemoBundle(cachedMemos, ownerKey);
+    AppState.memos = norm.memos;
+    AppState.tempMemos = norm.tempMemos;
+    renderedAny = true;
+  }
+
+  if (!AppState.selectedDate) {
+    AppState.selectedDate = getTodayKstDateStr();
+    const dt = parseIsoDateLocal(AppState.selectedDate);
+    if (dt) {
+      AppState.calYear = dt.getFullYear();
+      AppState.calMonth = dt.getMonth();
+    }
+  }
+
+  if (renderedAny) {
+    syncQuestionClassificationMetadata();
+    refreshRoundDropdowns();
+    refreshPostScheduleDropdown();
+    renderCalendar();
+    window.renderFeed?.();
+    window.renderFeedOnly?.();
+    window.renderQuestionsOnly?.();
+    window.renderMyFeedback?.();
+    window.renderMemos?.();
+    window.renderTempMemos?.();
+    window.updateUnansweredBadge?.();
+    applySavedViewFromStorage();
+    requestAnimationFrame(() => {
+      expandAllAnswerTextareas();
+      renderMemoEditEditors();
+    });
+  }
+  return renderedAny;
+}
+
+async function fetchInitialBundle() {
+  const ownerKey = getCurrentMemoOwnerKey();
+  try {
+    const boot = await callStudyApi('initStudyBootstrap', {
+      category: 'ALL',
+      dataKey: 'personal_memos_v1',
+      ownerUserId: ownerKey
+    });
+    if (boot && (Array.isArray(boot.posts) || Array.isArray(boot.schedules) || boot.items)) {
+      return {
+        posts: Array.isArray(boot.posts) ? boot.posts : [],
+        schedules: Array.isArray(boot.schedules) ? boot.schedules : [],
+        itemsMap: (boot.items && typeof boot.items === 'object') ? boot.items : {}
+      };
+    }
+  } catch (_) {
+    // GAS에 initStudyBootstrap 미구현 시 개별 API 병렬 호출로 폴백
+  }
+
+  const [postsRes, schRes, memoRes] = await Promise.all([
+    callStudyApi('listPosts', { category: 'ALL' }),
+    callStudyApi('listSchedules'),
+    callStudyApi('loadUserData', { dataKey: 'personal_memos_v1', ownerUserId: ownerKey }).catch(() => ({}))
+  ]);
+
+  return {
+    posts: Array.isArray(postsRes.posts) ? postsRes.posts : [],
+    schedules: Array.isArray(schRes.schedules) ? schRes.schedules : [],
+    itemsMap: (memoRes && typeof memoRes.items === 'object') ? memoRes.items : {}
+  };
+}
+
+async function refreshPostsOnly() {
+  const { postsKey } = getScopedCacheKeys();
+  const res = await callStudyApi('listPosts', { category: 'ALL' });
+  AppState.posts = Array.isArray(res.posts) ? res.posts : [];
+  syncQuestionClassificationMetadata();
+  writeJsonStorage(postsKey, AppState.posts);
+  window.updateUnansweredBadge?.();
+}
+
+async function refreshSchedulesOnly() {
+  const { schedulesKey } = getScopedCacheKeys();
+  const res = await callStudyApi('listSchedules');
+  AppState.schedules = Array.isArray(res.schedules) ? res.schedules : [];
+  syncQuestionClassificationMetadata();
+  writeJsonStorage(schedulesKey, AppState.schedules);
+}
+
+async function refreshPersonalMemos() {
+  const { ownerKey, memosKey } = getScopedCacheKeys();
+  const cached = readJsonStorage(memosKey, null);
+
+  if (cached) {
+    const normCached = normalizeMemoBundle(cached, ownerKey);
+    AppState.memos = normCached.memos;
+    AppState.tempMemos = normCached.tempMemos;
+    window.renderMemos?.();
+    window.renderTempMemos?.();
+  } else {
+    AppState.memos = [];
+    AppState.tempMemos = [];
+  }
+
+  try {
+    const res = await callStudyApi('loadUserData', {
+      dataKey: 'personal_memos_v1',
+      ownerUserId: ownerKey
+    });
+
+    const itemsMap = (res && typeof res.items === 'object' && res.items) ? res.items : {};
+    const candidateKeys = ['personal_memos_v1', 'imyong2_memos'];
+    let pickedPayload = null;
+
+    for (const k of candidateKeys) {
+      const entry = itemsMap[k];
+      if (!entry) continue;
+      const entryUser = String(entry.userId || entry.ownerId || '').trim();
+      if (entryUser && entryUser !== ownerKey) {
+        continue;
+      }
+      if (entry.data !== undefined && entry.data !== null) {
+        pickedPayload = entry.data;
+        break;
+      }
+    }
+
+    if (pickedPayload !== null) {
+      const normalized = normalizeMemoBundle(pickedPayload, ownerKey);
+      AppState.memos = normalized.memos;
+      AppState.tempMemos = normalized.tempMemos;
+      writeJsonStorage(memosKey, {
+        ownerId: ownerKey,
+        memos: AppState.memos,
+        tempMemos: AppState.tempMemos
+      });
+    }
+  } catch (err) {
+    console.warn('개인 메모 로드 실패:', err);
+  }
+}
+
+let activeRefreshAllPromise = null;
+
+async function refreshAllData(showOverlay = false) {
+  if (activeRefreshAllPromise) {
+    return activeRefreshAllPromise;
+  }
+
+  activeRefreshAllPromise = (async () => {
+    const hasCachedUi = applyCachedSnapshotToUi();
+    if (showOverlay && !hasCachedUi) {
+      setLoadingOverlay(true, '스터디 데이터를 불러오는 중...');
+    }
+
+    try {
+      const { ownerKey, postsKey, schedulesKey, memosKey } = getScopedCacheKeys();
+      const bundle = await fetchInitialBundle();
+
+      AppState.posts = bundle.posts;
+      AppState.schedules = bundle.schedules;
+      syncQuestionClassificationMetadata();
+      writeJsonStorage(postsKey, AppState.posts);
+      writeJsonStorage(schedulesKey, AppState.schedules);
+
+      const candidateKeys = ['personal_memos_v1', 'imyong2_memos'];
+      let pickedPayload = null;
+      for (const k of candidateKeys) {
+        const entry = bundle.itemsMap?.[k];
+        if (!entry) continue;
+        const entryUser = String(entry.userId || entry.ownerId || '').trim();
+        if (entryUser && entryUser !== ownerKey) continue;
+        if (entry.data !== undefined && entry.data !== null) {
+          pickedPayload = entry.data;
+          break;
+        }
+      }
+
+      if (pickedPayload !== null) {
+        const norm = normalizeMemoBundle(pickedPayload, ownerKey);
+        AppState.memos = norm.memos;
+        AppState.tempMemos = norm.tempMemos;
+        writeJsonStorage(memosKey, {
+          ownerId: ownerKey,
+          memos: AppState.memos,
+          tempMemos: AppState.tempMemos
+        });
+      }
+
+      if (!AppState.selectedDate) {
+        AppState.selectedDate = getTodayKstDateStr();
+        const dt = parseIsoDateLocal(AppState.selectedDate);
+        if (dt) {
+          AppState.calYear = dt.getFullYear();
+          AppState.calMonth = dt.getMonth();
+        }
+      }
+
+      refreshRoundDropdowns();
+      refreshPostScheduleDropdown();
+      renderCalendar();
+      window.renderFeed?.();
+      window.renderFeedOnly?.();
+      window.renderQuestionsOnly?.();
+      window.renderMyFeedback?.();
+      window.renderMemos?.();
+      window.renderTempMemos?.();
+      window.updateUnansweredBadge?.();
+      applySavedViewFromStorage();
+      requestAnimationFrame(() => {
+        expandAllAnswerTextareas();
+        renderMemoEditEditors();
+      });
+    } catch (err) {
+      console.error('데이터 로딩 오류:', err);
+      if (!hasCachedUi) {
+        alert(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
+      }
+    } finally {
+      if (showOverlay) setLoadingOverlay(false);
+      activeRefreshAllPromise = null;
+    }
+  })();
+
+  return activeRefreshAllPromise;
+}
+
+window.refreshAllData = refreshAllData;
+window.refreshPostsOnly = refreshPostsOnly;
+window.refreshPersonalMemos = refreshPersonalMemos;
+window.switchView = switchView;
+window.jumpToPost = jumpToPost;
+
+window.addEventListener('DOMContentLoaded', async function () {
+  window.initMemberSplitSlots?.();
+  window.initPostDropzone?.();
+  initFloatingMemoColumn();
+  initAutoExpandTextareas();
+  initMemoEditDelegation();
+
+  const hub = window.ImyongHub;
+  const cachedSession = hub?.getSession?.() || null;
+  if (!cachedSession || (!cachedSession.token && !cachedSession.userId)) {
+    window.location.replace('index.html?needLogin=1');
+    return;
+  }
+
+  AppState.session = cachedSession;
+  renderSessionHeader();
+  const hasCachedUi = applyCachedSnapshotToUi();
+
+  if (!hasCachedUi) {
+    setLoadingOverlay(true, '세션 및 데이터를 준비하는 중...');
+  }
+
+  try {
+    await Promise.all([
+      verifySessionInBackground(cachedSession),
+      refreshAllData(false)
+    ]);
+  } finally {
+    setLoadingOverlay(false);
+    applySavedViewFromStorage();
+    window.ImyongHub?.restoreSavedScrollPosition?.();
+    syncMiniTimerUi();
+    requestAnimationFrame(() => {
+      expandAllAnswerTextareas();
+      renderMemoEditEditors();
+    });
+  }
+});
