@@ -181,37 +181,38 @@ function setQuestionAnswerEmptyError(postId, memberName, message = '') {
   }
 }
 
-function onQuestionAnswerEditorInput(postId, memberName) {
-  const editorEl = document.getElementById(getQuestionEditorId(postId, memberName));
-  const rawVal = String(editorEl?.value ?? '');
+function syncEditorDraftFromDom(postId, memberName, editorEl = null) {
+  const el = editorEl || document.getElementById(getQuestionEditorId(postId, memberName));
+  if (!el) return '';
+  const currentVal = String(el.value ?? '');
   const st = getQuestionMemberUiState(postId, memberName);
-  st.draftText = rawVal;
-
-  if (normalizeAnswerText(rawVal).length > 0) {
+  st.draftText = currentVal;
+  if (normalizeAnswerText(currentVal).length > 0) {
     setQuestionAnswerEmptyError(postId, memberName, '');
   }
+  return currentVal;
+}
+
+function onQuestionAnswerEditorInput(postId, memberName) {
+  const editorEl = document.getElementById(getQuestionEditorId(postId, memberName));
+  syncEditorDraftFromDom(postId, memberName, editorEl);
 }
 
 function onQuestionAnswerEditorPaste(event, postId, memberName) {
   const pasted = event?.clipboardData?.getData?.('text/plain') ?? '';
   const editorEl = document.getElementById(getQuestionEditorId(postId, memberName));
-  const st = getQuestionMemberUiState(postId, memberName);
 
   if (normalizeAnswerText(pasted).length > 0) {
     setQuestionAnswerEmptyError(postId, memberName, '');
   }
 
-  requestAnimationFrame(() => {
-    const afterPasteVal = String(editorEl?.value ?? '');
-    if (normalizeAnswerText(afterPasteVal).length > 0) {
-      st.draftText = afterPasteVal;
-      setQuestionAnswerEmptyError(postId, memberName, '');
-    } else if (normalizeAnswerText(pasted).length > 0 && editorEl) {
+  setTimeout(() => {
+    const afterVal = syncEditorDraftFromDom(postId, memberName, editorEl);
+    if (!normalizeAnswerText(afterVal) && normalizeAnswerText(pasted) && editorEl) {
       editorEl.value = pasted;
-      st.draftText = pasted;
-      setQuestionAnswerEmptyError(postId, memberName, '');
+      syncEditorDraftFromDom(postId, memberName, editorEl);
     }
-  });
+  }, 0);
 }
 
 function toggleQuestionAnswerView(postId, memberName, hasAnswer) {
@@ -360,9 +361,6 @@ function getEffectiveQuestionDate(post) {
   return '';
 }
 
-/* 현재 날짜(getTodayKstDateStr()) 기준 질문 분류
-- qDate < today: 지난 질문 (past)
-- qDate >= today 또는 일정 미지정: 답할 질문 (current) */
 function classifyQuestionByDate(post) {
   const today = getTodayKstDateStr();
   const qDate = getEffectiveQuestionDate(post);
@@ -721,25 +719,31 @@ async function saveMemberQuestionAnswer(postId, memberName, event = null) {
 
   const hasFiles = Array.isArray(existingAns.files) && existingAns.files.length > 0;
 
-  const domRaw = editor ? String(editor.value ?? '') : '';
-  const draftRaw = st.draftText !== null ? String(st.draftText) : '';
-  let text = normalizeAnswerText(domRaw) || normalizeAnswerText(draftRaw);
-
-  if (!text && !editor && hasExistingAnswerOrFiles(existingAns)) {
-    text = normalizeAnswerText(existingAns.text) || `${memberName} 첨부/녹음 답변`;
+  let text = '';
+  let rawSnapshot = '';
+  if (editor) {
+    rawSnapshot = String(editor.value ?? '');
+    st.draftText = rawSnapshot;
+    text = normalizeAnswerText(rawSnapshot);
+  } else {
+    const draftRaw = st.draftText !== null ? String(st.draftText) : '';
+    rawSnapshot = draftRaw;
+    text = normalizeAnswerText(draftRaw);
+    if (!text && hasExistingAnswerOrFiles(existingAns)) {
+      text = normalizeAnswerText(existingAns.text) || `${memberName} 첨부/녹음 답변`;
+    }
   }
 
   if (!text && !hasFiles) {
     const emptyMsg = `${memberName}님의 답변 내용을 입력해 주세요.`;
-    const keepDraft = domRaw || draftRaw || '';
     setQuestionMemberUiState(postId, memberName, {
       editing: true,
       emptyErrorMsg: emptyMsg,
-      draftText: keepDraft
+      draftText: rawSnapshot
     }, true);
     const reopenedEditor = document.getElementById(getQuestionEditorId(postId, memberName));
-    if (reopenedEditor && keepDraft) {
-      reopenedEditor.value = keepDraft;
+    if (reopenedEditor) {
+      reopenedEditor.value = rawSnapshot;
     }
     setQuestionAnswerEmptyError(postId, memberName, emptyMsg);
     reopenedEditor?.focus();
