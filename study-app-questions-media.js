@@ -9,6 +9,62 @@
 const ANSWER_PREFIX_RE = /^(?:\[답변:([^\]]+)\]\s*|\[\[Q_ANS::([^\]]+)\]\]\s*)/;
 const MEMBER_FB_PREFIX_RE = /^(?:\[피드백->([^\]]+)\]\s*|\[\[Q_FB::([^\]]+)\]\]\s*)/;
 
+if (!window.__questionCardUiState) {
+  window.__questionCardUiState = {};
+}
+
+function getQuestionMemberUiState(postId, memberName) {
+  const key = `${String(postId)}::${String(memberName)}`;
+  if (!window.__questionCardUiState[key]) {
+    window.__questionCardUiState[key] = {
+      viewOpen: false,
+      editing: false
+    };
+  }
+  return window.__questionCardUiState[key];
+}
+
+function setQuestionMemberUiState(postId, memberName, patch) {
+  const cur = getQuestionMemberUiState(postId, memberName);
+  Object.assign(cur, patch);
+  renderQuestionsOnly();
+  window.renderFeed?.();
+  window.renderFeedOnly?.();
+}
+
+function toggleQuestionAnswerView(postId, memberName, hasAnswer) {
+  const st = getQuestionMemberUiState(postId, memberName);
+  if (!hasAnswer) {
+    setQuestionMemberUiState(postId, memberName, {
+      viewOpen: false,
+      editing: !st.editing
+    });
+    return;
+  }
+  setQuestionMemberUiState(postId, memberName, {
+    viewOpen: !st.viewOpen,
+    editing: false
+  });
+}
+
+function startEditingQuestionAnswer(postId, memberName) {
+  setQuestionMemberUiState(postId, memberName, {
+    viewOpen: true,
+    editing: true
+  });
+}
+
+function cancelEditingQuestionAnswer(postId, memberName, hasAnswer) {
+  setQuestionMemberUiState(postId, memberName, {
+    editing: false,
+    viewOpen: Boolean(hasAnswer)
+  });
+}
+
+window.toggleQuestionAnswerView = toggleQuestionAnswerView;
+window.startEditingQuestionAnswer = startEditingQuestionAnswer;
+window.cancelEditingQuestionAnswer = cancelEditingQuestionAnswer;
+
 function normalizeCommentsList(post) {
   if (Array.isArray(post?.comments)) return post.comments;
   if (typeof post?.comments === 'string' && post.comments.trim()) {
@@ -103,12 +159,12 @@ function classifyQuestionByDate(post) {
   const qDate = getEffectiveQuestionDate(post);
 
   if (!qDate) {
-    return 'current'; // 일정 날짜 미지정 질문은 현재 답할 질문으로 분류
+    return 'current';
   }
   const cmp = compareIsoDate(qDate, today);
-  if (cmp < 0) return 'past';     // 지난 질문
-  if (cmp === 0) return 'current'; // 오늘 답할 질문
-  return 'upcoming';               // 예정된 질문
+  if (cmp < 0) return 'past';
+  if (cmp === 0) return 'current';
+  return 'upcoming';
 }
 
 function getUnansweredQuestions(mode = 'mine') {
@@ -196,7 +252,7 @@ window.setUnansweredPopoverMode = setUnansweredPopoverMode;
 window.updateUnansweredBadge = updateUnansweredBadge;
 
 /* ==========================================================================
-   질문만 모아보기 렌더링 (지난 질문 / 답할 질문 / 예정된 질문)
+   질문 카드 렌더링 (답변 작성 / 답안 보기 / 답변 수정 분리)
    ========================================================================== */
 
 function buildQuestionCardHtml(post) {
@@ -211,9 +267,43 @@ function buildQuestionCardHtml(post) {
     const fbs = fbByMember[member] || [];
     const hasAnswer = Boolean(String(ansObj.text || '').trim());
     const isMe = member === myName;
+    const uiState = getQuestionMemberUiState(postId, member);
+
     const editorId = `qAnsEditor_${CSS.escape(postId)}_${CSS.escape(member)}`;
     const fbInputId = `qFbInput_${CSS.escape(postId)}_${CSS.escape(member)}`;
     const fbAnonId = `qFbAnon_${CSS.escape(postId)}_${CSS.escape(member)}`;
+
+    const actionButtonLabel = hasAnswer
+      ? (uiState.viewOpen ? '답안 접기' : '답안 보기')
+      : (uiState.editing ? '작성 접기' : '답변 작성');
+
+    const answerViewerHtml = (hasAnswer && uiState.viewOpen && !uiState.editing) ? `
+      <div style="display:flex; flex-direction:column; gap:8px; background:#fff; border:1.5px solid var(--black); padding:10px;">
+        <div class="q-member-answer-text" style="border:none; background:transparent; padding:0;">${escapeHtml(ansObj.text)}</div>
+        ${window.renderAttachedFilesHtml?.(ansObj.files || [], postId, '', true) || ''}
+        <div class="row-actions" style="justify-content:space-between; gap:6px; border-top:1px dashed #ccc; padding-top:8px;">
+          <span style="font-size:0.7rem; color:#666; font-weight:700;">${ansObj.updatedAt ? `수정일: ${escapeHtml(ansObj.updatedAt)}` : ''}</span>
+          <div class="row-actions" style="gap:4px;">
+            <button type="button" class="btn sm cyan" style="padding:3px 8px; font-size:0.72rem;" onclick="openQuestionAnswerModal('${escapeHtml(postId)}', '${escapeHtml(member)}')">크게 보기</button>
+            <button type="button" class="btn sm yellow" style="padding:3px 8px; font-size:0.72rem;" onclick="startEditingQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}')">답변 수정</button>
+          </div>
+        </div>
+      </div>
+    ` : '';
+
+    const answerEditorHtml = uiState.editing ? `
+      <div style="display:flex; flex-direction:column; gap:8px; background:#fff; border:2px solid var(--black); padding:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+          <strong style="font-size:0.78rem;">${escapeHtml(member)} ${hasAnswer ? '답변 수정' : '답변 작성'}</strong>
+          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.7rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(postId)}', memberName: '${escapeHtml(member)}' })">🎙️ 녹음</button>
+        </div>
+        <textarea id="${editorId}" rows="6" placeholder="${escapeHtml(member)} 답변을 입력하세요..." style="width:100%; min-height:150px; font-size:0.86rem; line-height:1.55; padding:10px; resize:vertical;">${escapeHtml(ansObj.text)}</textarea>
+        <div class="row-actions" style="justify-content:flex-end; gap:6px;">
+          <button type="button" class="btn sm" style="padding:4px 10px; font-size:0.75rem;" onclick="cancelEditingQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}', ${hasAnswer})">취소</button>
+          <button type="button" class="btn sm green" style="padding:4px 12px; font-size:0.75rem;" onclick="saveMemberQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
+        </div>
+      </div>
+    ` : '';
 
     const fbListHtml = fbs.map(fb => `
       <div class="q-fb-item">
@@ -228,22 +318,17 @@ function buildQuestionCardHtml(post) {
     return `
       <div class="q-member-card ${isMe ? 'is-me' : ''}">
         <div class="q-member-head">
-          <div class="row-actions" style="gap:4px;">
+          <div class="row-actions" style="gap:5px;">
             <span class="pill" style="background:${hasAnswer ? 'var(--green)' : '#ffd8a8'};">${escapeHtml(member)}</span>
-            <span style="font-size:0.71rem; font-weight:800; color:#555;">${hasAnswer ? '작성완료' : '미작성'}</span>
+            <span style="font-size:0.72rem; font-weight:800; color:#555;">${hasAnswer ? '작성완료' : '미작성'}</span>
           </div>
-          <button type="button" class="btn sm cyan" style="padding:2px 7px; font-size:0.7rem;" onclick="openQuestionAnswerModal('${escapeHtml(postId)}', '${escapeHtml(member)}')">크게 보기</button>
+          <div class="row-actions" style="gap:4px;">
+            <button type="button" class="btn sm ${hasAnswer ? 'cyan' : 'green'}" style="padding:3px 9px; font-size:0.73rem;" onclick="toggleQuestionAnswerView('${escapeHtml(postId)}', '${escapeHtml(member)}', ${hasAnswer})">${escapeHtml(actionButtonLabel)}</button>
+          </div>
         </div>
 
-        <div class="q-member-answer-text ${hasAnswer ? '' : 'is-empty'}">${hasAnswer ? escapeHtml(ansObj.text) : '아직 작성된 답변이 없습니다.'}</div>
-        ${window.renderAttachedFilesHtml?.(ansObj.files || [], postId, '', true) || ''}
-
-        <div class="q-answer-toolbar">
-          <button type="button" class="btn sm yellow" style="padding:2px 7px; font-size:0.7rem;" onclick="openOcrModal('q_answer', '${escapeHtml(postId)}', '${escapeHtml(member)}')">📷 OCR</button>
-          <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.7rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(postId)}', memberName: '${escapeHtml(member)}' })">🎙️ 녹음</button>
-        </div>
-        <textarea id="${editorId}" rows="2" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;">${escapeHtml(ansObj.text)}</textarea>
-        <button type="button" class="btn sm green" onclick="saveMemberQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
+        ${answerViewerHtml}
+        ${answerEditorHtml}
 
         <div class="q-member-fb-box">
           <strong style="font-size:0.74rem;">익명 피드백 (${fbs.length})</strong>
@@ -291,6 +376,8 @@ function buildQuestionCardHtml(post) {
     </article>
   `;
 }
+
+window.buildQuestionCardHtml = buildQuestionCardHtml;
 
 function renderQuestionsOnly() {
   const listEl = document.getElementById('questionsOnlyList');
@@ -355,8 +442,14 @@ async function saveMemberQuestionAnswer(postId, memberName) {
       isSecret: false,
       files: []
     });
+    setQuestionMemberUiState(postId, memberName, {
+      editing: false,
+      viewOpen: true
+    });
     await window.refreshPostsOnly();
     renderQuestionsOnly();
+    window.renderFeed?.();
+    window.renderFeedOnly?.();
     if (AppState.modalState.postId === postId) {
       renderQuestionAnswerModal();
     }
@@ -384,6 +477,8 @@ async function handleAddMemberQuestionFeedback(event, postId, memberName) {
     if (inp) inp.value = '';
     await window.refreshPostsOnly();
     renderQuestionsOnly();
+    window.renderFeed?.();
+    window.renderFeedOnly?.();
     window.renderMyFeedback?.();
     if (AppState.modalState.postId === postId) {
       renderQuestionAnswerModal();
@@ -519,7 +614,6 @@ function renderQuestionAnswerModal() {
 
   if (attachActionsEl) {
     attachActionsEl.innerHTML = `
-      <button type="button" class="btn sm yellow" onclick="openOcrModal('q_answer', '${escapeHtml(post.id)}', '${escapeHtml(activeMember)}')">📷 OCR 입력</button>
       <button type="button" class="btn sm" style="background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(post.id)}', memberName: '${escapeHtml(activeMember)}' })">🎙️ 즉석 녹음</button>
     `;
   }
@@ -577,6 +671,8 @@ async function handleAddQuestionFeedbackFromModal(event) {
     if (inp) inp.value = '';
     await window.refreshPostsOnly();
     renderQuestionsOnly();
+    window.renderFeed?.();
+    window.renderFeedOnly?.();
     window.renderMyFeedback?.();
     renderQuestionAnswerModal();
   } catch (err) {
@@ -751,8 +847,7 @@ function openOcrModal(target = 'post', postId = '', memberName = '') {
 
   const labelEl = document.getElementById('ocrTargetLabel');
   if (labelEl) {
-    if (target === 'q_answer') labelEl.textContent = `적용 대상: ${memberName} 면접 답변`;
-    else if (target === 'comment') labelEl.textContent = '적용 대상: 댓글 입력칸';
+    if (target === 'comment') labelEl.textContent = '적용 대상: 댓글 입력칸';
     else labelEl.textContent = '적용 대상: 스터디 피드 본문';
   }
 
@@ -861,10 +956,7 @@ function applyOcrText(mode = 'replace') {
   }
 
   let targetEl = null;
-  if (AppState.ocrState.target === 'q_answer') {
-    const id = `qAnsEditor_${CSS.escape(AppState.ocrState.targetPostId)}_${CSS.escape(AppState.ocrState.targetMember)}`;
-    targetEl = document.getElementById(id);
-  } else if (AppState.ocrState.target === 'comment') {
+  if (AppState.ocrState.target === 'comment') {
     targetEl = document.getElementById(`cmtInput_${CSS.escape(AppState.ocrState.targetPostId)}`);
   } else {
     targetEl = document.getElementById('postContent');
@@ -1153,8 +1245,14 @@ async function confirmAttachVoiceRecording() {
         isSecret: false,
         files: uploaded
       });
+      setQuestionMemberUiState(targetPostId, targetMember, {
+        editing: false,
+        viewOpen: true
+      });
       await window.refreshPostsOnly();
       renderQuestionsOnly();
+      window.renderFeed?.();
+      window.renderFeedOnly?.();
       if (AppState.modalState.postId === targetPostId) {
         renderQuestionAnswerModal();
       }
