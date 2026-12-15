@@ -462,6 +462,22 @@ function syncScheduleDateFromSelect() {
    캘린더 & 일정 CRUD + 인라인 질문 연결 패널
    ========================================================================== */
 
+function getLinkedScheduleIdForQuestion(question) {
+  const qId = String(question?.id || '').trim();
+  if (!qId) return '';
+
+  const directSchId = String(question?.scheduleId || '').trim();
+  if (directSchId) return directSchId;
+
+  for (const sch of (AppState.schedules || [])) {
+    const linkedIds = Array.isArray(sch?.linkedQuestionIds) ? sch.linkedQuestionIds.map(String) : [];
+    if (linkedIds.includes(qId)) {
+      return String(sch.id || '').trim();
+    }
+  }
+  return '';
+}
+
 function getLinkedQuestionsForSchedule(sch) {
   const schId = String(sch?.id || '').trim();
   const explicitIds = Array.isArray(sch?.linkedQuestionIds) ? sch.linkedQuestionIds.map(String) : [];
@@ -591,15 +607,16 @@ function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
   const linking = AppState.linkingSchedule;
   if (!linking || String(linking.scheduleId) !== String(sch.id)) return '';
 
-  const currentLinkedIds = new Set(getLinkedQuestionsForSchedule(sch).map(q => String(q.id)));
-  const candidates = (AppState.posts || []).filter(p =>
-    String(p?.category || '').trim() === '질문' && !currentLinkedIds.has(String(p.id))
-  );
+  const candidates = (AppState.posts || []).filter(p => {
+    if (String(p?.category || '').trim() !== '질문') return false;
+    const linkedSchId = getLinkedScheduleIdForQuestion(p);
+    return !linkedSchId;
+  });
 
   if (!candidates.length) {
     return `
       <div class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#f8f9fa; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
-        <div style="font-size:0.76rem; font-weight:800; color:#555;">추가로 연결할 수 있는 질문이 없습니다. (이미 연결된 질문은 목록에서 제외됩니다.)</div>
+        <div style="font-size:0.76rem; font-weight:800; color:#555;">연결 가능한 미배정 질문이 없습니다. (다른 일정에 이미 연결된 질문은 제외됩니다.)</div>
         <div class="row-actions" style="gap:4px;">
           <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">닫기</button>
         </div>
