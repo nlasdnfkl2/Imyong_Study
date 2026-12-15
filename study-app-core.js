@@ -2,6 +2,7 @@
    study-app-core.js
 - 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
 - 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 질문-일정 하위 연결 관리
+- 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
    ========================================================================== */
 
 const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
@@ -79,6 +80,21 @@ const AppState = {
 window.AppState = AppState;
 
 let loadingOverlayRefCount = 0;
+
+function readJsonStorage(key, fallback = null) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function writeJsonStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (_) {}
+}
 
 function getGasEndpoint() {
   const hub = window.ImyongHub;
@@ -212,21 +228,15 @@ async function callStudyApi(action, extraPayload = {}) {
    세션 확인 및 비밀번호 변경 모달
    ========================================================================== */
 
-async function ensureAuthenticatedSession() {
+async function verifySessionInBackground(cachedSession) {
   const hub = window.ImyongHub;
-  const cached = hub?.getSession?.() || null;
-  if (!cached || (!cached.token && !cached.userId)) {
-    window.location.replace('index.html?needLogin=1');
-    return false;
-  }
-
-  AppState.session = cached;
-  renderSessionHeader();
+  const token = cachedSession?.token || hub?.getSession?.()?.token || '';
+  if (!token) return;
 
   try {
-    const verified = await callStudyApi('verifySession', { token: cached.token });
+    const verified = await callStudyApi('verifySession', { token });
     if (verified && verified.user) {
-      AppState.session = Object.assign({}, cached, verified.user, { token: cached.token });
+      AppState.session = Object.assign({}, cachedSession, verified.user, { token });
       if (typeof hub?.setSession === 'function') {
         hub.setSession(AppState.session);
       }
@@ -235,10 +245,8 @@ async function ensureAuthenticatedSession() {
         openPasswordModal(true);
       }
     }
-    return true;
   } catch (err) {
     console.warn('세션 검증 경고:', err);
-    return true;
   }
 }
 
@@ -997,13 +1005,23 @@ function initFloatingMemoColumn() {
 }
 
 /* ==========================================================================
-   전체 데이터 로드 및 새로고침 (작성자별 개인 메모 격리 로드)
+   전체 데이터 로드 및 새로고침 (작성자별 개인 메모 격리 + 캐시 가속)
    ========================================================================== */
 
 function getCurrentMemoOwnerKey() {
   const s = AppState.session || window.ImyongHub?.getSession?.() || {};
   const rawId = String(s.userId || s.name || '').trim();
   return rawId || 'guest_only';
+}
+
+function getScopedCacheKeys() {
+  const ownerKey = getCurrentMemoOwnerKey();
+  return {
+    ownerKey,
+    postsKey: `study_posts_cache_v1__${ownerKey}`,
+    schedulesKey: `study_schedules_cache_v1__${ownerKey}`,
+    memosKey: `personal_memos_v1__${ownerKey}`
+  };
 }
 
 function normalizeMemoBundle(rawData, ownerKey) {
@@ -1047,31 +1065,115 @@ function normalizeMemoBundle(rawData, ownerKey) {
   return { memos: [], tempMemos: [] };
 }
 
+function applyCachedSnapshotToUi() {
+  const { ownerKey, postsKey, schedulesKey, memosKey } = getScopedCacheKeys();
+  const cachedPosts = readJsonStorage(postsKey, null);
+  const cachedSchedules = readJsonStorage(schedulesKey, null);
+  const cachedMemos = readJsonStorage(memosKey, null);
+
+  let renderedAny = false;
+  if (Array.isArray(cachedPosts)) {
+    AppState.posts = cachedPosts;
+    renderedAny = true;
+  }
+  if (Array.isArray(cachedSchedules)) {
+    AppState.schedules = cachedSchedules;
+    renderedAny = true;
+  }
+  if (cachedMemos) {
+    const norm = normalizeMemoBundle(cachedMemos, ownerKey);
+    AppState.memos = norm.memos;
+    AppState.tempMemos = norm.tempMemos;
+    renderedAny = true;
+  }
+
+  if (!AppState.selectedDate) {
+    AppState.selectedDate = getTodayKstDateStr();
+    const dt = parseIsoDateLocal(AppState.selectedDate);
+    if (dt) {
+      AppState.calYear = dt.getFullYear();
+      AppState.calMonth = dt.getMonth();
+    }
+  }
+
+  if (renderedAny) {
+    refreshRoundDropdowns();
+    refreshPostScheduleDropdown();
+    renderCalendar();
+    window.renderFeed?.();
+    window.renderFeedOnly?.();
+    window.renderQuestionsOnly?.();
+    window.renderMyFeedback?.();
+    window.renderMemos?.();
+    window.renderTempMemos?.();
+    window.updateUnansweredBadge?.();
+  }
+  return renderedAny;
+}
+
+async function fetchInitialBundle() {
+  const ownerKey = getCurrentMemoOwnerKey();
+  try {
+    const boot = await callStudyApi('initStudyBootstrap', {
+      category: 'ALL',
+      dataKey: 'personal_memos_v1',
+      ownerUserId: ownerKey
+    });
+    if (boot && (Array.isArray(boot.posts) || Array.isArray(boot.schedules) || boot.items)) {
+      return {
+        posts: Array.isArray(boot.posts) ? boot.posts : [],
+        schedules: Array.isArray(boot.schedules) ? boot.schedules : [],
+        itemsMap: (boot.items && typeof boot.items === 'object') ? boot.items : {}
+      };
+    }
+  } catch (_) {
+    // GAS에 initStudyBootstrap 미구현 시 개별 API 병렬 호출로 폴백
+  }
+
+  const [postsRes, schRes, memoRes] = await Promise.all([
+    callStudyApi('listPosts', { category: 'ALL' }),
+    callStudyApi('listSchedules'),
+    callStudyApi('loadUserData', { dataKey: 'personal_memos_v1', ownerUserId: ownerKey }).catch(() => ({}))
+  ]);
+
+  return {
+    posts: Array.isArray(postsRes.posts) ? postsRes.posts : [],
+    schedules: Array.isArray(schRes.schedules) ? schRes.schedules : [],
+    itemsMap: (memoRes && typeof memoRes.items === 'object') ? memoRes.items : {}
+  };
+}
+
 async function refreshPostsOnly() {
+  const { postsKey } = getScopedCacheKeys();
   const res = await callStudyApi('listPosts', { category: 'ALL' });
   AppState.posts = Array.isArray(res.posts) ? res.posts : [];
+  writeJsonStorage(postsKey, AppState.posts);
   window.updateUnansweredBadge?.();
 }
 
 async function refreshSchedulesOnly() {
+  const { schedulesKey } = getScopedCacheKeys();
   const res = await callStudyApi('listSchedules');
   AppState.schedules = Array.isArray(res.schedules) ? res.schedules : [];
+  writeJsonStorage(schedulesKey, AppState.schedules);
 }
 
 async function refreshPersonalMemos() {
-  const ownerKey = getCurrentMemoOwnerKey();
-  const localCacheKey = `personal_memos_v1__${ownerKey}`;
+  const { ownerKey, memosKey } = getScopedCacheKeys();
+  const cached = readJsonStorage(memosKey, null);
 
-  AppState.memos = [];
-  AppState.tempMemos = [];
+  if (cached) {
+    const normCached = normalizeMemoBundle(cached, ownerKey);
+    AppState.memos = normCached.memos;
+    AppState.tempMemos = normCached.tempMemos;
+    window.renderMemos?.();
+    window.renderTempMemos?.();
+  } else {
+    AppState.memos = [];
+    AppState.tempMemos = [];
+  }
 
   try {
-    let cached = null;
-    try {
-      const rawLocal = localStorage.getItem(localCacheKey);
-      if (rawLocal) cached = JSON.parse(rawLocal);
-    } catch (_) {}
-
     const res = await callStudyApi('loadUserData', {
       dataKey: 'personal_memos_v1',
       ownerUserId: ownerKey
@@ -1094,20 +1196,16 @@ async function refreshPersonalMemos() {
       }
     }
 
-    const normalized = pickedPayload !== null
-      ? normalizeMemoBundle(pickedPayload, ownerKey)
-      : normalizeMemoBundle(cached, ownerKey);
-
-    AppState.memos = normalized.memos;
-    AppState.tempMemos = normalized.tempMemos;
-
-    try {
-      localStorage.setItem(localCacheKey, JSON.stringify({
+    if (pickedPayload !== null) {
+      const normalized = normalizeMemoBundle(pickedPayload, ownerKey);
+      AppState.memos = normalized.memos;
+      AppState.tempMemos = normalized.tempMemos;
+      writeJsonStorage(memosKey, {
         ownerId: ownerKey,
         memos: AppState.memos,
         tempMemos: AppState.tempMemos
-      }));
-    } catch (_) {}
+      });
+    }
   } catch (err) {
     console.warn('개인 메모 로드 실패:', err);
   }
@@ -1121,13 +1219,43 @@ async function refreshAllData(showOverlay = false) {
   }
 
   activeRefreshAllPromise = (async () => {
-    if (showOverlay) setLoadingOverlay(true, '스터디 데이터를 불러오는 중...');
+    const hasCachedUi = applyCachedSnapshotToUi();
+    if (showOverlay && !hasCachedUi) {
+      setLoadingOverlay(true, '스터디 데이터를 불러오는 중...');
+    }
+
     try {
-      await Promise.all([
-        refreshPostsOnly(),
-        refreshSchedulesOnly(),
-        refreshPersonalMemos()
-      ]);
+      const { ownerKey, postsKey, schedulesKey, memosKey } = getScopedCacheKeys();
+      const bundle = await fetchInitialBundle();
+
+      AppState.posts = bundle.posts;
+      AppState.schedules = bundle.schedules;
+      writeJsonStorage(postsKey, AppState.posts);
+      writeJsonStorage(schedulesKey, AppState.schedules);
+
+      const candidateKeys = ['personal_memos_v1', 'imyong2_memos'];
+      let pickedPayload = null;
+      for (const k of candidateKeys) {
+        const entry = bundle.itemsMap?.[k];
+        if (!entry) continue;
+        const entryUser = String(entry.userId || entry.ownerId || '').trim();
+        if (entryUser && entryUser !== ownerKey) continue;
+        if (entry.data !== undefined && entry.data !== null) {
+          pickedPayload = entry.data;
+          break;
+        }
+      }
+
+      if (pickedPayload !== null) {
+        const norm = normalizeMemoBundle(pickedPayload, ownerKey);
+        AppState.memos = norm.memos;
+        AppState.tempMemos = norm.tempMemos;
+        writeJsonStorage(memosKey, {
+          ownerId: ownerKey,
+          memos: AppState.memos,
+          tempMemos: AppState.tempMemos
+        });
+      }
 
       if (!AppState.selectedDate) {
         AppState.selectedDate = getTodayKstDateStr();
@@ -1150,7 +1278,9 @@ async function refreshAllData(showOverlay = false) {
       window.updateUnansweredBadge?.();
     } catch (err) {
       console.error('데이터 로딩 오류:', err);
-      alert(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
+      if (!hasCachedUi) {
+        alert(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
+      }
     } finally {
       if (showOverlay) setLoadingOverlay(false);
       activeRefreshAllPromise = null;
@@ -1171,11 +1301,26 @@ window.addEventListener('DOMContentLoaded', async function () {
   window.initPostDropzone?.();
   initFloatingMemoColumn();
 
-  setLoadingOverlay(true, '세션 및 데이터를 준비하는 중...');
+  const hub = window.ImyongHub;
+  const cachedSession = hub?.getSession?.() || null;
+  if (!cachedSession || (!cachedSession.token && !cachedSession.userId)) {
+    window.location.replace('index.html?needLogin=1');
+    return;
+  }
+
+  AppState.session = cachedSession;
+  renderSessionHeader();
+  const hasCachedUi = applyCachedSnapshotToUi();
+
+  if (!hasCachedUi) {
+    setLoadingOverlay(true, '세션 및 데이터를 준비하는 중...');
+  }
+
   try {
-    const authed = await ensureAuthenticatedSession();
-    if (!authed) return;
-    await refreshAllData(false);
+    await Promise.all([
+      verifySessionInBackground(cachedSession),
+      refreshAllData(false)
+    ]);
   } finally {
     setLoadingOverlay(false);
   }
