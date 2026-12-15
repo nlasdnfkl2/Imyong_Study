@@ -51,6 +51,15 @@
     return s;
   }
 
+  function requireSession() {
+    const s = getSession();
+    if (!s || (!s.token && !s.userId)) {
+      window.location.replace('index.html?needLogin=1');
+      return null;
+    }
+    return s;
+  }
+
   function isGasConfigured() {
     return Boolean(
       GAS_WEBAPP_URL &&
@@ -944,6 +953,7 @@
     saveSession,
     clearSession,
     requireSessionOrRedirect,
+    requireSession,
     isGasConfigured,
     callGasApi,
     loginStudyUser,
