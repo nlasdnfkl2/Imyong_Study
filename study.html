@@ -236,16 +236,10 @@
     }
     .q-member-card.is-me { background: #f4fce3; }
     .q-member-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-    .q-answer-collapsed-box {
-      background: var(--bg-subtle); border: 1.5px dashed var(--black); padding: 8px 10px;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-    }
-    .q-answer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
     .q-member-answer-text {
       font-size: 0.85rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere;
       background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 8px 10px; min-height: 54px; line-height: 1.5;
     }
-    .q-member-answer-text.is-empty { color: #777; font-size: 0.78rem; font-weight: 700; }
     .q-member-fb-box { border-top: 1.5px dashed var(--black); padding-top: 7px; display: flex; flex-direction: column; gap: 5px; }
     .q-fb-item { font-size: 0.77rem; font-weight: 700; background: #f8f9fa; border: 1.5px solid #999; padding: 5px 7px; overflow-wrap: anywhere; }
     .q-fb-form { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
@@ -325,8 +319,6 @@
     .icon-btn.rename:hover { background: var(--green); }
     .icon-btn.del { background: #ff8787; }
     .icon-btn.del:hover { background: #ff6b6b; }
-    .icon-btn.fullscreen { background: #fff; }
-    .icon-btn.fullscreen:hover { background: var(--yellow); }
     .icon-btn svg { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .post-append-box { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; padding-top: 8px; border-top: 1.5px dashed var(--black); }
     .comments-box { background: #fff; border: 2px solid var(--black); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; position: relative; min-width: 0; }
@@ -358,23 +350,6 @@
     .nb-audio-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .nb-audio-title { font-size: 0.92rem; font-weight: 900; color: var(--black); overflow-wrap: anywhere; }
     .nb-audio-time { font-size: 0.78rem; font-weight: 900; font-variant-numeric: tabular-nums; background: var(--yellow); border: 2px solid var(--black); padding: 2px 8px; }
-    .nb-audio-controls { display: flex; align-items: center; gap: 10px; }
-    .nb-play-btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--green); color: var(--black);
-      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 7px 14px; font-family: inherit; font-size: 0.82rem; font-weight: 900; cursor: pointer; flex-shrink: 0;
-    }
-    .nb-play-btn:hover { background: var(--cyan); }
-    .nb-play-btn.is-playing { background: var(--yellow); }
-    .nb-seek-wrap { flex: 1; min-width: 80px; display: flex; align-items: center; }
-    .nb-seek-bar { -webkit-appearance: none; appearance: none; width: 100%; height: 12px; background: #fff; border: 2px solid var(--black); cursor: pointer; padding: 0; box-shadow: none; }
-    .nb-seek-bar::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 22px; background: var(--cyan); border: 2px solid var(--black); box-shadow: 1.5px 1.5px 0 var(--black); cursor: pointer; }
-    .nb-seek-bar::-moz-range-thumb { width: 18px; height: 22px; background: var(--cyan); border: 2px solid var(--black); border-radius: 0; box-shadow: 1.5px 1.5px 0 var(--black); cursor: pointer; }
-    .nb-mute-btn {
-      display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; background: #fff; color: var(--black);
-      border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); cursor: pointer; flex-shrink: 0;
-    }
-    .nb-mute-btn:hover { background: var(--yellow); }
-    .nb-mute-btn.is-muted { background: #ff8787; }
 
     /* 배경 블러 처리 + 팝업 모달 공통 스타일 */
     .modal-backdrop {
@@ -386,7 +361,7 @@
     .modal-card { background: #fff; border: 4px solid #111; box-shadow: 10px 10px 0 #111; width: 100%; max-height: 92vh; overflow-y: auto; }
     .modal-card.q-modal-card { overflow: hidden; }
 
-    /* 상단 기능 바(3버튼: 캘린더, 타이머/스톱워치 통합, 개인별 메모) */
+    /* 상단 기능 바 */
     #portraitTopUtilityBar {
       position: fixed;
       top: 0;
@@ -440,7 +415,7 @@
       .cal-day-num { font-size: 0.74rem; }
       .cal-dot-item { font-size: 0.62rem; padding: 0 2px; }
       .sch-row-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .sch-row-meta > input[type="text"] { grid-column: 1 / -1; }
+      .sch-row-meta > :nth-child(3) { grid-column: 1 / -1; }
       .sch-row-end { grid-template-columns: minmax(0, 1fr); gap: 4px; }
       .weekday-checks { gap: 3px; }
       .wd-chip { padding: 5px 1px; font-size: 0.72rem; }
@@ -490,7 +465,7 @@
     </div>
   </div>
 
-  <!-- 상단 고정 기능 바 (버튼 3개: 캘린더, 타이머/스톱워치 통합, 개인별 메모) -->
+  <!-- 상단 고정 기능 바 -->
   <div id="portraitTopUtilityBar" role="region" aria-label="상단 빠른 기능 바">
     <button type="button" class="top-utility-btn" data-top-modal="calendar" onclick="openTopPopup('calendar')">📅 캘린더</button>
     <button type="button" class="top-utility-btn" data-top-modal="clock" onclick="openTopPopup('clock')">⏱️ 타이머/스톱워치</button>
@@ -506,7 +481,6 @@
         <div class="topbar-sub" id="sessionInfoText">세션 확인 중...</div>
       </div>
       <div class="row-actions">
-        <!-- 상단 기능 버튼 3개 (캘린더 / 타이머·스톱워치 통합 / 개인별 메모) -->
         <button type="button" class="btn sm yellow" onclick="openTopPopup('calendar')">📅 캘린더</button>
         <button type="button" class="btn sm cyan" onclick="openTopPopup('clock')">⏱️ 타이머/스톱워치</button>
         <button type="button" class="btn sm green" onclick="openTopPopup('memo')">📝 개인별 메모</button>
@@ -530,7 +504,7 @@
           </div>
         </div>
 
-        <button type="button" class="btn sm" onclick="refreshAllData()">전체 새로고침</button>
+        <button type="button" class="btn sm" onclick="refreshAllData(true)">전체 새로고침</button>
         <button type="button" class="btn green sm" onclick="openPasswordModal(false)">비밀번호 변경</button>
         <button type="button" class="btn orange sm" onclick="window.location.href='myeonjeob_login.html'">임용 면접 바로가기</button>
         <button type="button" class="btn sm" onclick="handleStudyLogout()">로그아웃</button>
@@ -792,7 +766,7 @@
     </div>
   </div>
 
-  <!-- 1. 상단 캘린더 팝업 (배경 블러) -->
+  <!-- 1. 상단 캘린더 팝업 -->
   <div id="topCalendarModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'calendar')">
     <div class="modal-card" style="max-width:1120px; padding:18px 20px; display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
@@ -803,7 +777,7 @@
     </div>
   </div>
 
-  <!-- 2. 상단 타이머/스톱워치 통합 팝업 (배경 블러) -->
+  <!-- 2. 상단 타이머/스톱워치 통합 팝업 -->
   <div id="topClockModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'clock')">
     <div class="modal-card" style="max-width:780px; padding:22px; display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
@@ -835,7 +809,7 @@
     </div>
   </div>
 
-  <!-- 3. 상단 개인별 메모 팝업 (배경 블러) -->
+  <!-- 3. 상단 개인별 메모 팝업 -->
   <div id="topMemoModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'memo')">
     <div class="modal-card" style="max-width:740px; padding:18px 20px; display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
@@ -1079,7 +1053,7 @@
     </div>
   </div>
 
-  <script src="common_2.js"></script>
+  <script src="common_3.js"></script>
   <script>
     const LOGIN_PAGE = 'index.html';
 
@@ -1135,9 +1109,9 @@
       }
     })();
   </script>
-  <script src="study-app-core_2.js"></script>
-  <script src="study-app-feed_2.js"></script>
-  <script src="study-app-questions-media_2.js"></script>
+  <script src="study-app-core_3.js"></script>
+  <script src="study-app-feed_3.js"></script>
+  <script src="study-app-questions-media_3.js"></script>
   <script>
     function getLocalTodayIso() {
       const d = new Date();
@@ -1178,7 +1152,6 @@
 
     window.attachBirthdateDateInputGuards = attachBirthdateDateInputGuards;
 
-    /* 상단 3버튼 팝업 제어 (캘린더 / 타이머·스톱워치 통합 / 개인별 메모) */
     function syncTopClockModalDisplay() {
       const srcDisplay = document.getElementById('clockDisplay');
       const srcMode = document.getElementById('clockModeLabel');
@@ -1282,7 +1255,6 @@
     window.closeTopPopup = closeTopPopup;
     window.handleTopPopupBackdrop = handleTopPopupBackdrop;
 
-    /* 메모 리스트 렌더링 시 수정 버튼이 없으면 자동 보완 */
     function ensureMemoEditButtonsInDom() {
       const configs = [
         { containerId: 'memoList', kind: 'memo', attrName: 'data-edit-memo-id', clsName: 'js-edit-memo-btn' },
