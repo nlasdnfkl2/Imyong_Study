@@ -1079,7 +1079,7 @@
     </div>
   </div>
 
-  <script src="common_2.js"></script>
+  <script src="common.js"></script>
   <script>
     const LOGIN_PAGE = 'index.html';
 
@@ -1135,9 +1135,9 @@
       }
     })();
   </script>
-  <script src="study-app-core_2.js"></script>
-  <script src="study-app-feed_2.js"></script>
-  <script src="study-app-questions-media_2.js"></script>
+  <script src="study-app-core.js"></script>
+  <script src="study-app-feed.js"></script>
+  <script src="study-app-questions-media.js"></script>
   <script>
     function getLocalTodayIso() {
       const d = new Date();
@@ -1339,6 +1339,14 @@
     }
 
     window.addEventListener('DOMContentLoaded', function () {
+      // 스크립트 로드 실패나 네트워크 지연으로 인한 무한 로딩 방지 안전장치
+      setTimeout(() => {
+        const overlay = document.getElementById('pageLoadingOverlay');
+        if (overlay && !overlay.classList.contains('is-hidden')) {
+          overlay.classList.add('is-hidden');
+        }
+      }, 15000);
+
       ['schDate', 'schRepeatEnd', 'postScheduleDate'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.setAttribute('min', '1900-01-01');
