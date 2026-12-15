@@ -7,8 +7,8 @@
   const MYBOX_FOLDER_PATH = '/study';
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
   const API_TIMEOUT_MS = 25000;
-  const GET_SAFE_URL_LEN = 1350;
-  const TEXT_CHUNK_SIZE = 220;
+  const GET_SAFE_URL_LEN = 1400;
+  const TEXT_CHUNK_SIZE = 280;
 
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
@@ -207,7 +207,27 @@
     return bestKey;
   }
 
-  async function sendChunkedGetJsonp(merged, fieldToSplit, chunkSize, options = {}) {
+  function shouldRetryWithChunks(res, queryLen) {
+    if (!res || !res.ok) {
+      const err = String((res && res.error) || '');
+      if (
+        queryLen > GET_SAFE_URL_LEN ||
+        /한도|길이|초과|청크|chunk|만료|누락/i.test(err)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function sendChunkedGetJsonp(merged, options = {}, chunkSize = TEXT_CHUNK_SIZE) {
+    const fieldToSplit = findLongestStringField(merged);
+    if (!fieldToSplit || typeof merged[fieldToSplit] !== 'string' || merged[fieldToSplit].length <= 1) {
+      const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${buildGetQueryString(merged).length}자)`;
+      if (!options.silent) showNotice(msg, 'error');
+      return { ok: false, error: msg };
+    }
+
     const chunks = splitTextIntoChunks(merged[fieldToSplit], chunkSize);
     const batchId = `chk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const baseMeta = Object.assign({}, merged);
@@ -222,7 +242,17 @@
         __chunkField: fieldToSplit,
         [fieldToSplit]: chunks[idx]
       });
-      lastRes = await sendSingleGetJsonp(chunkPayload, { silent: true }, Math.max(120, Math.floor(chunkSize * 0.75)));
+      const qs = buildGetQueryString(chunkPayload);
+      if (qs.length > GET_SAFE_URL_LEN && chunkSize > 100) {
+        return sendChunkedGetJsonp(merged, options, Math.max(100, Math.floor(chunkSize * 0.7)));
+      }
+      if (qs.length > GET_SAFE_URL_LEN) {
+        const msg = `청크 요청 길이가 허용 한도를 초과했습니다. (${qs.length}자)`;
+        if (!options.silent) showNotice(msg, 'error');
+        return { ok: false, error: msg };
+      }
+      const fullUrl = `${GAS_WEBAPP_URL}?${qs}`;
+      lastRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
       if (!lastRes || !lastRes.ok) {
         const errText = (lastRes && lastRes.error) || `청크 전송 중 오류가 발생했습니다. (${idx + 1}/${chunks.length})`;
         if (!options.silent) showNotice(errText, 'error');
@@ -232,24 +262,30 @@
     return lastRes;
   }
 
-  async function sendSingleGetJsonp(merged, options = {}, currentChunkSize = TEXT_CHUNK_SIZE) {
+  async function sendSingleGetJsonp(merged, options = {}) {
     const queryString = buildGetQueryString(merged);
-    if (queryString.length > GET_SAFE_URL_LEN) {
-      const fieldToSplit = findLongestStringField(merged);
-      if (fieldToSplit && typeof merged[fieldToSplit] === 'string' && merged[fieldToSplit].length > 1) {
-        const nextSize = Math.max(80, currentChunkSize);
-        return sendChunkedGetJsonp(merged, fieldToSplit, nextSize, options);
+    if (queryString.length <= GET_SAFE_URL_LEN) {
+      const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
+      const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
+      if (jsonpRes && jsonpRes.ok) {
+        return jsonpRes;
       }
-      const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${queryString.length}자)`;
-      if (!options.silent) showNotice(msg, 'error');
-      return { ok: false, error: msg };
+      if (shouldRetryWithChunks(jsonpRes, queryString.length) && findLongestStringField(merged)) {
+        return sendChunkedGetJsonp(merged, { silent: true }, TEXT_CHUNK_SIZE);
+      }
+      if (!options.silent) {
+        showNotice((jsonpRes && jsonpRes.error) || '요청 처리에 실패했습니다.', 'error');
+      }
+      return jsonpRes;
     }
-    const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
-    const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
-    if (!jsonpRes.ok && !options.silent) {
-      showNotice(jsonpRes.error || '요청 처리에 실패했습니다.', 'error');
+
+    if (findLongestStringField(merged)) {
+      return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
     }
-    return jsonpRes;
+
+    const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${queryString.length}자)`;
+    if (!options.silent) showNotice(msg, 'error');
+    return { ok: false, error: msg };
   }
 
   async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
@@ -262,14 +298,6 @@
       { action, token: (payload && payload.token) || (s && s.token) || '' },
       payload || {}
     );
-
-    const initialQuery = buildGetQueryString(merged);
-    if (method !== 'POST' && initialQuery.length > GET_SAFE_URL_LEN) {
-      const fieldToSplit = findLongestStringField(merged);
-      if (fieldToSplit && typeof merged[fieldToSplit] === 'string') {
-        return sendChunkedGetJsonp(merged, fieldToSplit, TEXT_CHUNK_SIZE, options);
-      }
-    }
 
     if (method !== 'POST' || options.forceGet) {
       return sendSingleGetJsonp(merged, options);
@@ -290,11 +318,20 @@
         signal: controller ? controller.signal : undefined
       });
       const parsed = await parseResponseJson(res);
-      if (!parsed.ok && !options.silent) {
-        showNotice(parsed.error || '요청 처리에 실패했습니다.', 'error');
+      if (parsed && parsed.ok) {
+        return parsed;
+      }
+      if (findLongestStringField(merged)) {
+        return sendChunkedGetJsonp(merged, { silent: true }, TEXT_CHUNK_SIZE);
+      }
+      if (!options.silent) {
+        showNotice((parsed && parsed.error) || '요청 처리에 실패했습니다.', 'error');
       }
       return parsed;
     } catch (err) {
+      if (findLongestStringField(merged)) {
+        return sendChunkedGetJsonp(merged, { silent: true }, TEXT_CHUNK_SIZE);
+      }
       const isAbort = err && err.name === 'AbortError';
       const errMsg = isAbort
         ? '서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.'
