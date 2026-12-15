@@ -4,7 +4,8 @@
 - 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 질문-일정 하위 연결 관리
 - 질문 상태 분류 (답할 질문 / 예정된 질문 / 지난 질문)
 - 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분)
-- 우측 메모 동행 '바로 사용 가능한 미니 타이머' & 세로 화면 상단 얇은 바(타이머 / 메모)
+- 개인 메모 수정 기능 & 우측 메모 동행 '바로 사용 가능한 미니 타이머'
+- 세로로 긴 화면에서 페이지 내릴 때 상단 기능 바(타이머 / 메모) 생성
 - 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
    ========================================================================== */
 
@@ -22,6 +23,10 @@ const AppState = {
   editingScheduleId: null,
   linkingSchedule: null, // { scheduleId, occurrenceDate, roundLabel }
   editingPostId: null,
+  editingMemoState: {
+    kind: null, // 'memo' | 'temp' | null
+    idOrIndex: null
+  },
   activeView: 'feed',
   feedCategory: 'ALL',
   feedOnlyCategory: 'ALL',
@@ -576,68 +581,94 @@ function syncScheduleDateFromSelect() {
 
 /* ==========================================================================
    질문 상태 분류 유틸
-   - 답할 질문 ('answerable'): 연결된 스터디 날짜 전날까지 (todayStr < targetDate)
+   - 답할 질문 ('answerable'): 연결된 스터디 날짜 전날까지 (todayStr < targetDate) & 사이에 다른 스터디 없음
    - 예정된 질문 ('scheduled'): 연결된 스터디와 현재 사이에 스터디가 하나 이상 껴있거나 일정 연결 안 됨
    - 지난 질문 ('past'): 스터디 날짜 당일 포함 날짜 이후 (todayStr >= targetDate)
    ========================================================================== */
 
-function getLinkedScheduleIdForQuestion(question) {
+function normalizeIso10(val) {
+  const s = String(val || '').trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
+}
+
+function getLinkedScheduleObjForQuestion(question) {
   const qId = String(question?.id || '').trim();
-  if (!qId) return '';
-
   const directSchId = String(question?.scheduleId || '').trim();
-  if (directSchId) return directSchId;
+  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
 
-  for (const sch of (AppState.schedules || [])) {
-    const linkedIds = Array.isArray(sch?.linkedQuestionIds) ? sch.linkedQuestionIds.map(String) : [];
-    if (linkedIds.includes(qId)) {
-      return String(sch.id || '').trim();
-    }
+  if (directSchId) {
+    const byId = schedules.find(s => String(s?.id || '').trim() === directSchId);
+    if (byId) return byId;
   }
-  return '';
+
+  if (qId) {
+    const byLinkedList = schedules.find(s => {
+      const ids = Array.isArray(s?.linkedQuestionIds) ? s.linkedQuestionIds.map(v => String(v).trim()) : [];
+      return ids.includes(qId);
+    });
+    if (byLinkedList) return byLinkedList;
+  }
+
+  return null;
+}
+
+function getLinkedScheduleIdForQuestion(question) {
+  const sch = getLinkedScheduleObjForQuestion(question);
+  if (sch && sch.id) return String(sch.id).trim();
+  return String(question?.scheduleId || '').trim();
 }
 
 function resolveQuestionTargetDate(question) {
-  const schId = getLinkedScheduleIdForQuestion(question);
-  if (schId) {
-    const sch = (AppState.schedules || []).find(s => String(s.id) === schId);
-    const schDate = String(sch?.date || '').trim().slice(0, 10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(schDate)) {
-      return schDate;
-    }
+  const sch = getLinkedScheduleObjForQuestion(question);
+  if (sch) {
+    const schDate = normalizeIso10(sch.date);
+    if (schDate) return schDate;
   }
 
-  const directDate = String(question?.scheduleDate || '').trim().slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(directDate)) {
-    return directDate;
-  }
+  const directDate = normalizeIso10(question?.scheduleDate);
+  if (directDate) return directDate;
 
   return '';
 }
 
+function isStudyScheduleItem(sch) {
+  if (!sch) return false;
+  const cat = String(sch.category || '').trim();
+  const title = String(sch.title || '').trim();
+  if (!cat && !title) return true;
+  if (cat.includes('스터디') || title.includes('스터디')) return true;
+  return !/휴일|공휴일|시험일|발표일/.test(cat + ' ' + title);
+}
+
 function hasStudyBetweenDates(startExclusiveIso, endExclusiveIso) {
-  if (!startExclusiveIso || !endExclusiveIso) return false;
-  if (compareIsoDate(startExclusiveIso, endExclusiveIso) >= 0) return false;
+  const startIso = normalizeIso10(startExclusiveIso);
+  const endIso = normalizeIso10(endExclusiveIso);
+  if (!startIso || !endIso) return false;
+  if (compareIsoDate(startIso, endIso) >= 0) return false;
 
-  const cursorStart = addDaysIso(startExclusiveIso, 1);
-  if (!cursorStart || compareIsoDate(cursorStart, endExclusiveIso) >= 0) return false;
-
-  for (let d = cursorStart; compareIsoDate(d, endExclusiveIso) < 0; d = addDaysIso(d, 1)) {
-    const occs = getSchedulesForDate(d);
-    if (occs.length > 0) {
+  let cursor = addDaysIso(startIso, 1);
+  let guard = 0;
+  while (cursor && compareIsoDate(cursor, endIso) < 0 && guard < 366) {
+    const occs = getSchedulesForDate(cursor);
+    const hasStudy = occs.some(occ => isStudyScheduleItem(occ?.schedule));
+    if (hasStudy) {
       return true;
     }
+    cursor = addDaysIso(cursor, 1);
+    guard += 1;
   }
   return false;
 }
 
 function classifyQuestionStatus(question, todayOverride = '') {
-  const todayStr = todayOverride || getTodayKstDateStr();
-  const linkedSchId = getLinkedScheduleIdForQuestion(question);
+  const todayStr = normalizeIso10(todayOverride) || getTodayKstDateStr();
+  const linkedSch = getLinkedScheduleObjForQuestion(question);
+  const linkedSchId = String(question?.scheduleId || '').trim();
   const targetDate = resolveQuestionTargetDate(question);
 
   // 일정 연결이 안 되었거나 날짜가 없는 경우 -> 예정된 질문
-  if (!linkedSchId && !targetDate) {
+  if (!linkedSch && !linkedSchId && !targetDate) {
     return 'scheduled';
   }
   if (!targetDate) {
@@ -679,6 +710,225 @@ window.resolveQuestionTargetDate = resolveQuestionTargetDate;
 window.hasStudyBetweenDates = hasStudyBetweenDates;
 window.classifyQuestionStatus = classifyQuestionStatus;
 window.getQuestionStatusLabel = getQuestionStatusLabel;
+
+/* ==========================================================================
+   개인 메모 수정 기능 (메모 & 임시 메모 인라인 편집 + 저장/취소)
+   ========================================================================== */
+
+function extractMemoText(item) {
+  if (typeof item === 'string') return item;
+  if (!item || typeof item !== 'object') return '';
+  return String(item.text ?? item.content ?? item.memo ?? item.body ?? item.title ?? '');
+}
+
+function applyMemoText(item, newText, ownerKey) {
+  const nowIso = new Date().toISOString();
+  if (typeof item === 'string') {
+    return {
+      id: `memo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      text: newText,
+      content: newText,
+      ownerId: ownerKey,
+      updatedAt: nowIso
+    };
+  }
+  return Object.assign({}, item, {
+    text: newText,
+    content: newText,
+    ownerId: ownerKey,
+    updatedAt: nowIso
+  });
+}
+
+function findMemoIndex(list, idOrIndex) {
+  if (!Array.isArray(list) || !list.length) return -1;
+  if (typeof idOrIndex === 'number' && Number.isInteger(idOrIndex)) {
+    return idOrIndex >= 0 && idOrIndex < list.length ? idOrIndex : -1;
+  }
+  const strKey = String(idOrIndex ?? '').trim();
+  if (/^\d+$/.test(strKey)) {
+    const idx = Number(strKey);
+    if (idx >= 0 && idx < list.length) {
+      const item = list[idx];
+      if (!item || item.id === undefined || String(item.id) === strKey) return idx;
+    }
+  }
+  return list.findIndex(item => item && String(item.id ?? '') === strKey);
+}
+
+async function persistPersonalMemos() {
+  const { ownerKey, memosKey } = getScopedCacheKeys();
+  const normalized = normalizeMemoBundle({
+    memos: AppState.memos,
+    tempMemos: AppState.tempMemos
+  }, ownerKey);
+  AppState.memos = normalized.memos;
+  AppState.tempMemos = normalized.tempMemos;
+
+  writeJsonStorage(memosKey, {
+    ownerId: ownerKey,
+    memos: AppState.memos,
+    tempMemos: AppState.tempMemos
+  });
+
+  try {
+    await callStudyApi('saveUserData', {
+      dataKey: 'personal_memos_v1',
+      ownerUserId: ownerKey,
+      data: {
+        ownerId: ownerKey,
+        memos: AppState.memos,
+        tempMemos: AppState.tempMemos
+      }
+    });
+  } catch (err) {
+    console.warn('메모 서버 동기화 경고:', err);
+  }
+}
+
+function renderMemoEditEditors() {
+  const state = AppState.editingMemoState;
+  document.querySelectorAll('.js-inline-memo-editor').forEach(el => el.remove());
+
+  if (!state || !state.kind) return;
+
+  const targetList = state.kind === 'temp' ? AppState.tempMemos : AppState.memos;
+  const idx = findMemoIndex(targetList, state.idOrIndex);
+  if (idx < 0) return;
+
+  const item = targetList[idx];
+  const currentText = extractMemoText(item);
+  const containerId = state.kind === 'temp' ? 'tempMemoList' : 'memoList';
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const rowEl =
+    container.querySelector(`[data-memo-id="${CSS.escape(String(item?.id ?? idx))}"]`) ||
+    container.querySelector(`[data-memo-index="${idx}"]`) ||
+    container.children[idx] ||
+    null;
+
+  const editor = document.createElement('div');
+  editor.className = 'js-inline-memo-editor';
+  editor.style.cssText = [
+    'margin-top:6px',
+    'padding:8px',
+    'background:#fffef5',
+    'border:2px solid var(--black, #111)',
+    'display:flex',
+    'flex-direction:column',
+    'gap:6px'
+  ].join(';');
+
+  editor.innerHTML = `
+    <textarea class="js-memo-edit-textarea" rows="3" style="width:100%; box-sizing:border-box; padding:6px; font-size:0.82rem; font-weight:700; border:1.5px solid var(--black, #111); resize:vertical;">${escapeHtml(currentText)}</textarea>
+    <div style="display:flex; gap:6px; justify-content:flex-end;">
+      <button type="button" class="btn sm green js-memo-edit-save" style="padding:3px 9px; font-size:0.74rem; font-weight:800;">수정 저장</button>
+      <button type="button" class="btn sm js-memo-edit-cancel" style="padding:3px 9px; font-size:0.74rem; font-weight:800;">취소</button>
+    </div>
+  `;
+
+  const ta = editor.querySelector('.js-memo-edit-textarea');
+  editor.querySelector('.js-memo-edit-save')?.addEventListener('click', () => {
+    saveEditedMemo(state.kind, state.idOrIndex, ta ? ta.value : currentText);
+  });
+  editor.querySelector('.js-memo-edit-cancel')?.addEventListener('click', () => {
+    cancelEditMemo();
+  });
+
+  if (rowEl && rowEl.parentNode) {
+    rowEl.insertAdjacentElement('afterend', editor);
+  } else {
+    container.appendChild(editor);
+  }
+
+  if (ta) {
+    setTimeout(() => {
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    }, 20);
+  }
+}
+
+function startEditMemo(kindOrId, maybeIdOrIndex) {
+  let kind = 'memo';
+  let idOrIndex = kindOrId;
+
+  if (kindOrId === 'memo' || kindOrId === 'temp') {
+    kind = kindOrId;
+    idOrIndex = maybeIdOrIndex;
+  } else {
+    const inTemp = findMemoIndex(AppState.tempMemos, kindOrId);
+    if (inTemp >= 0 && findMemoIndex(AppState.memos, kindOrId) < 0) {
+      kind = 'temp';
+    }
+  }
+
+  AppState.editingMemoState = { kind, idOrIndex };
+  if (kind === 'temp') {
+    window.renderTempMemos?.();
+  } else {
+    window.renderMemos?.();
+  }
+  requestAnimationFrame(renderMemoEditEditors);
+}
+
+function cancelEditMemo() {
+  AppState.editingMemoState = { kind: null, idOrIndex: null };
+  document.querySelectorAll('.js-inline-memo-editor').forEach(el => el.remove());
+  window.renderMemos?.();
+  window.renderTempMemos?.();
+}
+
+async function saveEditedMemo(kind, idOrIndex, newText) {
+  const cleaned = String(newText ?? '').trim();
+  if (!cleaned) {
+    alert('메모 내용을 입력해 주세요.');
+    return;
+  }
+
+  const { ownerKey } = getScopedCacheKeys();
+  const targetList = kind === 'temp' ? AppState.tempMemos : AppState.memos;
+  const idx = findMemoIndex(targetList, idOrIndex);
+  if (idx < 0) return;
+
+  targetList[idx] = applyMemoText(targetList[idx], cleaned, ownerKey);
+  AppState.editingMemoState = { kind: null, idOrIndex: null };
+
+  await persistPersonalMemos();
+
+  if (kind === 'temp') {
+    window.renderTempMemos?.();
+  } else {
+    window.renderMemos?.();
+  }
+  requestAnimationFrame(renderMemoEditEditors);
+}
+
+function initMemoEditDelegation() {
+  document.addEventListener('click', event => {
+    const editBtn = event.target.closest('[data-edit-memo-id], [data-edit-temp-memo-id], .js-edit-memo-btn, .js-edit-temp-memo-btn');
+    if (!editBtn) return;
+
+    if (editBtn.hasAttribute('data-edit-temp-memo-id') || editBtn.classList.contains('js-edit-temp-memo-btn')) {
+      const key = editBtn.getAttribute('data-edit-temp-memo-id') ?? editBtn.dataset.memoIndex ?? editBtn.dataset.memoId;
+      if (key !== undefined && key !== null) {
+        startEditMemo('temp', key);
+      }
+      return;
+    }
+
+    const key = editBtn.getAttribute('data-edit-memo-id') ?? editBtn.dataset.memoIndex ?? editBtn.dataset.memoId;
+    if (key !== undefined && key !== null) {
+      startEditMemo('memo', key);
+    }
+  });
+}
+
+window.startEditMemo = startEditMemo;
+window.cancelEditMemo = cancelEditMemo;
+window.saveEditedMemo = saveEditedMemo;
+window.renderMemoEditEditors = renderMemoEditEditors;
 
 /* ==========================================================================
    캘린더 & 일정 CRUD + 인라인 질문 연결 패널
@@ -1138,7 +1388,7 @@ window.syncScheduleDateFromSelect = syncScheduleDateFromSelect;
 window.refreshRoundDropdowns = refreshRoundDropdowns;
 
 /* ==========================================================================
-   바로 사용 가능한 미니 타이머 (우측 메모 동행 + 세로 화면 상단 얇은 바)
+   바로 사용 가능한 미니 타이머 (우측 메모 동행 + 세로 화면 스크롤 상단 바)
    ========================================================================== */
 
 let floatingTimerTickId = null;
@@ -1296,13 +1546,17 @@ function ensureFloatingMiniTimerInMemoCol() {
 }
 
 /* ==========================================================================
-   뷰 전환 & 점프 내비게이션 & 우측 메모 스크롤 추종 & 세로 상단 바
+   뷰 전환 & 점프 내비게이션 & 우측 메모 스크롤 추종 & 세로 화면 스크롤 상단 바
    ========================================================================== */
 
 const VIEW_IDS = ['view-feed', 'view-feedonly', 'view-questions', 'view-myfeedback', 'view-timer'];
 
 function isPortraitLongScreen() {
   return window.innerHeight > window.innerWidth * 1.15 || window.innerWidth <= 768;
+}
+
+function getCurrentScrollTop() {
+  return window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
 }
 
 function focusMemoSection() {
@@ -1320,12 +1574,21 @@ function focusMemoSection() {
 window.focusMemoSection = focusMemoSection;
 
 function ensurePortraitTopUtilityBar() {
+  const shouldShow = isPortraitLongScreen() && getCurrentScrollTop() > 24;
   let bar = document.getElementById('portraitTopUtilityBar');
+
+  if (!shouldShow) {
+    if (bar) bar.style.display = 'none';
+    document.body.classList.remove('has-portrait-top-bar');
+    document.body.style.paddingTop = '';
+    return;
+  }
+
   if (!bar) {
     bar = document.createElement('div');
     bar.id = 'portraitTopUtilityBar';
     bar.setAttribute('role', 'region');
-    bar.setAttribute('aria-label', '타이머 및 메모 빠른 바');
+    bar.setAttribute('aria-label', '타이머 및 메모 상단 기능 바');
     bar.style.cssText = [
       'position:fixed',
       'top:0',
@@ -1333,7 +1596,7 @@ function ensurePortraitTopUtilityBar() {
       'right:0',
       'height:38px',
       'z-index:950',
-      'display:none',
+      'display:flex',
       'align-items:center',
       'justify-content:center',
       'gap:8px',
@@ -1365,10 +1628,9 @@ function ensurePortraitTopUtilityBar() {
     });
   }
 
-  const showBar = isPortraitLongScreen();
-  bar.style.display = showBar ? 'flex' : 'none';
-  document.body.classList.toggle('has-portrait-top-bar', showBar);
-  document.body.style.paddingTop = showBar ? '42px' : '';
+  bar.style.display = 'flex';
+  document.body.classList.add('has-portrait-top-bar');
+  document.body.style.paddingTop = '42px';
   syncMiniTimerUi();
 }
 
@@ -1444,7 +1706,7 @@ function initFloatingMemoColumn() {
     ensureFloatingMiniTimerInMemoCol();
     ensurePortraitTopUtilityBar();
 
-    const topBarOffset = isPortraitLongScreen() ? 46 : 18;
+    const topBarOffset = document.body.classList.contains('has-portrait-top-bar') ? 46 : 18;
 
     if (!col || !grid || window.innerWidth <= 980) {
       if (col) {
@@ -1578,7 +1840,10 @@ function applyCachedSnapshotToUi() {
     window.renderMemos?.();
     window.renderTempMemos?.();
     window.updateUnansweredBadge?.();
-    requestAnimationFrame(expandAllAnswerTextareas);
+    requestAnimationFrame(() => {
+      expandAllAnswerTextareas();
+      renderMemoEditEditors();
+    });
   }
   return renderedAny;
 }
@@ -1751,7 +2016,10 @@ async function refreshAllData(showOverlay = false) {
       window.renderMemos?.();
       window.renderTempMemos?.();
       window.updateUnansweredBadge?.();
-      requestAnimationFrame(expandAllAnswerTextareas);
+      requestAnimationFrame(() => {
+        expandAllAnswerTextareas();
+        renderMemoEditEditors();
+      });
     } catch (err) {
       console.error('데이터 로딩 오류:', err);
       if (!hasCachedUi) {
@@ -1777,6 +2045,7 @@ window.addEventListener('DOMContentLoaded', async function () {
   window.initPostDropzone?.();
   initFloatingMemoColumn();
   initAutoExpandTextareas();
+  initMemoEditDelegation();
 
   const hub = window.ImyongHub;
   const cachedSession = hub?.getSession?.() || null;
@@ -1801,6 +2070,9 @@ window.addEventListener('DOMContentLoaded', async function () {
   } finally {
     setLoadingOverlay(false);
     syncMiniTimerUi();
-    requestAnimationFrame(expandAllAnswerTextareas);
+    requestAnimationFrame(() => {
+      expandAllAnswerTextareas();
+      renderMemoEditEditors();
+    });
   }
 });
