@@ -6,8 +6,19 @@
    - OCR 이미지 글자 인식 모달, 즉석 음성 녹음 모달, 타이머/스톱워치
    ========================================================================== */
 
-const ANSWER_PREFIX_RE = /^\[답변:([^\]]+)\]\s*/;
-const MEMBER_FB_PREFIX_RE = /^\[피드백->([^\]]+)\]\s*/;
+const ANSWER_PREFIX_RE = /^(?:\[답변:([^\]]+)\]\s*|\[\[Q_ANS::([^\]]+)\]\]\s*)/;
+const MEMBER_FB_PREFIX_RE = /^(?:\[피드백->([^\]]+)\]\s*|\[\[Q_FB::([^\]]+)\]\]\s*)/;
+
+function normalizeCommentsList(post) {
+  if (Array.isArray(post?.comments)) return post.comments;
+  if (typeof post?.comments === 'string' && post.comments.trim()) {
+    try {
+      const parsed = JSON.parse(post.comments);
+      if (Array.isArray(parsed)) return parsed;
+    } catch (_) {}
+  }
+  return [];
+}
 
 function parseQuestionAnswersAndFeedback(post) {
   const answersByMember = {};
@@ -17,14 +28,18 @@ function parseQuestionAnswersAndFeedback(post) {
     fbByMember[m] = [];
   });
 
-  (post.comments || []).forEach(c => {
-    const rawText = String(c.text || '');
+  normalizeCommentsList(post).forEach(c => {
+    if (!c) return;
+    const rawText = String(c.text ?? '');
+    const canView = c.canView !== false;
+
     const ansMatch = rawText.match(ANSWER_PREFIX_RE);
     if (ansMatch) {
-      const targetMember = ansMatch[1].trim();
+      const targetMember = String(ansMatch[1] || ansMatch[2] || '').trim();
       if (STUDY_MEMBERS.includes(targetMember)) {
+        const cleaned = rawText.replace(ANSWER_PREFIX_RE, '').trim();
         answersByMember[targetMember] = {
-          text: rawText.replace(ANSWER_PREFIX_RE, ''),
+          text: canView ? cleaned : rawText,
           updatedAt: c.createdAt || '',
           authorId: c.authorId || '',
           files: Array.isArray(c.files) ? c.files : []
@@ -35,14 +50,15 @@ function parseQuestionAnswersAndFeedback(post) {
 
     const fbMatch = rawText.match(MEMBER_FB_PREFIX_RE);
     if (fbMatch) {
-      const targetMember = fbMatch[1].trim();
+      const targetMember = String(fbMatch[1] || fbMatch[2] || '').trim();
       if (STUDY_MEMBERS.includes(targetMember)) {
+        const cleanedFb = rawText.replace(MEMBER_FB_PREFIX_RE, '').trim();
         fbByMember[targetMember].push({
-          id: c.id,
+          id: c.id || '',
           author: c.isAnonymous ? '익명' : (c.author || c.authorId || '스터디원'),
           authorId: c.authorId || '',
           isAnonymous: Boolean(c.isAnonymous),
-          text: c.canView ? rawText.replace(MEMBER_FB_PREFIX_RE, '') : c.text,
+          text: canView ? cleanedFb : rawText,
           createdAt: c.createdAt || ''
         });
       }
@@ -53,15 +69,31 @@ function parseQuestionAnswersAndFeedback(post) {
 }
 
 function getEffectiveQuestionDate(post) {
-  if (post.scheduleDate && /^\d{4}-\d{2}-\d{2}$/.test(post.scheduleDate.slice(0, 10))) {
-    return post.scheduleDate.slice(0, 10);
+  const directDate = String(post?.scheduleDate || '').trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(directDate)) {
+    return directDate;
   }
-  if (post.scheduleId) {
-    const sch = (AppState.schedules || []).find(s => String(s.id) === String(post.scheduleId));
-    if (sch && /^\d{4}-\d{2}-\d{2}$/.test(sch.date)) {
-      return sch.date;
+
+  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
+  if (post?.scheduleId) {
+    const sch = schedules.find(s => String(s.id) === String(post.scheduleId));
+    const schDate = String(sch?.date || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(schDate)) {
+      return schDate;
     }
   }
+
+  const postIdStr = String(post?.id || '').trim();
+  if (postIdStr) {
+    const linkedSch = schedules.find(s =>
+      Array.isArray(s.linkedQuestionIds) && s.linkedQuestionIds.map(String).includes(postIdStr)
+    );
+    const linkedDate = String(linkedSch?.date || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(linkedDate)) {
+      return linkedDate;
+    }
+  }
+
   return '';
 }
 
@@ -80,8 +112,8 @@ function classifyQuestionByDate(post) {
 }
 
 function getUnansweredQuestions(mode = 'mine') {
-  const myName = AppState.session?.name || AppState.session?.userId || '문태양';
-  const questions = (AppState.posts || []).filter(p => p.category === '질문');
+  const myName = String(AppState.session?.name || AppState.session?.userId || '문태양').trim();
+  const questions = (AppState.posts || []).filter(p => String(p?.category || '').trim() === '질문');
 
   return questions.filter(q => {
     const { answersByMember } = parseQuestionAnswersAndFeedback(q);
@@ -146,9 +178,10 @@ function renderUnansweredPopoverList() {
   }
   listEl.innerHTML = items.map(q => {
     const qDate = getEffectiveQuestionDate(q);
+    const titlePreview = q.title || String(q.content || '').slice(0, 40) || '제목 없는 질문';
     return `
       <button type="button" class="unanswered-item-btn" onclick="closeUnansweredPopover(); window.jumpToPost('${escapeHtml(q.id)}', 'questions')">
-        <span style="font-size:0.82rem; font-weight:900;">Q. ${escapeHtml(q.title || q.content.slice(0, 40))}</span>
+        <span style="font-size:0.82rem; font-weight:900;">Q. ${escapeHtml(titlePreview)}</span>
         <span style="font-size:0.71rem; font-weight:700; color:#555;">${qDate ? `일정일: ${escapeHtml(qDate)}` : '일정 미지정'} · ${escapeHtml(q.createdAt || '')}</span>
       </button>
     `;
@@ -167,8 +200,9 @@ window.updateUnansweredBadge = updateUnansweredBadge;
    ========================================================================== */
 
 function buildQuestionCardHtml(post) {
+  const postId = String(post?.id ?? '');
   const { answersByMember, fbByMember } = parseQuestionAnswersAndFeedback(post);
-  const myName = AppState.session?.name || AppState.session?.userId || '문태양';
+  const myName = String(AppState.session?.name || AppState.session?.userId || '문태양').trim();
   const isOwnerOrAdmin = AppState.session?.role === 'admin' || (AppState.session?.userId && post.authorId === AppState.session.userId);
   const qDate = getEffectiveQuestionDate(post);
 
@@ -177,9 +211,9 @@ function buildQuestionCardHtml(post) {
     const fbs = fbByMember[member] || [];
     const hasAnswer = Boolean(String(ansObj.text || '').trim());
     const isMe = member === myName;
-    const editorId = `qAnsEditor_${CSS.escape(post.id)}_${CSS.escape(member)}`;
-    const fbInputId = `qFbInput_${CSS.escape(post.id)}_${CSS.escape(member)}`;
-    const fbAnonId = `qFbAnon_${CSS.escape(post.id)}_${CSS.escape(member)}`;
+    const editorId = `qAnsEditor_${CSS.escape(postId)}_${CSS.escape(member)}`;
+    const fbInputId = `qFbInput_${CSS.escape(postId)}_${CSS.escape(member)}`;
+    const fbAnonId = `qFbAnon_${CSS.escape(postId)}_${CSS.escape(member)}`;
 
     const fbListHtml = fbs.map(fb => `
       <div class="q-fb-item">
@@ -198,23 +232,23 @@ function buildQuestionCardHtml(post) {
             <span class="pill" style="background:${hasAnswer ? 'var(--green)' : '#ffd8a8'};">${escapeHtml(member)}</span>
             <span style="font-size:0.71rem; font-weight:800; color:#555;">${hasAnswer ? '작성완료' : '미작성'}</span>
           </div>
-          <button type="button" class="btn sm cyan" style="padding:2px 7px; font-size:0.7rem;" onclick="openQuestionAnswerModal('${escapeHtml(post.id)}', '${escapeHtml(member)}')">크게 보기</button>
+          <button type="button" class="btn sm cyan" style="padding:2px 7px; font-size:0.7rem;" onclick="openQuestionAnswerModal('${escapeHtml(postId)}', '${escapeHtml(member)}')">크게 보기</button>
         </div>
 
         <div class="q-member-answer-text ${hasAnswer ? '' : 'is-empty'}">${hasAnswer ? escapeHtml(ansObj.text) : '아직 작성된 답변이 없습니다.'}</div>
-        ${window.renderAttachedFilesHtml?.(ansObj.files || [], post.id, '', true) || ''}
+        ${window.renderAttachedFilesHtml?.(ansObj.files || [], postId, '', true) || ''}
 
         <div class="q-answer-toolbar">
-          <button type="button" class="btn sm yellow" style="padding:2px 7px; font-size:0.7rem;" onclick="openOcrModal('q_answer', '${escapeHtml(post.id)}', '${escapeHtml(member)}')">📷 OCR</button>
-          <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.7rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(post.id)}', memberName: '${escapeHtml(member)}' })">🎙️ 녹음</button>
+          <button type="button" class="btn sm yellow" style="padding:2px 7px; font-size:0.7rem;" onclick="openOcrModal('q_answer', '${escapeHtml(postId)}', '${escapeHtml(member)}')">📷 OCR</button>
+          <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.7rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(postId)}', memberName: '${escapeHtml(member)}' })">🎙️ 녹음</button>
         </div>
         <textarea id="${editorId}" rows="2" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;">${escapeHtml(ansObj.text)}</textarea>
-        <button type="button" class="btn sm green" onclick="saveMemberQuestionAnswer('${escapeHtml(post.id)}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
+        <button type="button" class="btn sm green" onclick="saveMemberQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
 
         <div class="q-member-fb-box">
           <strong style="font-size:0.74rem;">익명 피드백 (${fbs.length})</strong>
           ${fbListHtml}
-          <form class="q-fb-form" onsubmit="handleAddMemberQuestionFeedback(event, '${escapeHtml(post.id)}', '${escapeHtml(member)}')">
+          <form class="q-fb-form" onsubmit="handleAddMemberQuestionFeedback(event, '${escapeHtml(postId)}', '${escapeHtml(member)}')">
             <input type="text" id="${fbInputId}" placeholder="${escapeHtml(member)} 답변에 피드백..." style="flex:1 1 120px; padding:5px 7px; font-size:0.78rem;" required>
             <label class="chk-label" style="font-size:0.72rem;"><input type="checkbox" id="${fbAnonId}" checked><span>익명</span></label>
             <button type="submit" class="btn sm" style="padding:3px 7px; font-size:0.72rem;">등록</button>
@@ -225,7 +259,7 @@ function buildQuestionCardHtml(post) {
   }).join('');
 
   return `
-    <article class="post-card" data-post-card-id="${escapeHtml(post.id)}">
+    <article class="post-card" data-post-card-id="${escapeHtml(postId)}">
       <div class="post-top">
         <div class="row-actions" style="gap:5px;">
           <span class="pill question">질문</span>
@@ -235,8 +269,8 @@ function buildQuestionCardHtml(post) {
         </div>
         ${isOwnerOrAdmin ? `
           <div class="row-actions" style="gap:4px;">
-            <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="window.editPostById('${escapeHtml(post.id)}')">질문/일정 수정</button>
-            <button type="button" class="btn sm red" style="padding:2px 8px; font-size:0.72rem;" onclick="window.deletePostById('${escapeHtml(post.id)}')">삭제</button>
+            <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="window.editPostById('${escapeHtml(postId)}')">질문/일정 수정</button>
+            <button type="button" class="btn sm red" style="padding:2px 8px; font-size:0.72rem;" onclick="window.deletePostById('${escapeHtml(postId)}')">삭제</button>
           </div>
         ` : ''}
       </div>
@@ -244,7 +278,7 @@ function buildQuestionCardHtml(post) {
       <div class="q-question-banner">
         <span class="q-question-label">Q. ${escapeHtml(post.title || '면접 질문')}</span>
         <div class="post-body">${escapeHtml(post.content || '')}</div>
-        ${window.renderAttachedFilesHtml?.(post.files || [], post.id, '', false) || ''}
+        ${window.renderAttachedFilesHtml?.(post.files || [], postId, '', false) || ''}
       </div>
 
       <div class="q-members-wrap">
@@ -262,7 +296,7 @@ function renderQuestionsOnly() {
   const listEl = document.getElementById('questionsOnlyList');
   if (!listEl) return;
 
-  const questions = (AppState.posts || []).filter(p => p.category === '질문');
+  const questions = (AppState.posts || []).filter(p => String(p?.category || '').trim() === '질문');
   const pastList = [];
   const currentList = [];
   const upcomingList = [];
@@ -274,6 +308,15 @@ function renderQuestionsOnly() {
     else currentList.push(q);
   });
 
+  const renderSafeCards = (items) => items.map(item => {
+    try {
+      return buildQuestionCardHtml(item);
+    } catch (err) {
+      console.warn('질문 카드 렌더링 오류:', item?.id, err);
+      return `<article class="post-card"><strong>Q. ${escapeHtml(item?.title || item?.id || '질문')}</strong><div style="color:#c92a2a; font-size:0.8rem;">카드 표시 중 오류가 발생했습니다.</div></article>`;
+    }
+  }).join('');
+
   const renderGroup = (title, badgeColor, items, emptyText) => `
     <div style="display:flex; flex-direction:column; gap:10px;">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; border-bottom:2px solid var(--black); padding-bottom:6px;">
@@ -284,7 +327,7 @@ function renderQuestionsOnly() {
         <span style="font-size:0.73rem; font-weight:800; color:#555;">기준일: ${escapeHtml(getTodayKstDateStr())}</span>
       </div>
       ${items.length
-        ? items.map(buildQuestionCardHtml).join('')
+        ? renderSafeCards(items)
         : `<div class="post-card" style="color:#666; font-weight:700;">${escapeHtml(emptyText)}</div>`}
     </div>
   `;
@@ -362,7 +405,7 @@ function openQuestionAnswerModal(postId, memberName = null) {
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   if (!post) return;
 
-  const myName = AppState.session?.name || AppState.session?.userId || '문태양';
+  const myName = String(AppState.session?.name || AppState.session?.userId || '문태양').trim();
   AppState.modalState.postId = postId;
   AppState.modalState.memberName = memberName || (STUDY_MEMBERS.includes(myName) ? myName : '문태양');
 
@@ -618,42 +661,45 @@ function renderMyFeedback() {
   const listEl = document.getElementById('myFeedbackList');
   if (!listEl) return;
 
-  const myName = AppState.session?.name || AppState.session?.userId || '문태양';
-  const myId = AppState.session?.userId || '';
+  const myName = String(AppState.session?.name || AppState.session?.userId || '문태양').trim();
+  const myId = String(AppState.session?.userId || '').trim();
   const tab = AppState.feedbackTab;
   const items = [];
 
   (AppState.posts || []).forEach(post => {
     const { fbByMember } = parseQuestionAnswersAndFeedback(post);
+    const titlePreview = post.title || String(post.content || '').slice(0, 28) || '게시물';
+
     if (tab === 'received') {
       const myFbs = fbByMember[myName] || [];
       myFbs.forEach(fb => {
         items.push({
           postId: post.id,
-          label: `질문 "${post.title || post.content.slice(0, 28)}" · ${fb.author}`,
+          label: `질문 "${titlePreview}" · ${fb.author}`,
           text: fb.text,
           createdAt: fb.createdAt
         });
       });
     }
 
-    (post.comments || []).forEach(c => {
-      if (!c.canView) return;
-      const cleanText = String(c.text || '').replace(MEMBER_FB_PREFIX_RE, '').replace(ANSWER_PREFIX_RE, '');
+    normalizeCommentsList(post).forEach(c => {
+      if (!c || c.canView === false) return;
+      const rawText = String(c.text ?? '');
+      const cleanText = rawText.replace(MEMBER_FB_PREFIX_RE, '').replace(ANSWER_PREFIX_RE, '').trim();
       const isMine = (myId && c.authorId === myId) || c.author === myName;
-      const mentionsMe = new RegExp(`@${myName}`).test(String(c.text || ''));
+      const mentionsMe = new RegExp(`@${myName}`).test(rawText);
 
-      if (tab === 'given' && isMine && !ANSWER_PREFIX_RE.test(String(c.text || ''))) {
+      if (tab === 'given' && isMine && !ANSWER_PREFIX_RE.test(rawText)) {
         items.push({
           postId: post.id,
-          label: `게시물 "${post.title || post.content.slice(0, 28)}"`,
+          label: `게시물 "${titlePreview}"`,
           text: cleanText,
           createdAt: c.createdAt || ''
         });
       } else if (tab === 'mentioned' && mentionsMe) {
         items.push({
           postId: post.id,
-          label: `${c.isAnonymous ? '익명' : c.author} · "${post.title || post.content.slice(0, 28)}"`,
+          label: `${c.isAnonymous ? '익명' : (c.author || '스터디원')} · "${titlePreview}"`,
           text: cleanText,
           createdAt: c.createdAt || ''
         });
@@ -980,7 +1026,6 @@ async function startVoiceRecording() {
 
     recorder.start(250);
 
-    // 오디오 레벨 미터
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       const ctx = new AudioCtx();
