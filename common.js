@@ -262,15 +262,20 @@
     return lastRes;
   }
 
-  async function sendSingleGetJsonp(merged, options = {}) {
+async function sendSingleGetJsonp(merged, options = {}) {
     const queryString = buildGetQueryString(merged);
-    if (queryString.length <= GET_SAFE_URL_LEN) {
+    const hasChunkMeta = Boolean(merged && merged.__chunkBatchId);
+    const longField = !hasChunkMeta ? findLongestStringField(merged) : '';
+    const longFieldLen = longField ? String(merged[longField] || '').length : 0;
+
+    // 1. 길이가 안전 한도 이내이고, 긴 문자열 필드가 없으면 기본 GET(JSONP) 1회 전송
+    if (queryString.length <= GET_SAFE_URL_LEN && longFieldLen <= TEXT_CHUNK_SIZE) {
       const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
       const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
       if (jsonpRes && jsonpRes.ok) {
         return jsonpRes;
       }
-      if (shouldRetryWithChunks(jsonpRes, queryString.length) && findLongestStringField(merged)) {
+      if (!hasChunkMeta && longField && longFieldLen > 1) {
         return sendChunkedGetJsonp(merged, { silent: true }, TEXT_CHUNK_SIZE);
       }
       if (!options.silent) {
@@ -279,15 +284,18 @@
       return jsonpRes;
     }
 
-    if (findLongestStringField(merged)) {
+    // 2. 긴 문자열이 있거나 URL 길이가 길면 청크로 분할 전송
+    if (!hasChunkMeta && longField && longFieldLen > 1) {
       return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
     }
 
-    const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${queryString.length}자)`;
-    if (!options.silent) showNotice(msg, 'error');
-    return { ok: false, error: msg };
+    const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
+    const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
+    if ((!jsonpRes || !jsonpRes.ok) && !options.silent) {
+      showNotice((jsonpRes && jsonpRes.error) || '요청 처리에 실패했습니다.', 'error');
+    }
+    return jsonpRes;
   }
-
   async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
     if (!isGasConfigured()) {
       return { ok: false, error: 'common.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
