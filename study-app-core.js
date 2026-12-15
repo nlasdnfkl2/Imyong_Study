@@ -5,7 +5,7 @@
 - 질문 상태 분류 (답할 질문 / 예정된 질문 / 지난 질문)
 - 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분)
 - 개인 메모 수정 기능 & 우측 메모 동행 '바로 사용 가능한 미니 타이머'
-- 세로로 긴 화면에서 페이지 내릴 때 상단 기능 바(타이머 / 메모) 생성
+- 세로로 긴 화면에서 페이지 내릴 때 상단 기능 바(타이머 / 메모) 동기화
 - 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
    ========================================================================== */
 
@@ -1568,63 +1568,18 @@ function focusMemoSection() {
 window.focusMemoSection = focusMemoSection;
 
 function ensurePortraitTopUtilityBar() {
-  const shouldShow = isPortraitLongScreen() && getCurrentScrollTop() > 24;
-  let bar = document.getElementById('portraitTopUtilityBar');
+  const bar = document.getElementById('portraitTopUtilityBar');
+  if (!bar) return;
 
-  if (!shouldShow) {
-    if (bar) bar.style.display = 'none';
-    document.body.classList.remove('has-portrait-top-bar');
-    document.body.style.paddingTop = '';
-    return;
-  }
+  const isPortrait = window.matchMedia('(max-width: 768px), (max-aspect-ratio: 10/11.5)').matches;
+  const scrolled = getCurrentScrollTop() > 90;
 
-  if (!bar) {
-    bar = document.createElement('div');
-    bar.id = 'portraitTopUtilityBar';
-    bar.setAttribute('role', 'region');
-    bar.setAttribute('aria-label', '타이머 및 메모 상단 기능 바');
-    bar.style.cssText = [
-      'position:fixed',
-      'top:0',
-      'left:0',
-      'right:0',
-      'height:38px',
-      'z-index:950',
-      'display:flex',
-      'align-items:center',
-      'justify-content:center',
-      'gap:8px',
-      'padding:3px 10px',
-      'background:rgba(255,255,255,0.96)',
-      'backdrop-filter:blur(8px)',
-      'border-bottom:2px solid var(--black, #111)',
-      'box-sizing:border-box'
-    ].join(';');
+  document.body.classList.toggle('has-portrait-top-bar', isPortrait && scrolled);
+  document.body.classList.toggle('show-top-utility-bar', !isPortrait && scrolled);
 
-    bar.innerHTML = `
-      <button type="button" id="portraitBarTimerBtn" class="btn sm" style="height:28px; padding:0 12px; font-size:0.76rem; font-weight:900; display:inline-flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums;">
-        타이머
-      </button>
-      <span style="width:1px; height:16px; background:rgba(0,0,0,0.2);"></span>
-      <button type="button" id="portraitBarMemoBtn" class="btn sm" style="height:28px; padding:0 12px; font-size:0.76rem; font-weight:900; display:inline-flex; align-items:center; gap:5px;">
-        메모
-      </button>
-    `;
-
-    document.body.prepend(bar);
-
-    bar.querySelector('#portraitBarTimerBtn')?.addEventListener('click', () => {
-      toggleMiniTimerRunning();
-    });
-
-    bar.querySelector('#portraitBarMemoBtn')?.addEventListener('click', () => {
-      focusMemoSection();
-    });
-  }
-
-  bar.style.display = 'flex';
-  document.body.classList.add('has-portrait-top-bar');
-  document.body.style.paddingTop = '42px';
+  const shouldShow = (isPortrait || !isPortrait) && scrolled;
+  bar.style.display = shouldShow ? 'flex' : 'none';
+  document.body.style.paddingTop = shouldShow ? '50px' : '';
   syncMiniTimerUi();
 }
 
@@ -1705,7 +1660,7 @@ function initFloatingMemoColumn() {
     ensureFloatingMiniTimerInMemoCol();
     ensurePortraitTopUtilityBar();
 
-    const topBarOffset = document.body.classList.contains('has-portrait-top-bar') ? 46 : 18;
+    const topBarOffset = document.body.classList.contains('has-portrait-top-bar') ? 54 : 18;
 
     if (!col || !grid || window.innerWidth <= 980) {
       if (col) {
