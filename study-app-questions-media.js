@@ -45,7 +45,8 @@ function getQuestionMemberUiState(postId, memberName) {
     window.__questionCardUiState[key] = {
       viewOpen: false,
       editing: false,
-      emptyErrorMsg: ''
+      emptyErrorMsg: '',
+      draftText: null
     };
   }
   return window.__questionCardUiState[key];
@@ -92,26 +93,54 @@ function setQuestionAnswerEmptyError(postId, memberName, message = '') {
 
 function onQuestionAnswerEditorInput(postId, memberName) {
   const editorEl = document.getElementById(getQuestionEditorId(postId, memberName));
-  const val = normalizeAnswerText(editorEl?.value || '');
-  if (val.length > 0) {
+  const rawVal = String(editorEl?.value ?? '');
+  const st = getQuestionMemberUiState(postId, memberName);
+  st.draftText = rawVal;
+
+  if (normalizeAnswerText(rawVal).length > 0) {
     setQuestionAnswerEmptyError(postId, memberName, '');
   }
+}
+
+function onQuestionAnswerEditorPaste(event, postId, memberName) {
+  const pasted = event?.clipboardData?.getData?.('text/plain') ?? '';
+  const editorEl = document.getElementById(getQuestionEditorId(postId, memberName));
+  const st = getQuestionMemberUiState(postId, memberName);
+
+  if (normalizeAnswerText(pasted).length > 0) {
+    setQuestionAnswerEmptyError(postId, memberName, '');
+  }
+
+  requestAnimationFrame(() => {
+    const afterPasteVal = String(editorEl?.value ?? '');
+    if (normalizeAnswerText(afterPasteVal).length > 0) {
+      st.draftText = afterPasteVal;
+      setQuestionAnswerEmptyError(postId, memberName, '');
+    } else if (normalizeAnswerText(pasted).length > 0 && editorEl) {
+      editorEl.value = pasted;
+      st.draftText = pasted;
+      setQuestionAnswerEmptyError(postId, memberName, '');
+    }
+  });
 }
 
 function toggleQuestionAnswerView(postId, memberName, hasAnswer) {
   const st = getQuestionMemberUiState(postId, memberName);
   if (!hasAnswer) {
+    const nextEditing = !st.editing;
     setQuestionMemberUiState(postId, memberName, {
       viewOpen: false,
-      editing: !st.editing,
-      emptyErrorMsg: ''
+      editing: nextEditing,
+      emptyErrorMsg: '',
+      draftText: nextEditing ? (st.draftText ?? '') : null
     });
     return;
   }
   setQuestionMemberUiState(postId, memberName, {
     viewOpen: !st.viewOpen,
     editing: false,
-    emptyErrorMsg: ''
+    emptyErrorMsg: '',
+    draftText: null
   });
 }
 
@@ -119,7 +148,8 @@ function startEditingQuestionAnswer(postId, memberName) {
   setQuestionMemberUiState(postId, memberName, {
     viewOpen: true,
     editing: true,
-    emptyErrorMsg: ''
+    emptyErrorMsg: '',
+    draftText: null
   });
 }
 
@@ -127,7 +157,8 @@ function cancelEditingQuestionAnswer(postId, memberName, hasAnswer) {
   setQuestionMemberUiState(postId, memberName, {
     editing: false,
     viewOpen: Boolean(hasAnswer),
-    emptyErrorMsg: ''
+    emptyErrorMsg: '',
+    draftText: null
   });
 }
 
@@ -135,6 +166,7 @@ window.toggleQuestionAnswerView = toggleQuestionAnswerView;
 window.startEditingQuestionAnswer = startEditingQuestionAnswer;
 window.cancelEditingQuestionAnswer = cancelEditingQuestionAnswer;
 window.onQuestionAnswerEditorInput = onQuestionAnswerEditorInput;
+window.onQuestionAnswerEditorPaste = onQuestionAnswerEditorPaste;
 
 function normalizeCommentsList(post) {
   if (Array.isArray(post?.comments)) return post.comments;
@@ -366,7 +398,8 @@ function buildQuestionCardHtml(post) {
       </div>
     ` : '';
 
-    const initialDraftText = normalizeAnswerText(ansObj.text) || (Array.isArray(ansObj.files) && ansObj.files.length > 0 ? `${member} 첨부/녹음 답변` : '');
+    const defaultDraftText = normalizeAnswerText(ansObj.text) || (Array.isArray(ansObj.files) && ansObj.files.length > 0 ? `${member} 첨부/녹음 답변` : '');
+    const draftToShow = uiState.draftText !== null ? String(uiState.draftText) : defaultDraftText;
     const errMsg = normalizeAnswerText(uiState.emptyErrorMsg);
 
     const answerEditorHtml = uiState.editing ? `
@@ -379,9 +412,10 @@ function buildQuestionCardHtml(post) {
           id="${editorId}"
           rows="6"
           oninput="onQuestionAnswerEditorInput('${escapeHtml(postId)}', '${escapeHtml(member)}')"
+          onpaste="onQuestionAnswerEditorPaste(event, '${escapeHtml(postId)}', '${escapeHtml(member)}')"
           placeholder="${escapeHtml(member)} 답변을 입력하세요..."
           style="width:100%; min-height:150px; font-size:0.86rem; line-height:1.55; padding:10px; resize:vertical; ${errMsg ? 'border-color:#d92d20; background:#fffafa;' : ''}"
-        >${escapeHtml(initialDraftText)}</textarea>
+        >${escapeHtml(draftToShow)}</textarea>
         <div
           id="${noticeId}"
           role="alert"
@@ -389,7 +423,7 @@ function buildQuestionCardHtml(post) {
         >${escapeHtml(errMsg)}</div>
         <div class="row-actions" style="justify-content:flex-end; gap:6px;">
           <button type="button" class="btn sm" style="padding:4px 10px; font-size:0.75rem;" onclick="cancelEditingQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}', ${hasAnswer})">취소</button>
-          <button type="button" class="btn sm green" style="padding:4px 12px; font-size:0.75rem;" onclick="saveMemberQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
+          <button type="button" class="btn sm green" style="padding:4px 12px; font-size:0.75rem;" onclick="saveMemberQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}', event)">${escapeHtml(member)} 답변 저장</button>
         </div>
       </div>
     ` : '';
@@ -515,24 +549,39 @@ function renderQuestionsOnly() {
   ].join('');
 }
 
-async function saveMemberQuestionAnswer(postId, memberName) {
+async function saveMemberQuestionAnswer(postId, memberName, event = null) {
+  if (event) {
+    event.preventDefault?.();
+    event.stopPropagation?.();
+  }
+
+  const st = getQuestionMemberUiState(postId, memberName);
   const editor = document.getElementById(getQuestionEditorId(postId, memberName));
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   const parsed = post ? parseQuestionAnswersAndFeedback(post) : { answersByMember: {} };
   const existingAns = parsed.answersByMember?.[memberName] || { text: '', files: [] };
   const hasFiles = Array.isArray(existingAns.files) && existingAns.files.length > 0;
 
-  let text = normalizeAnswerText(editor?.value ?? '');
+  const domRaw = editor ? String(editor.value ?? '') : '';
+  const draftRaw = st.draftText !== null ? String(st.draftText) : '';
+  let text = normalizeAnswerText(domRaw) || normalizeAnswerText(draftRaw);
 
-  // 에디터 DOM이 아직 열려있지 않거나 비어 있지만 기존 저장된 답변/첨부파일이 있는 경우 보호
   if (!text && !editor && hasExistingAnswerOrFiles(existingAns)) {
     text = normalizeAnswerText(existingAns.text) || `${memberName} 첨부/녹음 답변`;
   }
 
   if (!text && !hasFiles) {
     const emptyMsg = `${memberName}님의 답변 내용을 입력해 주세요.`;
-    setQuestionMemberUiState(postId, memberName, { editing: true, emptyErrorMsg: emptyMsg }, true);
+    const keepDraft = domRaw || draftRaw || '';
+    setQuestionMemberUiState(postId, memberName, {
+      editing: true,
+      emptyErrorMsg: emptyMsg,
+      draftText: keepDraft
+    }, true);
     const reopenedEditor = document.getElementById(getQuestionEditorId(postId, memberName));
+    if (reopenedEditor && keepDraft) {
+      reopenedEditor.value = keepDraft;
+    }
     setQuestionAnswerEmptyError(postId, memberName, emptyMsg);
     reopenedEditor?.focus();
     reopenedEditor?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
@@ -553,7 +602,8 @@ async function saveMemberQuestionAnswer(postId, memberName) {
     setQuestionMemberUiState(postId, memberName, {
       editing: false,
       viewOpen: true,
-      emptyErrorMsg: ''
+      emptyErrorMsg: '',
+      draftText: null
     }, false);
     await window.refreshPostsOnly();
     renderQuestionsOnly();
@@ -564,6 +614,11 @@ async function saveMemberQuestionAnswer(postId, memberName) {
     }
   } catch (err) {
     const failMsg = err?.message || '답변 저장에 실패했습니다.';
+    setQuestionMemberUiState(postId, memberName, {
+      editing: true,
+      emptyErrorMsg: failMsg,
+      draftText: finalText
+    }, false);
     setQuestionAnswerEmptyError(postId, memberName, failMsg);
   }
 }
@@ -1358,7 +1413,8 @@ async function confirmAttachVoiceRecording() {
       setQuestionMemberUiState(targetPostId, targetMember, {
         editing: false,
         viewOpen: true,
-        emptyErrorMsg: ''
+        emptyErrorMsg: '',
+        draftText: null
       });
       await window.refreshPostsOnly();
       renderQuestionsOnly();
