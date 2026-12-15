@@ -199,7 +199,9 @@ window.setLoadingOverlay = setLoadingOverlay;
 async function callStudyApi(action, extraPayload = {}) {
   const hub = window.ImyongHub;
   if (hub && typeof hub.callGasApi === 'function') {
-    const data = await hub.callGasApi(action, extraPayload, 'POST');
+    const data = await hub.callGasApi(action, extraPayload, 'POST', {
+      fallbackToGetOnError: true
+    });
     if (!data || data.ok === false) {
       throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`);
     }
@@ -271,7 +273,6 @@ function autoExpandTextarea(el) {
   const minRows = Math.max(2, Number(el.dataset.minRows || el.rows || 3));
   const minHeight = Math.round(minRows * lineHeight + chromeHeight);
 
-  // 마지막 줄 + 여백 1줄 + 조금 더 남는 여유 공간(0.35줄)
   const extraBuffer = Math.round(lineHeight * 1.35);
 
   el.style.height = 'auto';
@@ -358,8 +359,8 @@ async function verifySessionInBackground(cachedSession) {
     const verified = await callStudyApi('verifySession', { token });
     if (verified && verified.user) {
       AppState.session = Object.assign({}, cachedSession, verified.user, { token });
-      if (typeof hub?.setSession === 'function') {
-        hub.setSession(AppState.session);
+      if (typeof hub?.saveSession === 'function') {
+        hub.saveSession(AppState.session);
       }
       renderSessionHeader();
       if (verified.mustChangePassword) {
@@ -581,9 +582,6 @@ function syncScheduleDateFromSelect() {
 
 /* ==========================================================================
    질문 상태 분류 유틸
-   - 답할 질문 ('answerable'): 연결된 스터디 날짜 전날까지 (todayStr < targetDate) & 사이에 다른 스터디 없음
-   - 예정된 질문 ('scheduled'): 연결된 스터디와 현재 사이에 스터디가 하나 이상 껴있거나 일정 연결 안 됨
-   - 지난 질문 ('past'): 스터디 날짜 당일 포함 날짜 이후 (todayStr >= targetDate)
    ========================================================================== */
 
 function normalizeIso10(val) {
@@ -667,7 +665,6 @@ function classifyQuestionStatus(question, todayOverride = '') {
   const linkedSchId = String(question?.scheduleId || '').trim();
   const targetDate = resolveQuestionTargetDate(question);
 
-  // 일정 연결이 안 되었거나 날짜가 없는 경우 -> 예정된 질문
   if (!linkedSch && !linkedSchId && !targetDate) {
     return 'scheduled';
   }
@@ -675,17 +672,14 @@ function classifyQuestionStatus(question, todayOverride = '') {
     return 'scheduled';
   }
 
-  // 스터디 날짜 당일 포함 그 이후 -> 지난 질문
   if (compareIsoDate(todayStr, targetDate) >= 0) {
     return 'past';
   }
 
-  // 연결된 스터디 날짜와 현재 사이에 다른 스터디가 하나 이상 껴있는 경우 -> 예정된 질문
   if (hasStudyBetweenDates(todayStr, targetDate)) {
     return 'scheduled';
   }
 
-  // 연결된 스터디 날짜 전날까지 -> 답할 질문
   return 'answerable';
 }
 
@@ -1634,13 +1628,18 @@ function ensurePortraitTopUtilityBar() {
   syncMiniTimerUi();
 }
 
-function switchView(viewName, triggerBtn = null) {
-  AppState.activeView = viewName;
+function switchView(viewName, triggerBtn = null, options = {}) {
+  const nextView = VIEW_IDS.includes(`view-${viewName}`) ? viewName : 'feed';
+  AppState.activeView = nextView;
+
+  if (!options.skipSave) {
+    window.ImyongHub?.saveViewState?.({ activeView: nextView });
+  }
 
   VIEW_IDS.forEach(id => {
     const sec = document.getElementById(id);
     if (!sec) return;
-    if (id === `view-${viewName}`) {
+    if (id === `view-${nextView}`) {
       sec.classList.remove('hidden-view');
     } else {
       sec.classList.add('hidden-view');
@@ -1648,21 +1647,21 @@ function switchView(viewName, triggerBtn = null) {
   });
 
   document.querySelectorAll('.nav-card-btn').forEach(btn => {
-    btn.classList.toggle('is-active', btn.dataset.view === viewName);
+    btn.classList.toggle('is-active', btn.dataset.view === nextView);
   });
   if (triggerBtn && triggerBtn.classList) {
     triggerBtn.classList.add('is-active');
   }
 
-  if (viewName === 'feed') {
+  if (nextView === 'feed') {
     window.renderFeed?.();
-  } else if (viewName === 'feedonly') {
+  } else if (nextView === 'feedonly') {
     window.renderFeedOnly?.();
-  } else if (viewName === 'questions') {
+  } else if (nextView === 'questions') {
     window.renderQuestionsOnly?.();
-  } else if (viewName === 'myfeedback') {
+  } else if (nextView === 'myfeedback') {
     window.renderMyFeedback?.();
-  } else if (viewName === 'timer') {
+  } else if (nextView === 'timer') {
     window.renderClockDisplay?.();
   }
 
@@ -1797,6 +1796,14 @@ function normalizeMemoBundle(rawData, ownerKey) {
   return { memos: [], tempMemos: [] };
 }
 
+function applySavedViewFromStorage() {
+  const saved = window.ImyongHub?.getSavedViewState?.();
+  if (saved && saved.activeView && VIEW_IDS.includes(`view-${saved.activeView}`)) {
+    const btn = document.querySelector(`.nav-card-btn[data-view="${saved.activeView}"]`);
+    switchView(saved.activeView, btn, { skipSave: true });
+  }
+}
+
 function applyCachedSnapshotToUi() {
   const { ownerKey, postsKey, schedulesKey, memosKey } = getScopedCacheKeys();
   const cachedPosts = readJsonStorage(postsKey, null);
@@ -1840,6 +1847,7 @@ function applyCachedSnapshotToUi() {
     window.renderMemos?.();
     window.renderTempMemos?.();
     window.updateUnansweredBadge?.();
+    applySavedViewFromStorage();
     requestAnimationFrame(() => {
       expandAllAnswerTextareas();
       renderMemoEditEditors();
@@ -2016,6 +2024,7 @@ async function refreshAllData(showOverlay = false) {
       window.renderMemos?.();
       window.renderTempMemos?.();
       window.updateUnansweredBadge?.();
+      applySavedViewFromStorage();
       requestAnimationFrame(() => {
         expandAllAnswerTextareas();
         renderMemoEditEditors();
@@ -2069,6 +2078,8 @@ window.addEventListener('DOMContentLoaded', async function () {
     ]);
   } finally {
     setLoadingOverlay(false);
+    applySavedViewFromStorage();
+    window.ImyongHub?.restoreSavedScrollPosition?.();
     syncMiniTimerUi();
     requestAnimationFrame(() => {
       expandAllAnswerTextareas();
