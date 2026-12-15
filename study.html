@@ -45,7 +45,6 @@
     .topbar-title { font-size: 1.35rem; font-weight: 900; letter-spacing: -0.02em; overflow-wrap: anywhere; }
     .topbar-sub { font-size: 0.8rem; font-weight: 800; color: #222; margin-top: 2px; overflow-wrap: anywhere; }
 
-    /* 미답변 질문 알림 아이콘 + 개수 배지 + 팝오버 */
     .unanswered-notif-wrap { position: relative; display: inline-flex; }
     .unanswered-notif-btn {
       display: inline-flex; align-items: center; gap: 6px;
@@ -110,7 +109,6 @@
     .sch-card { min-width: 0; background: #fff; border: 2px solid var(--black); padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; }
     .sch-card.is-highlight { background: #e9fbe7; box-shadow: var(--shadow-sm); }
 
-    /* 일정 하위 연결 질문 목록 스타일 */
     .sch-linked-questions-box {
       background: #f0f9ff; border: 1.5px solid var(--black); padding: 7px 9px;
       display: flex; flex-direction: column; gap: 5px;
@@ -220,7 +218,6 @@
     .post-body { font-size: 0.9rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
     .mention-tag { background: var(--yellow); border: 1.5px solid var(--black); padding: 0 4px; font-weight: 900; }
 
-    /* 질문 탭 4인 답변 및 개별 익명 피드백 영역 */
     .q-question-banner {
       background: #fffbe0; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px 13px;
       display: flex; flex-direction: column; gap: 5px;
@@ -240,11 +237,11 @@
       font-size: 0.85rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere;
       background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 8px 10px; min-height: 54px; line-height: 1.5;
     }
+    .q-member-answer-text.is-empty { color: #777; font-size: 0.78rem; font-weight: 700; }
     .q-member-fb-box { border-top: 1.5px dashed var(--black); padding-top: 7px; display: flex; flex-direction: column; gap: 5px; }
     .q-fb-item { font-size: 0.77rem; font-weight: 700; background: #f8f9fa; border: 1.5px solid #999; padding: 5px 7px; overflow-wrap: anywhere; }
     .q-fb-form { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
 
-    /* 답변 크게 보기 팝업 */
     .q-modal-card {
       max-width: 1220px; width: 100%; padding: 18px 20px;
       display: flex; flex-direction: column; gap: 10px;
@@ -292,7 +289,6 @@
     .q-modal-fb-list { display: flex; flex-direction: column; gap: 6px; max-height: 28vh; overflow-y: auto; padding-right: 2px; }
     .q-modal-fb-form { display: flex; flex-direction: column; gap: 7px; border-top: 2px solid var(--black); padding-top: 8px; }
 
-    /* OCR 이미지 미리보기 & 진행바 */
     .ocr-preview-box {
       background: var(--bg-subtle); border: 2px dashed var(--black); padding: 12px;
       min-height: 140px; max-height: 32vh; overflow: auto;
@@ -302,7 +298,6 @@
     .ocr-progress-bar { width: 100%; height: 12px; background: #fff; border: 2px solid var(--black); overflow: hidden; }
     .ocr-progress-fill { height: 100%; width: 0%; background: var(--green); transition: width 0.15s ease; }
 
-    /* 즉석 음성 녹음기 레벨 미터 */
     .rec-meter-bar { width: 100%; height: 14px; background: #111; border: 2px solid var(--black); overflow: hidden; }
     .rec-meter-fill { height: 100%; width: 0%; background: var(--cyan); transition: width 0.08s linear; }
 
@@ -319,6 +314,8 @@
     .icon-btn.rename:hover { background: var(--green); }
     .icon-btn.del { background: #ff8787; }
     .icon-btn.del:hover { background: #ff6b6b; }
+    .icon-btn.fullscreen { background: #fff; }
+    .icon-btn.fullscreen:hover { background: var(--yellow); }
     .icon-btn svg { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .post-append-box { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; padding-top: 8px; border-top: 1.5px dashed var(--black); }
     .comments-box { background: #fff; border: 2px solid var(--black); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; position: relative; min-width: 0; }
@@ -351,7 +348,6 @@
     .nb-audio-title { font-size: 0.92rem; font-weight: 900; color: var(--black); overflow-wrap: anywhere; }
     .nb-audio-time { font-size: 0.78rem; font-weight: 900; font-variant-numeric: tabular-nums; background: var(--yellow); border: 2px solid var(--black); padding: 2px 8px; }
 
-    /* 배경 블러 처리 + 팝업 모달 공통 스타일 */
     .modal-backdrop {
       display: none; position: fixed; inset: 0;
       background: rgba(17, 17, 17, 0.52);
@@ -361,7 +357,6 @@
     .modal-card { background: #fff; border: 4px solid #111; box-shadow: 10px 10px 0 #111; width: 100%; max-height: 92vh; overflow-y: auto; }
     .modal-card.q-modal-card { overflow: hidden; }
 
-    /* 상단 기능 바 */
     #portraitTopUtilityBar {
       position: fixed;
       top: 0;
@@ -465,7 +460,6 @@
     </div>
   </div>
 
-  <!-- 상단 고정 기능 바 -->
   <div id="portraitTopUtilityBar" role="region" aria-label="상단 빠른 기능 바">
     <button type="button" class="top-utility-btn" data-top-modal="calendar" onclick="openTopPopup('calendar')">📅 캘린더</button>
     <button type="button" class="top-utility-btn" data-top-modal="clock" onclick="openTopPopup('clock')">⏱️ 타이머/스톱워치</button>
@@ -485,7 +479,6 @@
         <button type="button" class="btn sm cyan" onclick="openTopPopup('clock')">⏱️ 타이머/스톱워치</button>
         <button type="button" class="btn sm green" onclick="openTopPopup('memo')">📝 개인별 메모</button>
 
-        <!-- 답변 안 한 질문 알림 버튼 + 개수 배지 -->
         <div class="unanswered-notif-wrap" id="unansweredNotifWrap">
           <button type="button" class="unanswered-notif-btn" id="unansweredNotifBtn" onclick="toggleUnansweredPopover(event)" aria-label="미답변 질문 알림">
             <span>🔔 미답변 질문</span>
@@ -504,14 +497,13 @@
           </div>
         </div>
 
-        <button type="button" class="btn sm" onclick="refreshAllData(true)">전체 새로고침</button>
+        <button type="button" class="btn sm" onclick="safeRefreshAllData(true)">전체 새로고침</button>
         <button type="button" class="btn green sm" onclick="openPasswordModal(false)">비밀번호 변경</button>
         <button type="button" class="btn orange sm" onclick="window.location.href='myeonjeob_login.html'">임용 면접 바로가기</button>
         <button type="button" class="btn sm" onclick="handleStudyLogout()">로그아웃</button>
       </div>
     </header>
 
-    <!-- 캘린더 팝업 이동용 앵커 컨테이너 -->
     <div id="calendarPopupAnchor">
       <section class="calendar-panel" id="mainCalendarSection">
         <div class="panel-head">
@@ -734,7 +726,6 @@
         </section>
       </div>
 
-      <!-- 우측 개인 메모 2종 (팝업 이동용 앵커 컨테이너) -->
       <div id="memoPopupAnchor">
         <div class="memo-floating-col" id="memoFloatingCol">
           <section class="panel">
@@ -1057,6 +1048,33 @@
   <script>
     const LOGIN_PAGE = 'index.html';
 
+    function forceHideLoadingOverlay() {
+      const overlay = document.getElementById('pageLoadingOverlay');
+      if (overlay) {
+        overlay.classList.add('is-hidden');
+        overlay.style.display = 'none';
+      }
+      if (window.ImyongHub && typeof window.ImyongHub.hidePageLoadingOverlay === 'function') {
+        try { window.ImyongHub.hidePageLoadingOverlay(); } catch (_) {}
+      }
+    }
+
+    async function safeRefreshAllData(force = true) {
+      try {
+        if (typeof window.refreshAllData === 'function') {
+          await window.refreshAllData(force);
+        } else if (window.ImyongHub && typeof window.ImyongHub.listPosts === 'function') {
+          await window.ImyongHub.listPosts('ALL');
+        }
+      } catch (err) {
+        console.error('refreshAllData 오류:', err);
+      } finally {
+        forceHideLoadingOverlay();
+      }
+    }
+
+    window.safeRefreshAllData = safeRefreshAllData;
+
     function clearStoredStudySession() {
       const patterns = ['imyong', 'session', 'token', 'auth', 'libteacher'];
       [localStorage, sessionStorage].forEach((store) => {
@@ -1357,6 +1375,18 @@
       if (forcePw && typeof window.openPasswordModal === 'function') {
         window.openPasswordModal(true);
       }
+
+      // 로딩 오버레이가 영구 고착되지 않도록 안전 타임아웃 설정
+      setTimeout(() => {
+        const overlay = document.getElementById('pageLoadingOverlay');
+        if (overlay && !overlay.classList.contains('is-hidden')) {
+          forceHideLoadingOverlay();
+        }
+      }, 4500);
+    });
+
+    window.addEventListener('load', () => {
+      setTimeout(forceHideLoadingOverlay, 300);
     });
   </script>
 </body>
