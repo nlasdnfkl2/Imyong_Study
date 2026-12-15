@@ -1,7 +1,7 @@
 /* ==========================================================================
    study-app-core.js
-   - 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
-   - 스터디 캘린더 렌더링, 일정 저장/삭제, 질문-일정 하위 연결 관리
+- 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
+- 스터디 캘린더 렌더링, 일정 저장/삭제, 질문-일정 하위 연결 관리
    ========================================================================== */
 
 const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
@@ -940,8 +940,55 @@ function initFloatingMemoColumn() {
 }
 
 /* ==========================================================================
-   전체 데이터 로드 및 새로고침
+   전체 데이터 로드 및 새로고침 (작성자별 개인 메모 격리 로드)
    ========================================================================== */
+
+function getCurrentMemoOwnerKey() {
+  const s = AppState.session || window.ImyongHub?.getSession?.() || {};
+  const rawId = String(s.userId || s.name || '').trim();
+  return rawId || 'guest_only';
+}
+
+function normalizeMemoBundle(rawData, ownerKey) {
+  let parsed = rawData;
+  if (typeof parsed === 'string' && parsed.trim()) {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch (_) {
+      parsed = null;
+    }
+  }
+
+  const filterOwned = (arr) => {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(item => {
+        if (!item || typeof item !== 'object') return false;
+        const itemOwner = String(item.ownerId || item.userId || item.authorId || '').trim();
+        if (itemOwner) {
+          return itemOwner === ownerKey;
+        }
+        return true;
+      })
+      .map(item => Object.assign({}, item, { ownerId: ownerKey }));
+  };
+
+  if (Array.isArray(parsed)) {
+    return {
+      memos: filterOwned(parsed),
+      tempMemos: []
+    };
+  }
+
+  if (parsed && typeof parsed === 'object') {
+    return {
+      memos: filterOwned(parsed.memos),
+      tempMemos: filterOwned(parsed.tempMemos)
+    };
+  }
+
+  return { memos: [], tempMemos: [] };
+}
 
 async function refreshPostsOnly() {
   const res = await callStudyApi('listPosts', { category: 'ALL' });
@@ -955,13 +1002,55 @@ async function refreshSchedulesOnly() {
 }
 
 async function refreshPersonalMemos() {
+  const ownerKey = getCurrentMemoOwnerKey();
+  const localCacheKey = `personal_memos_v1__${ownerKey}`;
+
+  AppState.memos = [];
+  AppState.tempMemos = [];
+
   try {
-    const res = await callStudyApi('loadUserData', { dataKey: 'personal_memos_v1' });
-    const payload = res.items?.personal_memos_v1?.data;
-    if (payload && typeof payload === 'object') {
-      AppState.memos = Array.isArray(payload.memos) ? payload.memos : [];
-      AppState.tempMemos = Array.isArray(payload.tempMemos) ? payload.tempMemos : [];
+    let cached = null;
+    try {
+      const rawLocal = localStorage.getItem(localCacheKey);
+      if (rawLocal) cached = JSON.parse(rawLocal);
+    } catch (_) {}
+
+    const res = await callStudyApi('loadUserData', {
+      dataKey: 'personal_memos_v1',
+      ownerUserId: ownerKey
+    });
+
+    const itemsMap = (res && typeof res.items === 'object' && res.items) ? res.items : {};
+    const candidateKeys = ['personal_memos_v1', 'imyong2_memos'];
+    let pickedPayload = null;
+
+    for (const k of candidateKeys) {
+      const entry = itemsMap[k];
+      if (!entry) continue;
+      const entryUser = String(entry.userId || entry.ownerId || '').trim();
+      if (entryUser && entryUser !== ownerKey) {
+        continue;
+      }
+      if (entry.data !== undefined && entry.data !== null) {
+        pickedPayload = entry.data;
+        break;
+      }
     }
+
+    const normalized = pickedPayload !== null
+      ? normalizeMemoBundle(pickedPayload, ownerKey)
+      : normalizeMemoBundle(cached, ownerKey);
+
+    AppState.memos = normalized.memos;
+    AppState.tempMemos = normalized.tempMemos;
+
+    try {
+      localStorage.setItem(localCacheKey, JSON.stringify({
+        ownerId: ownerKey,
+        memos: AppState.memos,
+        tempMemos: AppState.tempMemos
+      }));
+    } catch (_) {}
   } catch (err) {
     console.warn('개인 메모 로드 실패:', err);
   }
@@ -1016,6 +1105,7 @@ async function refreshAllData(showOverlay = false) {
 
 window.refreshAllData = refreshAllData;
 window.refreshPostsOnly = refreshPostsOnly;
+window.refreshPersonalMemos = refreshPersonalMemos;
 window.switchView = switchView;
 window.jumpToPost = jumpToPost;
 
