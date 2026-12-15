@@ -9,7 +9,7 @@
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
   const API_TIMEOUT_MS = 25000;
   const GET_SAFE_URL_LEN = 1400;
-  const TEXT_CHUNK_SIZE = 280;
+  const TEXT_CHUNK_SIZE = 240;
 
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
@@ -309,8 +309,8 @@
         [fieldToSplit]: chunks[idx]
       });
       const qs = buildGetQueryString(chunkPayload);
-      if (qs.length > GET_SAFE_URL_LEN && chunkSize > 100) {
-        return sendChunkedGetJsonp(merged, options, Math.max(100, Math.floor(chunkSize * 0.7)));
+      if (qs.length > GET_SAFE_URL_LEN && chunkSize > 80) {
+        return sendChunkedGetJsonp(merged, options, Math.max(80, Math.floor(chunkSize * 0.65)));
       }
       if (qs.length > GET_SAFE_URL_LEN) {
         const msg = `청크 요청 길이가 허용 한도를 초과했습니다. (${qs.length}자)`;
@@ -412,6 +412,28 @@
     } finally {
       if (timerId) clearTimeout(timerId);
     }
+  }
+
+  /* ==================== 답변 접두사([[Q_ANS::이름]]) 정규화 ==================== */
+  function normalizeCommentPayload(payload = {}) {
+    const next = Object.assign({}, payload);
+    const rawText = String(next.text || '').trim();
+    if (!rawText) return next;
+
+    const s = getSession() || {};
+    const prefixMatch = rawText.match(/^(?:\[답변:([^\]]+)\]\s*|\[\[Q_ANS::([^\]]+)\]\]\s*)/);
+    const detectedMember = prefixMatch ? String(prefixMatch[1] || prefixMatch[2] || '').trim() : '';
+    const memberName = String(next.memberName || detectedMember || '').trim();
+
+    if (memberName && !next.isAnonymous && !next.isSecret) {
+      const bodyOnly = prefixMatch ? rawText.slice(prefixMatch[0].length).trim() : rawText;
+      next.memberName = memberName;
+      next.text = `[[Q_ANS::${memberName}]] ${bodyOnly}`.trim();
+    } else if (!next.author && s.name) {
+      next.author = s.name;
+    }
+
+    return next;
   }
 
   /* ==================== 1. 인증 · 계정 API ==================== */
@@ -553,12 +575,16 @@
   }
 
   async function addComment(commentPayload) {
+    const normalized = normalizeCommentPayload(commentPayload);
     broadcastSync('posts');
-    return callGasApi('addComment', commentPayload, 'GET');
+    return callGasApi('addComment', normalized, 'POST', {
+      fallbackToGetOnError: true
+    });
   }
 
   async function updateComment(commentUpdatePayload) {
-    const res = await callGasApi('updateComment', commentUpdatePayload, 'POST', {
+    const normalized = normalizeCommentPayload(commentUpdatePayload);
+    const res = await callGasApi('updateComment', normalized, 'POST', {
       fallbackToGetOnError: true
     });
     if (res && res.ok) {
