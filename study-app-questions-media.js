@@ -627,43 +627,45 @@ function renderQuestionsOnly() {
 async function persistMemberQuestionAnswer(postId, memberName, finalText, existingAns, files = []) {
   const fullText = `[답변:${memberName}] ${finalText}`;
   const isUpdate = Boolean(existingAns && (existingAns.id || hasExistingAnswerOrFiles(existingAns)));
+  const mergedFiles = files.length ? files : (existingAns?.files || []);
 
-  // 기존 답변이 있는 경우 수정 액션 우선 시도, 미지원이면 addComment로 저장
-  if (isUpdate && existingAns.id) {
-    try {
-      await window.callStudyApi('updateComment', {
-        postId,
-        commentId: existingAns.id,
-        text: fullText,
-        isAnonymous: false,
-        isSecret: false,
-        files: files.length ? files : (existingAns.files || [])
-      });
-      return;
-    } catch (_) {
-      try {
-        await window.callStudyApi('editComment', {
+  if (isUpdate) {
+    const res = window.ImyongHub?.updateComment
+      ? await window.ImyongHub.updateComment({
           postId,
-          commentId: existingAns.id,
+          commentId: existingAns?.id || '',
+          memberName,
           text: fullText,
           isAnonymous: false,
           isSecret: false,
-          files: files.length ? files : (existingAns.files || [])
+          files: mergedFiles
+        })
+      : await window.callStudyApi('updateComment', {
+          postId,
+          commentId: existingAns?.id || '',
+          memberName,
+          text: fullText,
+          isAnonymous: false,
+          isSecret: false,
+          files: mergedFiles
         });
-        return;
-      } catch (_) {}
+
+    if (res && res.ok) {
+      return res;
+    }
+    if (res && res.error) {
+      throw new Error(res.error);
     }
   }
 
-  await window.callStudyApi('addComment', {
+  return window.callStudyApi('addComment', {
     postId,
     text: fullText,
     isAnonymous: false,
     isSecret: false,
-    files: files.length ? files : (existingAns?.files || [])
+    files: mergedFiles
   });
 }
-
 async function saveMemberQuestionAnswer(postId, memberName, event = null) {
   if (event) {
     event.preventDefault?.();
