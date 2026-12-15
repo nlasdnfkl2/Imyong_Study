@@ -1,7 +1,7 @@
 /* ==========================================================================
    study-app-core.js
 - 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
-- 스터디 캘린더 렌더링, 일정 저장/삭제, 질문-일정 하위 연결 관리
+- 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 질문-일정 하위 연결 관리
    ========================================================================== */
 
 const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
@@ -16,6 +16,8 @@ const AppState = {
   calYear: 2026,
   calMonth: 11, // 0-based (11 = 12월)
   editingScheduleId: null,
+  linkingSchedule: null, // { scheduleId, occurrenceDate, roundLabel }
+  editingPostId: null,
   activeView: 'feed',
   feedCategory: 'ALL',
   feedOnlyCategory: 'ALL',
@@ -449,7 +451,7 @@ function syncScheduleDateFromSelect() {
 }
 
 /* ==========================================================================
-   캘린더 & 일정 CRUD + 일정 하위 연결 질문(linkedQuestionIds) 관리
+   캘린더 & 일정 CRUD + 인라인 질문 연결 패널
    ========================================================================== */
 
 function getLinkedQuestionsForSchedule(sch) {
@@ -577,6 +579,51 @@ function goToday() {
   selectCalendarDate(today);
 }
 
+function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
+  const linking = AppState.linkingSchedule;
+  if (!linking || String(linking.scheduleId) !== String(sch.id)) return '';
+
+  const currentLinkedIds = new Set(getLinkedQuestionsForSchedule(sch).map(q => String(q.id)));
+  const candidates = (AppState.posts || []).filter(p => String(p?.category || '').trim() === '질문');
+
+  if (!candidates.length) {
+    return `
+      <div class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#f8f9fa; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
+        <div style="font-size:0.76rem; font-weight:800; color:#555;">연결할 수 있는 질문 게시물이 없습니다. 먼저 질문을 등록해 주세요.</div>
+        <div class="row-actions" style="gap:4px;">
+          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">닫기</button>
+        </div>
+      </div>
+    `;
+  }
+
+  const checkIdPrefix = `linkQ_${sch.id}`;
+  const itemsHtml = candidates.map((q, idx) => {
+    const checked = currentLinkedIds.has(String(q.id)) ? 'checked' : '';
+    const dateInfo = q.scheduleDate ? ` (${q.scheduleDate})` : '';
+    const titleText = q.title || q.content.slice(0, 40);
+    return `
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.76rem; font-weight:700; padding:3px 4px; background:#fff; border:1px solid #ddd; cursor:pointer;">
+        <input type="checkbox" class="js-linker-q-cb" value="${escapeHtml(q.id)}" id="${escapeHtml(`${checkIdPrefix}_${idx}`)}" ${checked}>
+        <span style="overflow-wrap:anywhere;">Q. ${escapeHtml(titleText)}${escapeHtml(dateInfo)}</span>
+      </label>
+    `;
+  }).join('');
+
+  return `
+    <div id="inlineLinkerBox_${escapeHtml(sch.id)}" class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#eef6ff; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
+      <div style="font-size:0.76rem; font-weight:900; color:#0b5394;">하위 연결할 면접 질문 선택</div>
+      <div style="display:flex; flex-direction:column; gap:4px; max-height:170px; overflow-y:auto;">
+        ${itemsHtml}
+      </div>
+      <div class="row-actions" style="gap:6px; justify-content:flex-end;">
+        <button type="button" class="btn sm green" style="padding:3px 9px; font-size:0.72rem;" onclick="submitInlineQuestionLinks('${escapeHtml(sch.id)}', '${escapeHtml(occurrenceDate || sch.date)}', '${escapeHtml(computedRound || '')}')">연결 저장</button>
+        <button type="button" class="btn sm" style="padding:3px 9px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">취소</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderDayScheduleList() {
   const listEl = document.getElementById('dayScheduleList');
   if (!listEl) return;
@@ -599,6 +646,8 @@ function renderDayScheduleList() {
       : '';
 
     const linkedQuestions = getLinkedQuestionsForSchedule(sch);
+    const inlineLinkerHtml = buildInlineLinkerPanelHtml(sch, occ.occurrenceDate, occ.computedRound);
+
     const linkedHtml = `
       <div class="sch-linked-questions-box">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
@@ -611,6 +660,7 @@ function renderDayScheduleList() {
             <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.66rem;" onclick="unlinkQuestionFromSchedule('${escapeHtml(sch.id)}', '${escapeHtml(q.id)}')">해제</button>
           </div>
         `).join('') : '<span style="font-size:0.72rem; font-weight:700; color:#666;">이 일정에 연결된 질문이 아직 없습니다.</span>'}
+        ${inlineLinkerHtml}
       </div>
     `;
 
@@ -754,6 +804,9 @@ async function deleteScheduleById(schId) {
     if (AppState.editingScheduleId === schId) {
       startNewSchedule();
     }
+    if (AppState.linkingSchedule && String(AppState.linkingSchedule.scheduleId) === String(schId)) {
+      AppState.linkingSchedule = null;
+    }
     await refreshPostsOnly();
     refreshPostScheduleDropdown();
     renderCalendar();
@@ -762,38 +815,37 @@ async function deleteScheduleById(schId) {
   }
 }
 
-async function openScheduleQuestionLinker(scheduleId, occurrenceDate, roundLabel) {
-  const sch = (AppState.schedules || []).find(s => s.id === scheduleId);
+function openScheduleQuestionLinker(scheduleId, occurrenceDate, roundLabel) {
+  const sch = (AppState.schedules || []).find(s => String(s.id) === String(scheduleId));
   if (!sch) return;
 
-  const currentLinkedIds = new Set(getLinkedQuestionsForSchedule(sch).map(q => q.id));
-  const candidates = (AppState.posts || []).filter(p => String(p?.category || '').trim() === '질문');
-  if (!candidates.length) {
-    alert('연결할 수 있는 질문 게시물이 없습니다. 먼저 질문을 등록해 주세요.');
-    return;
+  if (AppState.linkingSchedule && String(AppState.linkingSchedule.scheduleId) === String(scheduleId)) {
+    AppState.linkingSchedule = null;
+  } else {
+    AppState.linkingSchedule = {
+      scheduleId: sch.id,
+      occurrenceDate: occurrenceDate || sch.date,
+      roundLabel: roundLabel || sch.roundLabel || ''
+    };
   }
+  renderDayScheduleList();
+}
 
-  const listText = candidates.map((q, idx) => {
-    const mark = currentLinkedIds.has(q.id) ? '[연결됨] ' : '';
-    const dateInfo = q.scheduleDate ? ` (${q.scheduleDate})` : '';
-    return `${idx + 1}. ${mark}${q.title || q.content.slice(0, 35)}${dateInfo}`;
-  }).join('\n');
+function cancelScheduleQuestionLinker() {
+  AppState.linkingSchedule = null;
+  renderDayScheduleList();
+}
 
-  const picked = prompt(
-    `[${sch.title}] 일정에 하위 질문으로 연결할 번호를 입력하세요 (쉼표로 여러 개 가능, 예: 1, 3):\n\n${listText}`
-  );
-  if (!picked) return;
+async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel) {
+  const sch = (AppState.schedules || []).find(s => String(s.id) === String(scheduleId));
+  if (!sch) return;
 
-  const indices = picked.split(',')
-    .map(s => Number(s.trim()) - 1)
-    .filter(n => n >= 0 && n < candidates.length);
+  const box = document.getElementById(`inlineLinkerBox_${CSS.escape(String(scheduleId))}`);
+  const checkedBoxes = box
+    ? Array.from(box.querySelectorAll('input.js-linker-q-cb:checked'))
+    : [];
+  const chosenIds = checkedBoxes.map(cb => String(cb.value));
 
-  if (!indices.length) {
-    alert('유효한 번호를 입력하지 않았습니다.');
-    return;
-  }
-
-  const chosenIds = indices.map(i => candidates[i].id);
   try {
     const res = await callStudyApi('linkQuestionsToSchedule', {
       scheduleId,
@@ -803,7 +855,10 @@ async function openScheduleQuestionLinker(scheduleId, occurrenceDate, roundLabel
     });
     if (res.linkedQuestionIds) {
       sch.linkedQuestionIds = res.linkedQuestionIds;
+    } else {
+      sch.linkedQuestionIds = chosenIds;
     }
+    AppState.linkingSchedule = null;
     await refreshPostsOnly();
     renderCalendar();
   } catch (err) {
@@ -838,6 +893,8 @@ window.editScheduleById = editScheduleById;
 window.handleSaveSchedule = handleSaveSchedule;
 window.deleteScheduleById = deleteScheduleById;
 window.openScheduleQuestionLinker = openScheduleQuestionLinker;
+window.cancelScheduleQuestionLinker = cancelScheduleQuestionLinker;
+window.submitInlineQuestionLinks = submitInlineQuestionLinks;
 window.unlinkQuestionFromSchedule = unlinkQuestionFromSchedule;
 window.syncScheduleDateFromSelect = syncScheduleDateFromSelect;
 window.refreshRoundDropdowns = refreshRoundDropdowns;
