@@ -6,7 +6,7 @@
   const LOCAL_CACHE_PREFIX = 'libteacher_cache_v2_';
   const MYBOX_FOLDER_PATH = '/study';
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
-  const API_TIMEOUT_MS = 12000;
+  const API_TIMEOUT_MS = 25000;
 
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
@@ -111,14 +111,14 @@
     }
   }
 
-  async function callGasApi(action, payload = {}, method = 'POST') {
+  async function callGasApi(action, payload = {}, method = 'POST', options = {}) {
     if (!isGasConfigured()) {
       return { ok: false, error: 'common.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
     }
 
     const s = getSession();
     const merged = Object.assign(
-      { action, token: (s && s.token) || '' },
+      { action, token: (payload && payload.token) || (s && s.token) || '' },
       payload || {}
     );
 
@@ -140,7 +140,11 @@
           redirect: 'follow',
           signal: controller ? controller.signal : undefined
         });
-        return await parseResponseJson(res);
+        const parsed = await parseResponseJson(res);
+        if (!parsed.ok && !options.silent) {
+          showNotice(parsed.error || '요청 처리에 실패했습니다.', 'error');
+        }
+        return parsed;
       }
 
       const res = await fetch(GAS_WEBAPP_URL, {
@@ -150,14 +154,22 @@
         redirect: 'follow',
         signal: controller ? controller.signal : undefined
       });
-      return await parseResponseJson(res);
+      const parsed = await parseResponseJson(res);
+      if (!parsed.ok && !options.silent) {
+        showNotice(parsed.error || '요청 처리에 실패했습니다.', 'error');
+      }
+      return parsed;
     } catch (err) {
       const isAbort = err && err.name === 'AbortError';
+      const errMsg = isAbort
+        ? '서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.'
+        : `네트워크 요청 실패: ${err && err.message ? err.message : String(err)}`;
+      if (!options.silent) {
+        showNotice(errMsg, 'error');
+      }
       return {
         ok: false,
-        error: isAbort
-          ? '서버 응답 시간이 초과되었습니다. 로컬 캐시 상태로 전환합니다.'
-          : `네트워크 요청 실패: ${err && err.message ? err.message : String(err)}`
+        error: errMsg
       };
     } finally {
       if (timerId) clearTimeout(timerId);
@@ -172,7 +184,7 @@
     const res = await callGasApi('login', {
       userId: cleanUserId,
       password: cleanPassword.trim()
-    }, 'POST');
+    }, 'POST', { silent: true });
 
     if (!res || !res.ok) {
       return { ok: false, error: (res && res.error) || '로그인에 실패했습니다.' };
@@ -197,7 +209,7 @@
   async function verifySessionWithServer() {
     const s = getSession();
     if (!s || !s.token) return { ok: false };
-    const res = await callGasApi('verifySession', { token: s.token }, 'POST');
+    const res = await callGasApi('verifySession', { token: s.token }, 'POST', { silent: true });
     if (!res || !res.ok) {
       clearSession();
       return { ok: false, error: res && res.error };
@@ -223,7 +235,7 @@
     const s = getSession();
     if (s && s.token && isGasConfigured()) {
       try {
-        await callGasApi('logout', { token: s.token }, 'POST');
+        await callGasApi('logout', { token: s.token }, 'POST', { silent: true });
       } catch (_) {}
     }
     clearSession();
@@ -238,7 +250,7 @@
   async function loadUserDataKey(dataKey) {
     const cached = readCache(dataKey, null);
     try {
-      const res = await callGasApi('loadUserData', { dataKey }, 'POST');
+      const res = await callGasApi('loadUserData', { dataKey }, 'POST', { silent: true });
       if (res && res.ok && res.items && res.items[dataKey]) {
         const val = res.items[dataKey].data;
         writeCache(dataKey, val);
@@ -263,7 +275,7 @@
   async function listPosts(category = 'ALL') {
     const cacheKey = getPostsCacheKey(category);
     const cachedPosts = readCache(cacheKey, null) || readCache('posts_ALL', []);
-    const res = await callGasApi('listPosts', { category }, 'POST');
+    const res = await callGasApi('listPosts', { category }, 'POST', { silent: true });
     if (res && res.ok) {
       const list = Array.isArray(res.posts) ? res.posts : (Array.isArray(res.items) ? res.items : []);
       writeCache(cacheKey, list);
@@ -289,11 +301,11 @@
     writeCache('posts_ALL', [localPost, ...(Array.isArray(allCached) ? allCached : [])]);
     broadcastSync('posts');
 
-    const res = await callGasApi('createPost', postPayload, 'POST');
+    const res = await callGasApi('createPost', postPayload, 'POST', { silent: true });
     if (res && res.ok) {
       showNotice('피드에 등록되고 동기화되었습니다.', 'success');
     } else {
-      showNotice('로컬에 먼저 저장되었습니다. 연결 상태를 확인해 주세요.', 'info');
+      showNotice((res && res.error) || '로컬에 먼저 저장되었습니다. 연결 상태를 확인해 주세요.', 'info');
     }
     return res && res.ok ? res : { ok: true, post: localPost, fromCache: true };
   }
@@ -307,10 +319,12 @@
     broadcastSync('posts');
     return callGasApi('addComment', commentPayload, 'POST');
   }
+
   async function updateComment(commentUpdatePayload) {
     broadcastSync('posts');
     return callGasApi('updateComment', commentUpdatePayload, 'POST');
   }
+
   async function deletePost(postId) {
     const allCached = readCache('posts_ALL', []);
     if (Array.isArray(allCached)) {
@@ -322,7 +336,7 @@
 
   async function listSchedules() {
     const cachedSchedules = readCache('schedules_ALL', []);
-    const res = await callGasApi('listSchedules', {}, 'POST');
+    const res = await callGasApi('listSchedules', {}, 'POST', { silent: true });
     if (res && res.ok) {
       const list = Array.isArray(res.schedules) ? res.schedules : (Array.isArray(res.items) ? res.items : []);
       writeCache('schedules_ALL', list);
@@ -340,7 +354,7 @@
     writeCache('schedules_ALL', next);
     broadcastSync('schedules');
 
-    const res = await callGasApi('saveSchedule', item, 'POST');
+    const res = await callGasApi('saveSchedule', item, 'POST', { silent: true });
     return res && res.ok ? res : { ok: true, schedule: item, fromCache: true };
   }
 
@@ -404,7 +418,7 @@
         isAnonymous: Boolean(meta.isAnonymous),
         category: meta.category || '스터디',
         slot: meta.slot || ''
-      }, 'POST');
+      }, 'POST', { silent: true });
 
       if (!res || !res.ok || !res.resourceId) {
         throw new Error((res && res.error) || '네이버 마이박스 파일 업로드에 실패했습니다.');
