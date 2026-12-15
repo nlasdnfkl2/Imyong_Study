@@ -3,6 +3,8 @@
 - 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
 - 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 질문-일정 하위 연결 관리
 - 질문 상태 분류 (답할 질문 / 지난 질문 / 예정된 질문)
+- 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분)
+- 타이머 버튼 스크롤 추종 & 세로로 긴 화면 상단 얇은 바(타이머 / 메모)
 - 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
    ========================================================================== */
 
@@ -224,6 +226,119 @@ async function callStudyApi(action, extraPayload = {}) {
   }
   return data;
 }
+
+/* ==========================================================================
+   답변 작성 TEXTAREA 자동 높이 확장 (마지막 줄 + 여백 1줄 + 여유분)
+   ========================================================================== */
+
+function isAnswerTextarea(el) {
+  if (!el || el.tagName !== 'TEXTAREA') return false;
+  if (el.dataset.noAutoExpand === '1') return false;
+  const meta = [
+    el.id || '',
+    el.name || '',
+    el.className || '',
+    el.getAttribute('placeholder') || '',
+    el.getAttribute('aria-label') || ''
+  ].join(' ').toLowerCase();
+
+  return (
+    meta.includes('answer') ||
+    meta.includes('reply') ||
+    meta.includes('답변') ||
+    meta.includes('q_answer') ||
+    meta.includes('qanswer')
+  );
+}
+
+function autoExpandTextarea(el) {
+  if (!isAnswerTextarea(el)) return;
+  const computed = window.getComputedStyle(el);
+  const fontSize = parseFloat(computed.fontSize) || 15;
+  const parsedLineHeight = parseFloat(computed.lineHeight);
+  const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : fontSize * 1.45;
+  const paddingTop = parseFloat(computed.paddingTop) || 0;
+  const paddingBottom = parseFloat(computed.paddingBottom) || 0;
+  const borderTop = parseFloat(computed.borderTopWidth) || 0;
+  const borderBottom = parseFloat(computed.borderBottomWidth) || 0;
+  const chromeHeight = paddingTop + paddingBottom + borderTop + borderBottom;
+
+  const minRows = Math.max(2, Number(el.dataset.minRows || el.rows || 3));
+  const minHeight = Math.round(minRows * lineHeight + chromeHeight);
+
+  // 여백 1줄 + 조금 더 남는 여유 공간(0.35줄)
+  const extraBuffer = Math.round(lineHeight * 1.35);
+
+  el.style.height = 'auto';
+  const contentHeight = el.scrollHeight;
+  const targetHeight = Math.max(minHeight, contentHeight + extraBuffer);
+  el.style.height = `${targetHeight}px`;
+  el.style.overflowY = 'hidden';
+}
+
+function expandAllAnswerTextareas() {
+  document.querySelectorAll('textarea').forEach(ta => {
+    if (isAnswerTextarea(ta)) {
+      autoExpandTextarea(ta);
+    }
+  });
+}
+
+function initAutoExpandTextareas() {
+  expandAllAnswerTextareas();
+
+  document.addEventListener('input', event => {
+    const target = event.target;
+    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
+      autoExpandTextarea(target);
+    }
+  }, true);
+
+  document.addEventListener('change', event => {
+    const target = event.target;
+    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
+      autoExpandTextarea(target);
+    }
+  }, true);
+
+  document.addEventListener('focusin', event => {
+    const target = event.target;
+    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
+      autoExpandTextarea(target);
+    }
+  }, true);
+
+  const observer = new MutationObserver(mutations => {
+    let needsExpand = false;
+    for (const m of mutations) {
+      if (m.type === 'childList' && (m.addedNodes.length || m.removedNodes.length)) {
+        needsExpand = true;
+        break;
+      }
+      if (m.type === 'attributes' && m.target?.tagName === 'TEXTAREA') {
+        needsExpand = true;
+        break;
+      }
+    }
+    if (needsExpand) {
+      requestAnimationFrame(expandAllAnswerTextareas);
+    }
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['style', 'class', 'hidden']
+  });
+
+  window.addEventListener('resize', () => {
+    requestAnimationFrame(expandAllAnswerTextareas);
+  }, { passive: true });
+}
+
+window.autoExpandTextarea = autoExpandTextarea;
+window.expandAllAnswerTextareas = expandAllAnswerTextareas;
 
 /* ==========================================================================
    세션 확인 및 비밀번호 변경 모달
@@ -517,7 +632,6 @@ function classifyQuestionStatus(question, todayOverride = '') {
   const linkedSchId = getLinkedScheduleIdForQuestion(question);
   const targetDate = resolveQuestionTargetDate(question);
 
-  // 1. 미배정되었거나 연결된 날짜가 없는 경우 -> 예정된 질문
   if (!linkedSchId && !targetDate) {
     return 'scheduled';
   }
@@ -525,17 +639,14 @@ function classifyQuestionStatus(question, todayOverride = '') {
     return 'scheduled';
   }
 
-  // 2. 연결된 스터디 날짜와 현재(오늘) 사이에 다른 스터디가 하나 이상 있는 경우 -> 예정된 질문
   if (compareIsoDate(todayStr, targetDate) < 0 && hasStudyBetweenDates(todayStr, targetDate)) {
     return 'scheduled';
   }
 
-  // 3. 기간 당일~ (today >= targetDate) -> 지난 질문
   if (compareIsoDate(todayStr, targetDate) >= 0) {
     return 'past';
   }
 
-  // 4. 기간 전날까지 (today < targetDate) -> 답할 질문
   return 'answerable';
 }
 
@@ -1019,10 +1130,119 @@ window.syncScheduleDateFromSelect = syncScheduleDateFromSelect;
 window.refreshRoundDropdowns = refreshRoundDropdowns;
 
 /* ==========================================================================
-   뷰 전환 & 점프 내비게이션 & 우측 메모 스크롤 추종
+   뷰 전환 & 점프 내비게이션 & 우측 메모/타이머 스크롤 추종 & 세로 상단 바
    ========================================================================== */
 
 const VIEW_IDS = ['view-feed', 'view-feedonly', 'view-questions', 'view-myfeedback', 'view-timer'];
+
+function isPortraitLongScreen() {
+  return window.innerHeight > window.innerWidth * 1.15 || window.innerWidth <= 768;
+}
+
+function getTimerFollowButtons() {
+  const selectors = [
+    '.nav-card-btn[data-view="timer"]',
+    '[data-action="open-timer"]',
+    '[data-open-timer]',
+    '#timerFloatingBtn',
+    '#floatingTimerBtn',
+    '#openTimerBtn',
+    '.timer-floating-btn',
+    '.floating-timer-btn',
+    '.timer-fab'
+  ];
+  const found = new Set();
+  selectors.forEach(sel => {
+    document.querySelectorAll(sel).forEach(el => {
+      if (!el.closest('#portraitTopUtilityBar')) {
+        found.add(el);
+      }
+    });
+  });
+
+  document.querySelectorAll('button, a').forEach(el => {
+    if (el.closest('#portraitTopUtilityBar') || el.closest('#memoFloatingCol')) return;
+    const txt = (el.textContent || '').trim();
+    const idOrCls = `${el.id || ''} ${el.className || ''}`.toLowerCase();
+    if ((txt === '타이머' || txt.includes('타이머')) && (idOrCls.includes('float') || idOrCls.includes('fab') || idOrCls.includes('sticky') || idOrCls.includes('quick'))) {
+      found.add(el);
+    }
+  });
+
+  return Array.from(found);
+}
+
+function focusMemoSection() {
+  const memoCol = document.getElementById('memoFloatingCol');
+  const memoTarget = memoCol || document.querySelector('.memo-panel, #memoList, #tempMemoList');
+  if (memoTarget) {
+    memoTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const input = memoTarget.querySelector('textarea, input[type="text"]');
+    if (input) {
+      setTimeout(() => input.focus({ preventScroll: true }), 220);
+    }
+  }
+}
+
+window.focusMemoSection = focusMemoSection;
+
+function ensurePortraitTopUtilityBar() {
+  let bar = document.getElementById('portraitTopUtilityBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'portraitTopUtilityBar';
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', '타이머 및 메모 빠른 바');
+    bar.style.cssText = [
+      'position:fixed',
+      'top:0',
+      'left:0',
+      'right:0',
+      'height:40px',
+      'z-index:950',
+      'display:none',
+      'align-items:center',
+      'justify-content:center',
+      'gap:8px',
+      'padding:4px 10px',
+      'background:rgba(255,255,255,0.96)',
+      'backdrop-filter:blur(8px)',
+      'border-bottom:2px solid var(--black, #111)',
+      'box-sizing:border-box'
+    ].join(';');
+
+    bar.innerHTML = `
+      <button type="button" id="portraitBarTimerBtn" class="btn sm" style="height:30px; padding:0 12px; font-size:0.78rem; font-weight:900; display:inline-flex; align-items:center; gap:5px;">
+        <span>타이머</span>
+      </button>
+      <span style="width:1px; height:16px; background:rgba(0,0,0,0.2);"></span>
+      <button type="button" id="portraitBarMemoBtn" class="btn sm" style="height:30px; padding:0 12px; font-size:0.78rem; font-weight:900; display:inline-flex; align-items:center; gap:5px;">
+        <span>메모</span>
+      </button>
+    `;
+
+    document.body.prepend(bar);
+
+    bar.querySelector('#portraitBarTimerBtn')?.addEventListener('click', () => {
+      const navBtn = document.querySelector('.nav-card-btn[data-view="timer"]');
+      switchView('timer', navBtn);
+    });
+
+    bar.querySelector('#portraitBarMemoBtn')?.addEventListener('click', () => {
+      focusMemoSection();
+    });
+  }
+
+  const showBar = isPortraitLongScreen();
+  bar.style.display = showBar ? 'flex' : 'none';
+  document.body.classList.toggle('has-portrait-top-bar', showBar);
+  document.body.style.paddingTop = showBar ? '44px' : '';
+
+  const timerBtn = bar.querySelector('#portraitBarTimerBtn');
+  if (timerBtn) {
+    timerBtn.classList.toggle('is-active', AppState.activeView === 'timer');
+  }
+}
 
 function switchView(viewName, triggerBtn = null) {
   AppState.activeView = viewName;
@@ -1044,6 +1264,11 @@ function switchView(viewName, triggerBtn = null) {
     triggerBtn.classList.add('is-active');
   }
 
+  const portraitTimerBtn = document.getElementById('portraitBarTimerBtn');
+  if (portraitTimerBtn) {
+    portraitTimerBtn.classList.toggle('is-active', viewName === 'timer');
+  }
+
   if (viewName === 'feed') {
     window.renderFeed?.();
   } else if (viewName === 'feedonly') {
@@ -1055,6 +1280,8 @@ function switchView(viewName, triggerBtn = null) {
   } else if (viewName === 'timer') {
     window.renderClockDisplay?.();
   }
+
+  requestAnimationFrame(expandAllAnswerTextareas);
 }
 
 function jumpToPost(postId, preferredView = null) {
@@ -1086,28 +1313,53 @@ function jumpToPost(postId, preferredView = null) {
 function initFloatingMemoColumn() {
   const col = document.getElementById('memoFloatingCol');
   const grid = document.getElementById('workspaceGrid');
-  if (!col || !grid) return;
+  ensurePortraitTopUtilityBar();
 
   const updateFollow = () => {
-    if (window.innerWidth <= 980) {
-      col.style.transform = 'none';
-      col.classList.remove('is-following');
+    ensurePortraitTopUtilityBar();
+
+    const timerBtns = getTimerFollowButtons();
+    const topBarOffset = isPortraitLongScreen() ? 46 : 18;
+
+    if (!col || !grid || window.innerWidth <= 980) {
+      if (col) {
+        col.style.transform = 'none';
+        col.classList.remove('is-following');
+      }
+      timerBtns.forEach(btn => {
+        if (!btn.closest('#memoFloatingCol')) {
+          btn.style.transform = 'none';
+          btn.classList.remove('is-following');
+        }
+      });
       return;
     }
+
     const gridRect = grid.getBoundingClientRect();
     const colHeight = col.offsetHeight;
     const gridHeight = grid.offsetHeight;
-    if (gridHeight <= colHeight + 24) {
-      col.style.transform = 'translateY(0px)';
-      col.classList.remove('is-following');
-      return;
+
+    let clamped = 0;
+    if (gridHeight > colHeight + 24) {
+      const rawShift = Math.max(0, -gridRect.top + topBarOffset);
+      const maxShift = Math.max(0, gridHeight - colHeight);
+      clamped = Math.min(rawShift, maxShift);
     }
-    const topOffset = 18;
-    const rawShift = Math.max(0, -gridRect.top + topOffset);
-    const maxShift = Math.max(0, gridHeight - colHeight);
-    const clamped = Math.min(rawShift, maxShift);
+
     col.style.transform = `translateY(${clamped}px)`;
     col.classList.toggle('is-following', clamped > 4);
+
+    timerBtns.forEach(btn => {
+      if (btn.closest('#memoFloatingCol')) return;
+      const btnRect = btn.getBoundingClientRect();
+      const parentContainer = btn.offsetParent || grid;
+      const parentRect = parentContainer.getBoundingClientRect();
+      const maxBtnShift = Math.max(0, parentRect.height - btnRect.height);
+      const rawBtnShift = Math.max(0, -parentRect.top + topBarOffset);
+      const btnClamped = Math.min(rawBtnShift, maxBtnShift);
+      btn.style.transform = `translateY(${btnClamped}px)`;
+      btn.classList.toggle('is-following', btnClamped > 4);
+    });
   };
 
   window.addEventListener('scroll', updateFollow, { passive: true });
@@ -1219,6 +1471,7 @@ function applyCachedSnapshotToUi() {
     window.renderMemos?.();
     window.renderTempMemos?.();
     window.updateUnansweredBadge?.();
+    requestAnimationFrame(expandAllAnswerTextareas);
   }
   return renderedAny;
 }
@@ -1391,6 +1644,7 @@ async function refreshAllData(showOverlay = false) {
       window.renderMemos?.();
       window.renderTempMemos?.();
       window.updateUnansweredBadge?.();
+      requestAnimationFrame(expandAllAnswerTextareas);
     } catch (err) {
       console.error('데이터 로딩 오류:', err);
       if (!hasCachedUi) {
@@ -1415,6 +1669,7 @@ window.addEventListener('DOMContentLoaded', async function () {
   window.initMemberSplitSlots?.();
   window.initPostDropzone?.();
   initFloatingMemoColumn();
+  initAutoExpandTextareas();
 
   const hub = window.ImyongHub;
   const cachedSession = hub?.getSession?.() || null;
@@ -1438,5 +1693,6 @@ window.addEventListener('DOMContentLoaded', async function () {
     ]);
   } finally {
     setLoadingOverlay(false);
+    requestAnimationFrame(expandAllAnswerTextareas);
   }
 });
