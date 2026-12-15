@@ -1079,7 +1079,7 @@
     </div>
   </div>
 
-  <script src="common.js"></script>
+  <script src="common_2.js"></script>
   <script>
     const LOGIN_PAGE = 'index.html';
 
@@ -1118,16 +1118,14 @@
         handleStudyLogout('logout=1');
       };
 
-      if (typeof hub.requireSession === 'function') {
-        hub.requireSession = function () {
-          const s = typeof hub.getSession === 'function' ? hub.getSession() : null;
-          if (!s || (!s.token && !s.userId)) {
-            window.location.replace(`${LOGIN_PAGE}?needLogin=1`);
-            return null;
-          }
-          return s;
-        };
-      }
+      hub.requireSession = function () {
+        const s = typeof hub.getSession === 'function' ? hub.getSession() : null;
+        if (!s || (!s.token && !s.userId)) {
+          window.location.replace(`${LOGIN_PAGE}?needLogin=1`);
+          return null;
+        }
+        return s;
+      };
 
       if (typeof hub.getSession === 'function') {
         const activeSession = hub.getSession();
@@ -1137,9 +1135,9 @@
       }
     })();
   </script>
-  <script src="study-app-core.js"></script>
-  <script src="study-app-feed.js"></script>
-  <script src="study-app-questions-media.js"></script>
+  <script src="study-app-core_2.js"></script>
+  <script src="study-app-feed_2.js"></script>
+  <script src="study-app-questions-media_2.js"></script>
   <script>
     function getLocalTodayIso() {
       const d = new Date();
