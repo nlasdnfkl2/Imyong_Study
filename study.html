@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>사서교사 임용 2차 스터디 아카이브</title>
+  <title>사서교사 임용 2차 스터디 아카이브 // Imyong_Study</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <style>
@@ -221,66 +221,6 @@
       color: var(--ok-color);
     }
 
-    /* Login Screen */
-    .login-screen {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-    }
-
-    .login-box {
-      width: 100%;
-      max-width: 420px;
-      background-color: var(--bg-card);
-      border: 1.5px solid var(--border-strong);
-      box-shadow: var(--shadow-hard);
-      padding: 32px 28px;
-    }
-
-    .login-kicker {
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--accent);
-      margin-bottom: 6px;
-    }
-
-    .login-title {
-      font-size: 22px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      margin-bottom: 8px;
-    }
-
-    .login-desc {
-      font-size: 13.5px;
-      color: var(--ink-secondary);
-      margin-bottom: 22px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--border-light);
-    }
-
-    .quick-members {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 16px;
-    }
-
-    .error-banner {
-      padding: 10px 12px;
-      background-color: var(--danger-soft);
-      border: 1px solid var(--danger-color);
-      color: var(--danger-color);
-      font-size: 13px;
-      font-weight: 600;
-      margin-bottom: 14px;
-    }
-
     /* App Layout */
     .app-header {
       position: sticky;
@@ -305,6 +245,7 @@
       display: flex;
       align-items: baseline;
       gap: 12px;
+      flex-wrap: wrap;
     }
 
     .brand-title {
@@ -977,56 +918,21 @@
   </style>
 </head>
 <body>
-  <!-- 1. 로그인 화면 -->
-  <section id="loginView" class="login-screen">
-    <div class="login-box">
-      <div class="login-kicker">IMYONG 2ND STAGE ARCHIVE</div>
-      <h1 class="login-title">사서교사 임용 2차 스터디</h1>
-      <p class="login-desc">스터디 회차 일정, 기출·예상 질문 뱅크, 면접·수업실연 피드백 및 마이박스 자료실을 통합 관리합니다.</p>
-
-      <div id="loginError" class="error-banner hidden"></div>
-
-      <div class="field-group">
-        <span class="field-label">스터디원 빠른 선택</span>
-        <div class="quick-members" id="quickMemberBtns">
-          <button type="button" class="btn btn-xs" data-member="양승민">양승민</button>
-          <button type="button" class="btn btn-xs" data-member="박은정">박은정</button>
-          <button type="button" class="btn btn-xs" data-member="이인혜">이인혜</button>
-          <button type="button" class="btn btn-xs" data-member="문태양">문태양</button>
-        </div>
-      </div>
-
-      <form id="loginForm">
-        <div class="field-group">
-          <label class="field-label" for="loginUserId">아이디 (이름)</label>
-          <input id="loginUserId" class="input" type="text" placeholder="예: 문태양" required autocomplete="username" />
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="loginPassword">비밀번호</label>
-          <input id="loginPassword" class="input" type="password" placeholder="비밀번호 입력" required autocomplete="current-password" />
-        </div>
-        <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="width:100%; padding:10px;">로그인</button>
-      </form>
-
-      <div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border-light); display:flex; justify-content:space-between; align-items:center;">
-        <span class="field-hint" id="apiEndpointStatus">서버 연결 확인 중</span>
-        <button type="button" class="btn btn-xs" id="openApiConfigBtn">서버 URL 설정</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- 2. 메인 애플리케이션 -->
-  <div id="appView" class="hidden">
+  <!-- 메인 애플리케이션 워크스페이스 -->
+  <div id="appView">
     <header class="app-header">
       <div class="header-inner">
         <div class="brand-area">
           <span class="brand-title">사서교사 임용 2차 스터디</span>
           <span class="brand-sub">MYBOX · SHEETS SYNC</span>
+          <span class="field-hint" id="apiEndpointStatus">서버 연결 확인 중</span>
         </div>
         <div class="user-controls">
           <span class="user-chip" id="currentUserBadge">로그인 사용자</span>
           <button type="button" class="btn btn-sm" id="refreshAllBtn">새로고침</button>
+          <button type="button" class="btn btn-sm" id="openApiConfigBtn">서버 URL 설정</button>
           <button type="button" class="btn btn-sm" id="openPwModalBtn">비밀번호 변경</button>
+          <button type="button" class="btn btn-sm" onclick="window.location.href='myeonjeob_login.html'">면접 연습</button>
           <button type="button" class="btn btn-sm" id="logoutBtn">로그아웃</button>
         </div>
       </div>
@@ -1407,6 +1313,77 @@
   </div>
 
   <div id="toastContainer" class="toast-container"></div>
+
+  <script src="common.js"></script>
+  <script>
+    (function bootstrapStudyWorkspace() {
+      const LOGIN_PAGE = 'index.html';
+      const HUB_PAGE = 'study.html';
+      const hub = window.ImyongHub;
+
+      if (hub) {
+        hub.loginPage = LOGIN_PAGE;
+        hub.hubPage = HUB_PAGE;
+      }
+
+      // 1. 로그인 세션 확인 — 비로그인 시 index.html 로그인 페이지로 즉시 이동
+      const session = hub && typeof hub.getSession === 'function' ? hub.getSession() : null;
+      if (!session || (!session.token && !session.userId)) {
+        window.location.replace(`${LOGIN_PAGE}?needLogin=1`);
+        return;
+      }
+
+      // 2. 상단 사용자 표시선반영
+      const badge = document.getElementById('currentUserBadge');
+      if (badge) {
+        const displayName = session.name || session.userName || session.userId || '스터디원';
+        badge.textContent = displayName;
+      }
+
+      // 3. 초기 비밀번호 변경 권고 처리 (?forcePw=1 또는 sessionStorage.imyong_force_pw)
+      const params = new URLSearchParams(window.location.search);
+      const forcePw = params.get('forcePw') === '1' || sessionStorage.getItem('imyong_force_pw') === '1';
+      if (forcePw) {
+        const noticeArea = document.getElementById('noticeArea');
+        if (noticeArea) {
+          noticeArea.classList.remove('hidden');
+          noticeArea.innerHTML = `
+            <div class="notice-box">
+              <span>초기 비밀번호로 로그인되었습니다. 보안을 위해 새 비밀번호로 변경해 주세요.</span>
+              <button type="button" class="btn btn-xs btn-primary" id="noticeChangePwBtn">지금 변경</button>
+            </div>
+          `;
+          document.getElementById('noticeChangePwBtn')?.addEventListener('click', () => {
+            document.getElementById('passwordModal')?.classList.remove('hidden');
+          });
+        }
+
+        const lastPw = sessionStorage.getItem('imyong_last_pw');
+        const currentPwInput = document.getElementById('currentPwInput');
+        if (lastPw && currentPwInput && !currentPwInput.value) {
+          currentPwInput.value = lastPw;
+        }
+        document.getElementById('passwordModal')?.classList.remove('hidden');
+      }
+
+      // 4. 로그아웃 버튼 연동 — 세션 정리 후 index.html?logout=1 이동
+      const logoutBtn = document.getElementById('logoutBtn');
+      if (logoutBtn) {
+        logoutBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          try {
+            sessionStorage.removeItem('imyong_last_pw');
+            sessionStorage.removeItem('imyong_force_pw');
+          } catch (_) {}
+          if (hub && typeof hub.logout === 'function') {
+            hub.logout(`${LOGIN_PAGE}?logout=1`);
+          } else {
+            window.location.href = `${LOGIN_PAGE}?logout=1`;
+          }
+        }, true);
+      }
+    })();
+  </script>
   <script src="study-app.js"></script>
 </body>
 </html>
