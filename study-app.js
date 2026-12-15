@@ -147,7 +147,7 @@ function ensureValidCalendarState() {
 }
 
 /* ==================== 질문-일정 다 대 1(N:1) 연결 & 연결 일정 회차 연동 ==================== */
-function getScheduleLinkedQuestionIds(sch) {
+function getScheduleLinkedQuestionIds(sch, targetDate = '') {
   if (!sch) return [];
   const ids = new Set();
   if (Array.isArray(sch.linkedQuestionIds)) {
@@ -155,7 +155,21 @@ function getScheduleLinkedQuestionIds(sch) {
   }
   if (sch.questionId) ids.add(String(sch.questionId).trim());
   if (sch.sourceQuestionId) ids.add(String(sch.sourceQuestionId).trim());
-  return Array.from(ids);
+
+  const allIds = Array.from(ids);
+  if (!targetDate) return allIds;
+
+  const isRecurring = Array.isArray(sch.repeatDays) && sch.repeatDays.length > 0;
+  const dateMap = (sch.linkedQuestionDates && typeof sch.linkedQuestionDates === 'object')
+    ? sch.linkedQuestionDates
+    : null;
+
+  if (!isRecurring || !dateMap) return allIds;
+
+  return allIds.filter((qId) => {
+    const mappedDate = String(dateMap[qId] || sch.date || '').trim();
+    return !mappedDate || mappedDate === targetDate;
+  });
 }
 
 /* 캘린더/일정 목록에 표시되는 실제 일정 목록 (별도 '질문' 전용 일정 카드는 목록에서 제외) */
@@ -204,7 +218,11 @@ function getLinkedScheduleForQuestionPost(post) {
 function getLinkedScheduleRoundForPost(post) {
   if (!post) return '';
   const linkedSch = getLinkedScheduleForQuestionPost(post);
-  const schDate = String(post.scheduleDate || linkedSch?.date || selectedDateStr || '').trim();
+  const qId = String(post.id || '').trim();
+  const mappedDate = (qId && linkedSch?.linkedQuestionDates && linkedSch.linkedQuestionDates[qId])
+    ? String(linkedSch.linkedQuestionDates[qId]).trim()
+    : '';
+  const schDate = String(post.scheduleDate || mappedDate || linkedSch?.date || selectedDateStr || '').trim();
 
   if (linkedSch) {
     return getScheduleRoundForDate(linkedSch, schDate) || linkedSch.roundLabel || '';
@@ -240,7 +258,11 @@ function extractYmdFromText(raw) {
 
 function getQuestionReferenceDate(post) {
   const linkedSch = getLinkedScheduleForQuestionPost(post);
-  const schDate = extractYmdFromText(post?.scheduleDate) || extractYmdFromText(linkedSch?.date);
+  const qId = String(post?.id || '').trim();
+  const mappedDate = (qId && linkedSch?.linkedQuestionDates && linkedSch.linkedQuestionDates[qId])
+    ? extractYmdFromText(linkedSch.linkedQuestionDates[qId])
+    : '';
+  const schDate = extractYmdFromText(post?.scheduleDate) || mappedDate || extractYmdFromText(linkedSch?.date);
   if (schDate) return schDate;
   return extractYmdFromText(post?.createdAt) || hub.toDateYmd(new Date());
 }
@@ -454,7 +476,7 @@ function selectAllBulkQuestions(selectAll) {
   renderMultiQuestionPickerList();
 }
 
-/* 여러 질문 -> 대상 날짜의 기존 일정 1개에 다 대 1(N:1) 연결 (질문 묶음 일정/전문 덤프 생성 안 함) */
+/* 여러 질문 -> 대상 날짜의 기존 일정 1개에 다 대 1(N:1) 연결 (Code.gs linkScheduleQuestions 우선 사용 + saveSchedule 폴백) */
 async function linkQuestionsToDateSchedule(postsToAdd, targetDate) {
   const validPosts = (Array.isArray(postsToAdd) ? postsToAdd : []).filter((p) => p && !isQuestionAlreadyLinkedToSchedule(p));
   if (!validPosts.length) return { scheduleId: '', roundLabel: '', count: 0 };
@@ -467,20 +489,57 @@ async function linkQuestionsToDateSchedule(postsToAdd, targetDate) {
 
   const newPostIds = validPosts.map((p) => String(p.id));
   const mergedIds = Array.from(new Set([...getScheduleLinkedQuestionIds(targetSch), ...newPostIds]));
+  const nextDateMap = Object.assign(
+    {},
+    (targetSch.linkedQuestionDates && typeof targetSch.linkedQuestionDates === 'object') ? targetSch.linkedQuestionDates : {}
+  );
+  newPostIds.forEach((qid) => { nextDateMap[qid] = targetDate; });
   const scheduleRound = getScheduleRoundForDate(targetSch, targetDate) || targetSch.roundLabel || '';
 
-  const updatedPayload = Object.assign({}, targetSch, {
-    id: targetSch.id,
-    linkedQuestionIds: mergedIds
-  });
-
   if (hub.isGasConfigured()) {
-    const res = await hub.saveSchedule(updatedPayload);
-    if (!res?.ok) throw new Error(res?.error || '일정 연결에 실패했습니다.');
+    let linkedVia dedicated = false;
+    if (typeof hub.callGasApi === 'function') {
+      try {
+        const linkRes = await hub.callGasApi('linkScheduleQuestions', {
+          token: session?.token || '',
+          scheduleId: targetSch.id,
+          scheduleDate: targetDate,
+          roundLabel: scheduleRound,
+          postIds: newPostIds
+        }, 'POST');
+        if (linkRes?.ok) {
+          linkedViaDedicated = true;
+        } else if (linkRes && linkRes.ok === false && !/unknown action|unsupported|not found/i.test(String(linkRes.error || ''))) {
+          throw new Error(linkRes.error || '일정 연결에 실패했습니다.');
+        }
+      } catch (apiErr) {
+        if (!/unknown action|unsupported|not found/i.test(String(apiErr?.message || ''))) {
+          throw apiErr;
+        }
+      }
+    }
+
+    if (!linkedViaDedicated) {
+      const updatedPayload = Object.assign({}, targetSch, {
+        id: targetSch.id,
+        linkedQuestionIds: mergedIds,
+        linkedQuestionDates: nextDateMap
+      });
+      const res = await hub.saveSchedule(updatedPayload);
+      if (!res?.ok) throw new Error(res?.error || '일정 연결에 실패했습니다.');
+    }
   } else {
     const idx = schedules.findIndex((s) => String(s.id) === String(targetSch.id));
-    if (idx >= 0) schedules[idx] = Object.assign({}, schedules[idx], updatedPayload);
+    if (idx >= 0) {
+      schedules[idx] = Object.assign({}, schedules[idx], {
+        linkedQuestionIds: mergedIds,
+        linkedQuestionDates: nextDateMap
+      });
+    }
   }
+
+  targetSch.linkedQuestionIds = mergedIds;
+  targetSch.linkedQuestionDates = nextDateMap;
 
   validPosts.forEach((p) => {
     p.scheduleId = targetSch.id;
@@ -489,6 +548,94 @@ async function linkQuestionsToDateSchedule(postsToAdd, targetDate) {
   });
 
   return { scheduleId: targetSch.id, roundLabel: scheduleRound, count: validPosts.length };
+}
+
+async function unlinkQuestionFromSchedule(scheduleId, postId) {
+  if (isUiDemoUser()) {
+    return hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+  }
+  const sch = schedules.find((s) => String(s.id) === String(scheduleId));
+  const post = sheetPosts.find((p) => String(p.id) === String(postId));
+
+  try {
+    if (hub.isGasConfigured()) {
+      let unlinkedViaDedicated = false;
+      if (typeof hub.callGasApi === 'function') {
+        try {
+          const res = await hub.callGasApi('unlinkScheduleQuestion', {
+            token: session?.token || '',
+            scheduleId,
+            postId
+          }, 'POST');
+          if (res?.ok) {
+            unlinkedViaDedicated = true;
+          } else if (res && res.ok === false && !/unknown action|unsupported|not found/i.test(String(res.error || ''))) {
+            throw new Error(res.error || '질문 연동 해제에 실패했습니다.');
+          }
+        } catch (apiErr) {
+          if (!/unknown action|unsupported|not found/i.test(String(apiErr?.message || ''))) {
+            throw apiErr;
+          }
+        }
+      }
+
+      if (!unlinkedViaDedicated && sch) {
+        const nextIds = getScheduleLinkedQuestionIds(sch).filter((id) => id !== String(postId));
+        const nextDateMap = Object.assign({}, sch.linkedQuestionDates || {});
+        delete nextDateMap[String(postId)];
+        const saveRes = await hub.saveSchedule(Object.assign({}, sch, {
+          id: sch.id,
+          linkedQuestionIds: nextIds,
+          linkedQuestionDates: nextDateMap
+        }));
+        if (!saveRes?.ok) throw new Error(saveRes?.error || '질문 연동 해제에 실패했습니다.');
+      }
+    }
+
+    if (sch) {
+      sch.linkedQuestionIds = getScheduleLinkedQuestionIds(sch).filter((id) => id !== String(postId));
+      if (sch.linkedQuestionDates && typeof sch.linkedQuestionDates === 'object') {
+        delete sch.linkedQuestionDates[String(postId)];
+      }
+    }
+    if (post) {
+      post.scheduleId = '';
+      post.scheduleDate = '';
+      post.sessionRound = '';
+    }
+
+    if (hub.isGasConfigured()) {
+      await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet()]);
+    } else {
+      refreshRoundDropdowns(true);
+      renderCalendar();
+      populatePostScheduleSelect();
+      renderAllPostViews();
+    }
+    hub.showNotice('일정에서 질문 연결이 해제되었습니다.', 'ok');
+  } catch (err) {
+    hub.showNotice(err?.message || '질문 연결 해제 중 오류가 발생했습니다.', 'err');
+  }
+}
+
+function jumpToLinkedQuestionCard(postId) {
+  const qNavBtn = document.querySelector('.nav-card-btn[data-view="questions"]');
+  switchView('questions', qNavBtn);
+  if (isUiDemoUser()) {
+    hub.showNotice(UI_DEMO_RESTRICTION_MSG, 'err');
+    return;
+  }
+  questionViewFilterMode = 'all';
+  renderQuestionsOnly();
+  setTimeout(() => {
+    const scope = document.getElementById('questionsOnlyList') || document;
+    const card = scope.querySelector(`#post_card_${CSS.escape(String(postId))}`);
+    if (!card) return;
+    document.querySelectorAll('.post-card.is-jump-target').forEach((el) => el.classList.remove('is-jump-target'));
+    card.classList.add('is-jump-target');
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => card.classList.remove('is-jump-target'), 2200);
+  }, 60);
 }
 
 async function handleQuickAddQuestionToSchedule() {
@@ -517,13 +664,13 @@ async function handleQuickAddQuestionToSchedule() {
     highlightedScheduleId = scheduleId || '';
     if (sel) sel.value = '';
     if (hub.isGasConfigured()) {
-      await loadSchedulesFromSheet();
+      await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet()]);
     } else {
       refreshRoundDropdowns(true);
       renderCalendar();
       populatePostScheduleSelect();
+      renderAllPostViews();
     }
-    renderAllPostViews();
     hub.showNotice(`질문이 ${targetDate} 일정${roundLabel ? `(${roundLabel})` : ''}에 연결되었습니다.`, 'ok');
   } catch (err) {
     hub.showNotice(err?.message || '질문 일정 연결 중 오류가 발생했습니다.', 'err');
@@ -552,13 +699,13 @@ async function handleBulkAddQuestionsToSchedule() {
     selectedBulkQuestionIds.clear();
     multiQuestionPickerOpen = false;
     if (hub.isGasConfigured()) {
-      await loadSchedulesFromSheet();
+      await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet()]);
     } else {
       refreshRoundDropdowns(true);
       renderCalendar();
       populatePostScheduleSelect();
+      renderAllPostViews();
     }
-    renderAllPostViews();
     hub.showNotice(`질문 ${count}개가 ${targetDate} 일정${roundLabel ? `(${roundLabel})` : ''}에 연결되었습니다.`, 'ok');
   } catch (err) {
     hub.showNotice(err?.message || '여러 질문 일정 연결 중 오류가 발생했습니다.', 'err');
@@ -1460,7 +1607,11 @@ async function handleChangePassword(e) {
 
   const btn = document.getElementById('pwChangeSubmitBtn');
   btn.disabled = true;
-  const res = await hub.callGasApi('changeMyPassword', { currentPassword, newPassword }, 'POST');
+  const res = await hub.callGasApi('changeMyPassword', {
+    token: session?.token || '',
+    currentPassword,
+    newPassword
+  }, 'POST');
   btn.disabled = false;
   if (!res?.ok) return hub.showNotice(res?.error || '비밀번호 변경에 실패했습니다.', 'err');
 
@@ -1623,14 +1774,33 @@ function renderDaySchedules() {
     const wdLabel = (s.repeatDays || []).map((idx) => wdNames[idx]).join(',');
     const occRound = getScheduleRoundForDate(s, selectedDateStr);
     const isHi = highlightedScheduleId && s.id === highlightedScheduleId;
-    const linkedCount = getScheduleLinkedQuestionIds(s).length;
+    const linkedIds = getScheduleLinkedQuestionIds(s, selectedDateStr);
+    const linkedPosts = linkedIds
+      .map((qid) => sheetPosts.find((p) => String(p.id) === String(qid)))
+      .filter(Boolean);
+
+    const linkedQuestionsHtml = linkedPosts.length
+      ? `<div style="display:flex; flex-direction:column; gap:4px; padding:6px 8px; border:1.5px solid #111; background:#fff;">
+          <div style="font-size:0.72rem; font-weight:900; color:#333;">연결된 면접 질문 (${linkedPosts.length})</div>
+          ${linkedPosts.map((qp) => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.76rem; padding:3px 5px; background:#f8fafc; border:1px solid #ddd;">
+              <button type="button" style="text-align:left; font-weight:800; color:#111; background:none; border:none; padding:0; cursor:pointer; overflow-wrap:anywhere;" onclick="jumpToLinkedQuestionCard('${hub.escapeHtml(qp.id)}')">
+                Q. ${hub.escapeHtml(formatQuestionOptionText(qp))}
+              </button>
+              <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.68rem; flex-shrink:0;" onclick="unlinkQuestionFromSchedule('${hub.escapeHtml(s.id)}', '${hub.escapeHtml(qp.id)}')">해제</button>
+            </div>
+          `).join('')}
+        </div>`
+      : '';
+
     return `
       <div class="sch-card ${isHi ? 'is-highlight' : ''}">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-          <div><span class="pill">${hub.escapeHtml(s.category)}</span>${occRound ? `<span class="pill round">${hub.escapeHtml(occRound)}</span>` : ''}${linkedCount > 0 ? `<span class="pill study">연결 질문 ${linkedCount}개</span>` : ''}<strong style="font-size:0.88rem; margin-left:4px;">${hub.escapeHtml(s.title)}</strong></div>
+          <div><span class="pill">${hub.escapeHtml(s.category)}</span>${occRound ? `<span class="pill round">${hub.escapeHtml(occRound)}</span>` : ''}${linkedIds.length > 0 ? `<span class="pill study">연결 질문 ${linkedIds.length}개</span>` : ''}<strong style="font-size:0.88rem; margin-left:4px;">${hub.escapeHtml(s.title)}</strong></div>
           <span style="font-size:0.72rem; font-weight:800;">${hub.escapeHtml(s.time || '')} · ${hub.escapeHtml(wdLabel ? `매주 ${wdLabel} 반복` : `단일(${s.date})`)}</span>
         </div>
         ${s.memo ? `<div style="font-size:0.78rem; font-weight:700; color:#333; white-space:pre-line;">${hub.escapeHtml(s.memo)}</div>` : ''}
+        ${linkedQuestionsHtml}
         <div class="row-actions">
           <button type="button" class="btn sm cyan" onclick="editSchedule('${s.id}')">편집</button>
           <button type="button" class="btn sm yellow" onclick="applyScheduleToPost('${s.id}', '${selectedDateStr}')">글쓰기에 연결</button>
@@ -1686,7 +1856,10 @@ async function handleSaveSchedule(e) {
     repeatDays,
     repeatEndDate: document.getElementById('schRepeatEnd').value.trim(),
     memo: document.getElementById('schMemo').value.trim(),
-    linkedQuestionIds: existingSch ? getScheduleLinkedQuestionIds(existingSch) : []
+    linkedQuestionIds: existingSch ? getScheduleLinkedQuestionIds(existingSch) : [],
+    linkedQuestionDates: (existingSch && existingSch.linkedQuestionDates && typeof existingSch.linkedQuestionDates === 'object')
+      ? existingSch.linkedQuestionDates
+      : {}
   });
   btn.disabled = false;
   if (!res?.ok) return hub.showNotice(res?.error || '일정 저장에 실패했습니다.', 'err');
@@ -1700,8 +1873,7 @@ async function deleteSchedule(schId) {
   const res = await hub.deleteSchedule(schId);
   if (!res?.ok) return hub.showNotice(res?.error || '일정 삭제에 실패했습니다.', 'err');
   hub.showNotice('일정이 삭제되었습니다.', 'ok');
-  await loadSchedulesFromSheet();
-  renderAllPostViews();
+  await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet()]);
 }
 
 async function loadSchedulesFromSheet() {
@@ -1934,9 +2106,12 @@ async function handleSaveQuestionEdit(postId) {
     if (hub.isGasConfigured() && typeof hub.callGasApi === 'function') {
       try {
         const res = await hub.callGasApi('updatePost', {
+          token: session?.token || '',
           postId: post.id,
           title: nextTitle,
           sessionRound: syncedRound,
+          scheduleId: post.scheduleId || '',
+          scheduleDate: post.scheduleDate || '',
           content: nextContent
         }, 'POST');
         if (res && res.ok === false) {
@@ -2229,7 +2404,11 @@ async function requestRemoteFileUrl(fileObj, fileId, fileName, fallbackUrl = '')
   if (targetFileId && hub.isGasConfigured()) {
     try {
       const apiRes = await hub.callGasApi('proxyMyboxDownloadUrl', {
-        fileId: targetFileId, resourceId: targetFileId, fileName: fileName || fileObj?.name || '', path: fileObj?.path || ''
+        token: session?.token || '',
+        fileId: targetFileId,
+        resourceId: targetFileId,
+        fileName: fileName || fileObj?.name || '',
+        path: fileObj?.path || ''
       }, 'POST');
       if (apiRes?.ok && apiRes.downloadUrl) return String(apiRes.downloadUrl).trim();
     } catch (_) {}
@@ -2252,8 +2431,9 @@ async function resolveFileSource(fileObj, fileId, fileName, fallbackUrl = '') {
     mp4: 'video/mp4'
   };
   const mime = fileObj?.mimeType || fileObj?.type || mimeMap[ext] || '';
+  const targetFileId = String((fileObj?.resourceId || fileObj?.fileId || fileObj?.id) || fileId || '').trim();
 
-  const localFileObj = localFileStore.get(fileId) || localFileStore.get((fileObj?.id || fileObj?.resourceId || fileObj?.fileId) || '') || null;
+  const localFileObj = localFileStore.get(fileId) || localFileStore.get(targetFileId) || null;
   if (localFileObj instanceof File || localFileObj instanceof Blob) {
     return { url: URL.createObjectURL(localFileObj), isObjectUrl: true, blobOrFile: localFileObj };
   }
@@ -2272,16 +2452,33 @@ async function resolveFileSource(fileObj, fileId, fileName, fallbackUrl = '') {
         const typedBlob = mime && !rawBlob.type ? new Blob([rawBlob], { type: mime }) : rawBlob;
         return { url: URL.createObjectURL(typedBlob), isObjectUrl: true, blobOrFile: typedBlob };
       }
-    } catch (_) {
-      if (typeof hub.getMyboxFileBlob === 'function') {
-        const proxied = await hub.getMyboxFileBlob(fileObj || { id: fileId, resourceId: fileId, fileId });
-        if (proxied?.blob) {
-          const typedProxiedBlob = mime && !proxied.blob.type ? new Blob([proxied.blob], { type: mime }) : proxied.blob;
-          return { url: URL.createObjectURL(typedProxiedBlob), isObjectUrl: true, blobOrFile: typedProxiedBlob };
-        }
-      }
-    }
+    } catch (_) {}
   }
+
+  if (typeof hub.getMyboxFileBlob === 'function') {
+    try {
+      const proxied = await hub.getMyboxFileBlob(fileObj || { id: targetFileId, resourceId: targetFileId, fileId: targetFileId });
+      if (proxied?.blob) {
+        const typedProxiedBlob = mime && !proxied.blob.type ? new Blob([proxied.blob], { type: mime }) : proxied.blob;
+        return { url: URL.createObjectURL(typedProxiedBlob), isObjectUrl: true, blobOrFile: typedProxiedBlob };
+      }
+    } catch (_) {}
+  }
+
+  if (targetFileId && hub.isGasConfigured() && typeof hub.callGasApi === 'function') {
+    try {
+      const contentRes = await hub.callGasApi('proxyMyboxFileContent', {
+        token: session?.token || '',
+        fileId: targetFileId,
+        resourceId: targetFileId
+      }, 'POST');
+      if (contentRes?.ok && contentRes.base64Data) {
+        const blob = base64ToBlob(contentRes.base64Data, contentRes.mimeType || mime);
+        if (blob) return { url: URL.createObjectURL(blob), isObjectUrl: true, blobOrFile: blob };
+      }
+    } catch (_) {}
+  }
+
   return { url: resolvedUrl, isObjectUrl: false, blobOrFile: null };
 }
 
@@ -2470,7 +2667,7 @@ async function handleRenameAttachedFile(postId, commentId, fileId) {
   const post = sheetPosts.find((p) => p.id === postId);
   if (!post) return;
   const targetFiles = commentId ? (post.comments || []).find((c) => c.id === commentId)?.files : post.files;
-  const targetFile = (targetFiles || []).find((f) => f.id === fileId);
+  const targetFile = (targetFiles || []).find((f) => [f.id, f.resourceId, f.fileId].some((v) => v && String(v) === String(fileId)));
   if (!targetFile) return;
   if (!canManageAttachedFile(targetFile, post.authorId)) return hub.showNotice('본인이 올린 파일만 이름을 수정할 수 있습니다.', 'err');
 
@@ -2479,7 +2676,19 @@ async function handleRenameAttachedFile(postId, commentId, fileId) {
   const nextName = normalizeRenamedFileName(nextRaw, targetFile.name);
   if (!nextName || nextName === targetFile.name) return;
 
-  if (typeof hub.renameMyboxResource === 'function') { try { await hub.renameMyboxResource(targetFile, nextName); } catch (_) {} }
+  const targetResId = String(targetFile.resourceId || targetFile.fileId || targetFile.id || fileId).trim();
+  if (typeof hub.renameMyboxResource === 'function') {
+    try { await hub.renameMyboxResource(targetFile, nextName); } catch (_) {}
+  } else if (targetResId && hub.isGasConfigured() && typeof hub.callGasApi === 'function') {
+    try {
+      await hub.callGasApi('proxyMyboxRename', {
+        token: session?.token || '',
+        resourceId: targetResId,
+        name: nextName
+      }, 'POST');
+    } catch (_) {}
+  }
+
   targetFile.name = nextName;
   if (!commentId) syncPostFilesBySlot(post);
   if (hub.isGasConfigured() && typeof hub.updatePostFiles === 'function') {
@@ -2494,14 +2703,28 @@ async function handleDeleteAttachedFile(postId, commentId, fileId) {
   const post = sheetPosts.find((p) => p.id === postId);
   if (!post) return;
   const cmt = commentId ? (post.comments || []).find((c) => c.id === commentId) : null;
-  const targetFile = (commentId ? cmt?.files : post.files)?.find((f) => f.id === fileId);
+  const targetFile = (commentId ? cmt?.files : post.files)?.find((f) => [f.id, f.resourceId, f.fileId].some((v) => v && String(v) === String(fileId)));
   if (!targetFile) return;
   if (!canManageAttachedFile(targetFile, post.authorId)) return hub.showNotice('본인이 올린 파일만 삭제할 수 있습니다.', 'err');
 
-  if (typeof hub.deleteMyboxResource === 'function') { try { await hub.deleteMyboxResource(targetFile); } catch (_) {} }
+  const targetResId = String(targetFile.resourceId || targetFile.fileId || targetFile.id || fileId).trim();
+  if (typeof hub.deleteMyboxResource === 'function') {
+    try { await hub.deleteMyboxResource(targetFile); } catch (_) {}
+  } else if (targetResId && hub.isGasConfigured() && typeof hub.callGasApi === 'function') {
+    try {
+      await hub.callGasApi('proxyMyboxDelete', {
+        token: session?.token || '',
+        resourceId: targetResId
+      }, 'POST');
+    } catch (_) {}
+  }
+
   localFileStore.delete(fileId);
-  if (commentId) { if (cmt) cmt.files = (cmt.files || []).filter((f) => f.id !== fileId); }
-  else { post.files = (post.files || []).filter((f) => f.id !== fileId); syncPostFilesBySlot(post); }
+  if (targetResId) localFileStore.delete(targetResId);
+
+  const isSameFile = (f) => [f.id, f.resourceId, f.fileId].some((v) => v && (String(v) === String(fileId) || String(v) === targetResId));
+  if (commentId) { if (cmt) cmt.files = (cmt.files || []).filter((f) => !isSameFile(f)); }
+  else { post.files = (post.files || []).filter((f) => !isSameFile(f)); syncPostFilesBySlot(post); }
 
   if (hub.isGasConfigured() && typeof hub.updatePostFiles === 'function') {
     try {
@@ -3234,7 +3457,11 @@ async function loadPostsFromSheet() {
     return renderMyFeedback();
   }
   try {
-    const res = await hub.callGasApi('listPosts', { category: 'ALL', viewerId: session.userId }, 'POST');
+    const res = await hub.callGasApi('listPosts', {
+      token: session?.token || '',
+      category: 'ALL',
+      viewerId: session.userId
+    }, 'POST');
     if (res?.ok) {
       sheetPosts = (Array.isArray(res.posts) ? res.posts : []).map((p) => {
         const cleanCategory = String(p.category || '').trim();
@@ -3311,6 +3538,9 @@ async function handleCreatePost(e) {
       const targetSch = schedules.find((s) => String(s.id) === String(scheduleId));
       if (targetSch) {
         targetSch.linkedQuestionIds = Array.from(new Set([...getScheduleLinkedQuestionIds(targetSch), String(createdId)]));
+        targetSch.linkedQuestionDates = Object.assign({}, targetSch.linkedQuestionDates || {}, {
+          [String(createdId)]: scheduleDate || targetSch.date || ''
+        });
       }
     }
 
@@ -3322,7 +3552,7 @@ async function handleCreatePost(e) {
     onPostCategoryChange();
     refreshRoundDropdowns();
     hub.showNotice('게시물이 저장되었습니다.', 'ok');
-    if (hub.isGasConfigured()) await loadPostsFromSheet();
+    if (hub.isGasConfigured()) await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet()]);
     else { refreshMentionMembers(); renderAllPostViews(); }
   } catch (err) {
     hub.showNotice(err?.message || '게시물 업로드 중 오류가 발생했습니다.', 'err');
@@ -3337,11 +3567,17 @@ async function handleDeletePost(postId) {
     const res = await hub.deletePost(postId);
     if (!res?.ok) return hub.showNotice(res?.error || '삭제 권한이 없습니다.', 'err');
     hub.showNotice('게시물이 삭제되었습니다.', 'ok');
-    await loadPostsFromSheet();
+    await Promise.all([loadSchedulesFromSheet(), loadPostsFromSheet()]);
   } else {
     sheetPosts = sheetPosts.filter((p) => p.id !== postId);
+    schedules.forEach((s) => {
+      s.linkedQuestionIds = getScheduleLinkedQuestionIds(s).filter((id) => id !== String(postId));
+      if (s.linkedQuestionDates && typeof s.linkedQuestionDates === 'object') {
+        delete s.linkedQuestionDates[String(postId)];
+      }
+    });
     hub.showNotice('게시물이 삭제되었습니다.', 'ok');
-    refreshRoundDropdowns(); renderAllPostViews();
+    refreshRoundDropdowns(); renderCalendar(); renderAllPostViews();
   }
 }
 
@@ -3389,10 +3625,11 @@ function renderFileChips(files, postId, commentId = '', fallbackOwnerId = '') {
   if (!Array.isArray(files) || !files.length) return '';
   return `<div class="attached-files-wrap">${files.map((f) => {
     const canManage = canManageAttachedFile(f, fallbackOwnerId);
+    const fid = f.id || f.resourceId || f.fileId || '';
     return `<span class="attached-file-chip"><span>${hub.escapeHtml(f.name)}</span>` +
-      (isPreviewSupported(f.name) ? `<button type="button" class="icon-btn" title="미리보기" aria-label="미리보기" onclick="openFilePreviewModal('${hub.escapeHtml(f.id || '')}', '${hub.escapeHtml(f.name || '')}', '${hub.escapeHtml(f.url || '')}', '${hub.escapeHtml(commentId || '')}')">${getActionIconSvg('eye')}</button>` : '') +
-      `<button type="button" class="icon-btn dl" title="다운로드" aria-label="다운로드" onclick="downloadAttachedFile('${hub.escapeHtml(f.id || '')}', '${hub.escapeHtml(f.name || '')}', '${hub.escapeHtml(f.url || '')}', '${hub.escapeHtml(commentId || '')}')">${getActionIconSvg('download')}</button>` +
-      (canManage ? `<button type="button" class="icon-btn rename" title="이름 수정" aria-label="이름 수정" onclick="handleRenameAttachedFile('${hub.escapeHtml(postId)}', '${hub.escapeHtml(commentId || '')}', '${hub.escapeHtml(f.id || '')}')">${getActionIconSvg('rename')}</button><button type="button" class="icon-btn del" title="삭제" aria-label="삭제" onclick="handleDeleteAttachedFile('${hub.escapeHtml(postId)}', '${hub.escapeHtml(commentId || '')}', '${hub.escapeHtml(f.id || '')}')">${getActionIconSvg('delete')}</button>` : '') +
+      (isPreviewSupported(f.name) ? `<button type="button" class="icon-btn" title="미리보기" aria-label="미리보기" onclick="openFilePreviewModal('${hub.escapeHtml(fid)}', '${hub.escapeHtml(f.name || '')}', '${hub.escapeHtml(f.url || '')}', '${hub.escapeHtml(commentId || '')}')">${getActionIconSvg('eye')}</button>` : '') +
+      `<button type="button" class="icon-btn dl" title="다운로드" aria-label="다운로드" onclick="downloadAttachedFile('${hub.escapeHtml(fid)}', '${hub.escapeHtml(f.name || '')}', '${hub.escapeHtml(f.url || '')}', '${hub.escapeHtml(commentId || '')}')">${getActionIconSvg('download')}</button>` +
+      (canManage ? `<button type="button" class="icon-btn rename" title="이름 수정" aria-label="이름 수정" onclick="handleRenameAttachedFile('${hub.escapeHtml(postId)}', '${hub.escapeHtml(commentId || '')}', '${hub.escapeHtml(fid)}')">${getActionIconSvg('rename')}</button><button type="button" class="icon-btn del" title="삭제" aria-label="삭제" onclick="handleDeleteAttachedFile('${hub.escapeHtml(postId)}', '${hub.escapeHtml(commentId || '')}', '${hub.escapeHtml(fid)}')">${getActionIconSvg('delete')}</button>` : '') +
       `</span>`;
   }).join('')}</div>`;
 }
