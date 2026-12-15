@@ -131,6 +131,50 @@
     return qs.toString();
   }
 
+  function requestGasJsonp(urlWithParams, timeoutMs = API_TIMEOUT_MS) {
+    return new Promise((resolve) => {
+      const cbName = `__imyongJsonpCb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const script = document.createElement('script');
+      let settled = false;
+
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        try {
+          delete window[cbName];
+        } catch (_) {
+          window[cbName] = undefined;
+        }
+        if (script && script.parentNode) {
+          script.parentNode.removeChild(script);
+        }
+      };
+
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(result);
+      };
+
+      const timer = setTimeout(() => {
+        finish({ ok: false, error: '서버 응답 시간이 초과되었습니다.' });
+      }, timeoutMs);
+
+      window[cbName] = (data) => {
+        finish(data && typeof data === 'object' ? data : { ok: false, error: '잘못된 서버 응답 형식입니다.' });
+      };
+
+      script.onerror = () => {
+        finish({ ok: false, error: 'Apps Script 연결에 실패했습니다. 웹 앱 배포 권한(Anyone)을 확인해 주세요.' });
+      };
+
+      const hostTarget = document.head || document.body || document.documentElement;
+      const sep = urlWithParams.includes('?') ? '&' : '?';
+      script.src = `${urlWithParams}${sep}callback=${encodeURIComponent(cbName)}`;
+      hostTarget.appendChild(script);
+    });
+  }
+
   async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
     if (!isGasConfigured()) {
       return { ok: false, error: 'common.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
@@ -147,26 +191,28 @@
       ? 'POST'
       : 'GET';
 
+    if (effectiveMethod === 'GET') {
+      const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
+      const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
+      if (!jsonpRes.ok && !options.silent) {
+        showNotice(jsonpRes.error || '요청 처리에 실패했습니다.', 'error');
+      }
+      return jsonpRes;
+    }
+
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timerId = controller
       ? setTimeout(() => controller.abort(), API_TIMEOUT_MS)
       : null;
 
     try {
-      const res = effectiveMethod === 'GET'
-        ? await fetch(`${GAS_WEBAPP_URL}?${queryString}`, {
-            method: 'GET',
-            redirect: 'follow',
-            signal: controller ? controller.signal : undefined
-          })
-        : await fetch(GAS_WEBAPP_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(merged),
-            redirect: 'follow',
-            signal: controller ? controller.signal : undefined
-          });
-
+      const res = await fetch(GAS_WEBAPP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(merged),
+        redirect: 'follow',
+        signal: controller ? controller.signal : undefined
+      });
       const parsed = await parseResponseJson(res);
       if (!parsed.ok && !options.silent) {
         showNotice(parsed.error || '요청 처리에 실패했습니다.', 'error');
