@@ -1,8 +1,8 @@
 /* ==========================================================================
    study-app-feed.js
-   - 피드 및 피드 모아보기 렌더링, 게시물 작성/수정/삭제
-   - 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
-   - 댓글 및 @멘션, 개인 메모 및 개인별 임시 메모
+- 피드 및 피드 모아보기 렌더링, 게시물 작성/수정/삭제
+- 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
+- 댓글 및 @멘션, 작성자별 개인 메모 및 개인별 임시 메모
    ========================================================================== */
 
 const MYBOX_FOLDER_DEFAULT = '/study';
@@ -334,7 +334,6 @@ async function handleCreatePost(event) {
   }
 }
 
-/* 게시물(질문 포함) 수정 및 일정 연결 동기화 */
 async function editPostById(postId) {
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   if (!post) return;
@@ -925,29 +924,85 @@ window.removeCommentStagedFile = removeCommentStagedFile;
 window.buildStandardPostCardHtml = buildStandardPostCardHtml;
 
 /* ==========================================================================
-   개인 저장용 메모 & 개인별 임시 메모
+   작성자별 개인 저장용 메모 & 개인별 임시 메모
    ========================================================================== */
 
-async function persistPersonalMemos() {
-  await window.callStudyApi('saveUserData', {
-    dataKey: 'personal_memos_v1',
-    data: {
+function getActiveMemoOwnerId() {
+  const s = AppState.session || window.ImyongHub?.getSession?.() || {};
+  return String(s.userId || s.name || '').trim();
+}
+
+function writeScopedMemoCache(ownerId) {
+  if (!ownerId) return;
+  try {
+    localStorage.setItem(`personal_memos_v1__${ownerId}`, JSON.stringify({
+      ownerId,
       memos: AppState.memos || [],
       tempMemos: AppState.tempMemos || []
+    }));
+  } catch (_) {}
+}
+
+function getOwnedMemosOnly() {
+  const ownerId = getActiveMemoOwnerId();
+  if (!ownerId) return [];
+  return (AppState.memos || []).filter(m => {
+    const mOwner = String(m?.ownerId || m?.userId || m?.authorId || '').trim();
+    return !mOwner || mOwner === ownerId;
+  });
+}
+
+function getOwnedTempMemosOnly() {
+  const ownerId = getActiveMemoOwnerId();
+  if (!ownerId) return [];
+  return (AppState.tempMemos || []).filter(t => {
+    const tOwner = String(t?.ownerId || t?.userId || t?.authorId || '').trim();
+    return !tOwner || tOwner === ownerId;
+  });
+}
+
+async function persistPersonalMemos() {
+  const ownerId = getActiveMemoOwnerId();
+  if (!ownerId) {
+    throw new Error('로그인 사용자 정보를 확인할 수 없어 메모를 저장할 수 없습니다.');
+  }
+
+  const ownedMemos = getOwnedMemosOnly().map(m => Object.assign({}, m, { ownerId }));
+  const ownedTempMemos = getOwnedTempMemosOnly().map(t => Object.assign({}, t, { ownerId }));
+  AppState.memos = ownedMemos;
+  AppState.tempMemos = ownedTempMemos;
+
+  writeScopedMemoCache(ownerId);
+
+  await window.callStudyApi('saveUserData', {
+    dataKey: 'personal_memos_v1',
+    ownerUserId: ownerId,
+    data: {
+      ownerId,
+      memos: ownedMemos,
+      tempMemos: ownedTempMemos
     }
   });
 }
 
 async function handleAddMemo(event) {
   event.preventDefault();
+  const ownerId = getActiveMemoOwnerId();
+  if (!ownerId) {
+    alert('로그인 후 개인 메모를 작성해 주세요.');
+    return;
+  }
+
   const titleEl = document.getElementById('memoTitle');
   const bodyEl = document.getElementById('memoBody');
   const title = titleEl?.value.trim() || '';
   const body = bodyEl?.value.trim() || '';
   if (!title || !body) return;
 
+  AppState.memos = getOwnedMemosOnly();
   AppState.memos.unshift({
     id: `memo_${Date.now()}`,
+    ownerId,
     title,
     body,
     createdAt: new Date().toLocaleString('ko-KR')
@@ -966,7 +1021,10 @@ async function handleAddMemo(event) {
 }
 
 async function deleteMemo(memoId) {
-  AppState.memos = (AppState.memos || []).filter(m => m.id !== memoId);
+  const ownerId = getActiveMemoOwnerId();
+  if (!ownerId) return;
+
+  AppState.memos = getOwnedMemosOnly().filter(m => m.id !== memoId);
   renderMemos();
   window.renderQuestionModalSidePanels?.();
   try {
@@ -979,7 +1037,7 @@ async function deleteMemo(memoId) {
 function renderMemos() {
   const listEl = document.getElementById('memoList');
   if (!listEl) return;
-  const list = AppState.memos || [];
+  const list = getOwnedMemosOnly();
   if (!list.length) {
     listEl.innerHTML = '<div style="font-size:0.78rem; font-weight:700; color:#666;">저장된 개인 메모가 없습니다.</div>';
     return;
@@ -998,12 +1056,20 @@ function renderMemos() {
 
 async function handleAddTempMemo(event) {
   event.preventDefault();
+  const ownerId = getActiveMemoOwnerId();
+  if (!ownerId) {
+    alert('로그인 후 임시 메모를 작성해 주세요.');
+    return;
+  }
+
   const inp = document.getElementById('tempMemoInput');
   const text = inp?.value.trim() || '';
   if (!text) return;
 
+  AppState.tempMemos = getOwnedTempMemosOnly();
   AppState.tempMemos.unshift({
     id: `tmemo_${Date.now()}`,
+    ownerId,
     text,
     createdAt: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
   });
@@ -1019,7 +1085,10 @@ async function handleAddTempMemo(event) {
 }
 
 async function deleteTempMemo(id) {
-  AppState.tempMemos = (AppState.tempMemos || []).filter(t => t.id !== id);
+  const ownerId = getActiveMemoOwnerId();
+  if (!ownerId) return;
+
+  AppState.tempMemos = getOwnedTempMemosOnly().filter(t => t.id !== id);
   renderTempMemos();
   window.renderQuestionModalSidePanels?.();
   try {
@@ -1028,7 +1097,11 @@ async function deleteTempMemo(id) {
 }
 
 async function clearAllTempMemos() {
-  if (!AppState.tempMemos.length) return;
+  const ownerId = getActiveMemoOwnerId();
+  if (!ownerId) return;
+
+  const owned = getOwnedTempMemosOnly();
+  if (!owned.length) return;
   if (!confirm('임시 메모를 모두 비우시겠습니까?')) return;
   AppState.tempMemos = [];
   renderTempMemos();
@@ -1041,7 +1114,7 @@ async function clearAllTempMemos() {
 function renderTempMemos() {
   const listEl = document.getElementById('tempMemoList');
   if (!listEl) return;
-  const list = AppState.tempMemos || [];
+  const list = getOwnedTempMemosOnly();
   if (!list.length) {
     listEl.innerHTML = '<div style="font-size:0.76rem; font-weight:700; color:#666;">임시 메모가 비어 있습니다.</div>';
     return;
