@@ -45,7 +45,7 @@
   function requireSessionOrRedirect() {
     const s = getSession();
     if (!s || !s.token || !s.name) {
-      window.location.href = 'index.html';
+      window.location.replace('index.html?needLogin=1');
       return null;
     }
     return s;
@@ -78,7 +78,9 @@
     if (!el) return;
     if (customStatus) lastSyncLabel = customStatus;
     const s = getSession();
-    const who = (s && (s.name || s.userId)) ? `${s.name} (${s.role || '스터디원'})` : '로컬/게스트 세션';
+    const who = (s && (s.name || s.userId))
+      ? `${s.name || s.userId} (${s.role || s.mode || '스터디원'})`
+      : '로컬/게스트 세션';
     el.textContent = `${who} · 동기화: ${lastSyncLabel}`;
   }
 
@@ -368,7 +370,7 @@
 
   async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
     if (!isGasConfigured()) {
-      return { ok: false, error: 'common.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
+      return { ok: false, error: 'common_2.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
     }
 
     const s = getSession();
@@ -508,7 +510,7 @@
       } catch (_) {}
     }
     clearSession();
-    window.location.href = 'index.html';
+    window.location.replace('index.html?logout=1');
   }
 
   async function changeMyPassword(currentPassword, newPassword) {
@@ -547,6 +549,7 @@
     if (res && res.ok) {
       const list = Array.isArray(res.posts) ? res.posts : (Array.isArray(res.items) ? res.items : []);
       writeCache(cacheKey, list);
+      updateSessionBanner('방금 완료');
       return Object.assign({}, res, { posts: list });
     }
     return { ok: true, posts: Array.isArray(cachedPosts) ? cachedPosts : [], fromCache: true };
@@ -943,10 +946,16 @@
   }
 
   window.addEventListener('storage', (e) => {
-    if (e.key === `${LOCAL_CACHE_PREFIX}__last_sync__` || (e.key && e.key.startsWith(LOCAL_CACHE_PREFIX))) {
+    if (e.key === `${LOCAL_CACHE_PREFIX}__last_sync__`) {
       handleExternalSyncEvent();
     }
   });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => updateSessionBanner(), { once: true });
+  } else {
+    updateSessionBanner();
+  }
 
   const apiObj = {
     getSession,
@@ -987,6 +996,8 @@
     formatNow,
     showLoadingNotice,
     hideLoadingNotice,
+    hidePageLoadingOverlay,
+    updateSessionBanner,
     showNotice
   };
 
