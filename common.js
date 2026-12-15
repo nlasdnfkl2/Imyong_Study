@@ -7,6 +7,7 @@
   const MYBOX_FOLDER_PATH = '/study';
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
   const API_TIMEOUT_MS = 25000;
+  const GET_MAX_QUERY_LEN = 1800;
 
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
@@ -111,7 +112,26 @@
     }
   }
 
-  async function callGasApi(action, payload = {}, method = 'POST', options = {}) {
+  function buildGetQueryString(merged) {
+    const qs = new URLSearchParams();
+    Object.keys(merged).forEach((k) => {
+      const v = merged[k];
+      if (v === undefined || v === null) return;
+      if (typeof v === 'object') {
+        const serialized = JSON.stringify(v);
+        if (serialized.length > 800) {
+          qs.append(`${k}Json`, serialized);
+        } else {
+          qs.append(k, serialized);
+        }
+      } else {
+        qs.append(k, String(v));
+      }
+    });
+    return qs.toString();
+  }
+
+  async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
     if (!isGasConfigured()) {
       return { ok: false, error: 'common.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
     }
@@ -122,38 +142,31 @@
       payload || {}
     );
 
+    const queryString = buildGetQueryString(merged);
+    const effectiveMethod = (method === 'POST' || queryString.length > GET_MAX_QUERY_LEN)
+      ? 'POST'
+      : 'GET';
+
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timerId = controller
       ? setTimeout(() => controller.abort(), API_TIMEOUT_MS)
       : null;
 
     try {
-      if (method === 'GET') {
-        const qs = new URLSearchParams();
-        Object.keys(merged).forEach((k) => {
-          if (merged[k] !== undefined && merged[k] !== null) {
-            qs.append(k, typeof merged[k] === 'object' ? JSON.stringify(merged[k]) : String(merged[k]));
-          }
-        });
-        const res = await fetch(`${GAS_WEBAPP_URL}?${qs.toString()}`, {
-          method: 'GET',
-          redirect: 'follow',
-          signal: controller ? controller.signal : undefined
-        });
-        const parsed = await parseResponseJson(res);
-        if (!parsed.ok && !options.silent) {
-          showNotice(parsed.error || '요청 처리에 실패했습니다.', 'error');
-        }
-        return parsed;
-      }
+      const res = effectiveMethod === 'GET'
+        ? await fetch(`${GAS_WEBAPP_URL}?${queryString}`, {
+            method: 'GET',
+            redirect: 'follow',
+            signal: controller ? controller.signal : undefined
+          })
+        : await fetch(GAS_WEBAPP_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(merged),
+            redirect: 'follow',
+            signal: controller ? controller.signal : undefined
+          });
 
-      const res = await fetch(GAS_WEBAPP_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(merged),
-        redirect: 'follow',
-        signal: controller ? controller.signal : undefined
-      });
       const parsed = await parseResponseJson(res);
       if (!parsed.ok && !options.silent) {
         showNotice(parsed.error || '요청 처리에 실패했습니다.', 'error');
@@ -184,7 +197,7 @@
     const res = await callGasApi('login', {
       userId: cleanUserId,
       password: cleanPassword.trim()
-    }, 'POST', { silent: true });
+    }, 'GET', { silent: true });
 
     if (!res || !res.ok) {
       return { ok: false, error: (res && res.error) || '로그인에 실패했습니다.' };
@@ -209,7 +222,7 @@
   async function verifySessionWithServer() {
     const s = getSession();
     if (!s || !s.token) return { ok: false };
-    const res = await callGasApi('verifySession', { token: s.token }, 'POST', { silent: true });
+    const res = await callGasApi('verifySession', { token: s.token }, 'GET', { silent: true });
     if (!res || !res.ok) {
       clearSession();
       return { ok: false, error: res && res.error };
@@ -235,7 +248,7 @@
     const s = getSession();
     if (s && s.token && isGasConfigured()) {
       try {
-        await callGasApi('logout', { token: s.token }, 'POST', { silent: true });
+        await callGasApi('logout', { token: s.token }, 'GET', { silent: true });
       } catch (_) {}
     }
     clearSession();
@@ -243,14 +256,14 @@
   }
 
   async function changeMyPassword(currentPassword, newPassword) {
-    return callGasApi('changeMyPassword', { currentPassword, newPassword }, 'POST');
+    return callGasApi('changeMyPassword', { currentPassword, newPassword }, 'GET');
   }
 
   /* ==================== 2. 개인 데이터(user_data 시트 + 로컬 캐시) ==================== */
   async function loadUserDataKey(dataKey) {
     const cached = readCache(dataKey, null);
     try {
-      const res = await callGasApi('loadUserData', { dataKey }, 'POST', { silent: true });
+      const res = await callGasApi('loadUserData', { dataKey }, 'GET', { silent: true });
       if (res && res.ok && res.items && res.items[dataKey]) {
         const val = res.items[dataKey].data;
         writeCache(dataKey, val);
@@ -263,8 +276,7 @@
   async function saveUserDataKey(dataKey, data) {
     writeCache(dataKey, data);
     broadcastSync(`userdata:${dataKey}`);
-    const res = await callGasApi('saveUserData', { dataKey, data }, 'POST');
-    return res;
+    return callGasApi('saveUserData', { dataKey, data }, 'GET');
   }
 
   /* ==================== 3. 피드 · 댓글 · 일정 API (캐시 폴백 포함) ==================== */
@@ -275,7 +287,7 @@
   async function listPosts(category = 'ALL') {
     const cacheKey = getPostsCacheKey(category);
     const cachedPosts = readCache(cacheKey, null) || readCache('posts_ALL', []);
-    const res = await callGasApi('listPosts', { category }, 'POST', { silent: true });
+    const res = await callGasApi('listPosts', { category }, 'GET', { silent: true });
     if (res && res.ok) {
       const list = Array.isArray(res.posts) ? res.posts : (Array.isArray(res.items) ? res.items : []);
       writeCache(cacheKey, list);
@@ -301,7 +313,7 @@
     writeCache('posts_ALL', [localPost, ...(Array.isArray(allCached) ? allCached : [])]);
     broadcastSync('posts');
 
-    const res = await callGasApi('createPost', postPayload, 'POST', { silent: true });
+    const res = await callGasApi('createPost', postPayload, 'GET', { silent: true });
     if (res && res.ok) {
       showNotice('피드에 등록되고 동기화되었습니다.', 'success');
     } else {
@@ -312,17 +324,17 @@
 
   async function updatePostFiles(fileUpdatePayload) {
     broadcastSync('posts');
-    return callGasApi('updatePostFiles', fileUpdatePayload, 'POST');
+    return callGasApi('updatePostFiles', fileUpdatePayload, 'GET');
   }
 
   async function addComment(commentPayload) {
     broadcastSync('posts');
-    return callGasApi('addComment', commentPayload, 'POST');
+    return callGasApi('addComment', commentPayload, 'GET');
   }
 
   async function updateComment(commentUpdatePayload) {
     broadcastSync('posts');
-    return callGasApi('updateComment', commentUpdatePayload, 'POST');
+    return callGasApi('updateComment', commentUpdatePayload, 'GET');
   }
 
   async function deletePost(postId) {
@@ -331,12 +343,12 @@
       writeCache('posts_ALL', allCached.filter((p) => (p.id || p.postId) !== postId));
     }
     broadcastSync('posts');
-    return callGasApi('deletePost', { postId }, 'POST');
+    return callGasApi('deletePost', { postId }, 'GET');
   }
 
   async function listSchedules() {
     const cachedSchedules = readCache('schedules_ALL', []);
-    const res = await callGasApi('listSchedules', {}, 'POST', { silent: true });
+    const res = await callGasApi('listSchedules', {}, 'GET', { silent: true });
     if (res && res.ok) {
       const list = Array.isArray(res.schedules) ? res.schedules : (Array.isArray(res.items) ? res.items : []);
       writeCache('schedules_ALL', list);
@@ -354,7 +366,7 @@
     writeCache('schedules_ALL', next);
     broadcastSync('schedules');
 
-    const res = await callGasApi('saveSchedule', item, 'POST', { silent: true });
+    const res = await callGasApi('saveSchedule', item, 'GET', { silent: true });
     return res && res.ok ? res : { ok: true, schedule: item, fromCache: true };
   }
 
@@ -364,7 +376,7 @@
       writeCache('schedules_ALL', cached.filter((x) => x.id !== id));
     }
     broadcastSync('schedules');
-    return callGasApi('deleteSchedule', { id }, 'POST');
+    return callGasApi('deleteSchedule', { id }, 'GET');
   }
 
   /* ==================== 수동 / 자동 전체 동기화 헬퍼 ==================== */
@@ -473,7 +485,7 @@
       resourceId: fileId,
       fileName: (fileObj && fileObj.name) || '',
       path: (fileObj && fileObj.path) || ''
-    }, 'POST');
+    }, 'GET');
 
     if (res && res.ok && res.downloadUrl) {
       return String(res.downloadUrl).trim();
@@ -492,7 +504,7 @@
       resourceId: fileId,
       fileName: (fileObj && fileObj.name) || '',
       path: (fileObj && fileObj.path) || ''
-    }, 'POST');
+    }, 'GET');
 
     if (!res || !res.ok || !res.base64Data) return null;
     const cleanBase64 = String(res.base64Data).replace(/^data:[^;]+;base64,/, '').trim();
@@ -521,7 +533,7 @@
     const res = await callGasApi('proxyMyboxRename', {
       resourceId: resourceId,
       name: cleanName
-    }, 'POST');
+    }, 'GET');
 
     if (!res || !res.ok) {
       return { ok: false, error: (res && res.error) || '이름 변경 실패' };
@@ -544,7 +556,7 @@
 
     const res = await callGasApi('proxyMyboxDelete', {
       resourceId: resourceId
-    }, 'POST');
+    }, 'GET');
 
     if (!res || !res.ok) {
       return { ok: false, error: (res && res.error) || '삭제 실패' };
