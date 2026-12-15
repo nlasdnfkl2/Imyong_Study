@@ -160,18 +160,28 @@ function setLoadingOverlay(show, labelText) {
 }
 
 async function callStudyApi(action, extraPayload = {}) {
-  const url = getGasEndpoint();
-  if (!url) {
-    throw new Error('GAS 웹 앱 URL이 설정되지 않았습니다. common.js 또는 설정값을 확인해 주세요.');
+  const hub = window.ImyongHub;
+  if (hub && typeof hub.callGasApi === 'function') {
+    const data = await hub.callGasApi(action, extraPayload, 'POST');
+    if (!data || data.ok === false) {
+      throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`);
+    }
+    return data;
   }
 
-  const token = AppState.session?.token || window.ImyongHub?.getSession?.()?.token || '';
+  const url = getGasEndpoint();
+  if (!url) {
+    throw new Error('GAS 웹 앱 URL이 설정되지 않았습니다. common.js를 확인해 주세요.');
+  }
+
+  const token = AppState.session?.token || hub?.getSession?.()?.token || '';
   const body = Object.assign({ action, token }, extraPayload);
 
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    redirect: 'follow'
   });
 
   if (!res.ok) {
