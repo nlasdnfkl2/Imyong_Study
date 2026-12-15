@@ -2,6 +2,7 @@
    study-app-core.js
 - 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
 - 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 질문-일정 하위 연결 관리
+- 질문 상태 분류 (답할 질문 / 지난 질문 / 예정된 질문)
 - 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
    ========================================================================== */
 
@@ -459,7 +460,10 @@ function syncScheduleDateFromSelect() {
 }
 
 /* ==========================================================================
-   캘린더 & 일정 CRUD + 인라인 질문 연결 패널
+   질문 상태 분류 유틸 (답할 질문 / 지난 질문 / 예정된 질문)
+   - 답할 질문 ('answerable'): 기간 전날까지 (today < targetDate)
+   - 지난 질문 ('past'): 기간 당일~ (today >= targetDate)
+   - 예정된 질문 ('scheduled'): 미배정되었거나, 연결된 스터디와 현재 사이에 스터디가 하나 이상 있음
    ========================================================================== */
 
 function getLinkedScheduleIdForQuestion(question) {
@@ -477,6 +481,89 @@ function getLinkedScheduleIdForQuestion(question) {
   }
   return '';
 }
+
+function resolveQuestionTargetDate(question) {
+  const directDate = String(question?.scheduleDate || '').trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(directDate)) {
+    return directDate;
+  }
+
+  const schId = getLinkedScheduleIdForQuestion(question);
+  if (!schId) return '';
+
+  const sch = (AppState.schedules || []).find(s => String(s.id) === schId);
+  const schDate = String(sch?.date || '').trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(schDate) ? schDate : '';
+}
+
+function hasStudyBetweenDates(startExclusiveIso, endExclusiveIso) {
+  if (!startExclusiveIso || !endExclusiveIso) return false;
+  if (compareIsoDate(startExclusiveIso, endExclusiveIso) >= 0) return false;
+
+  const cursorStart = addDaysIso(startExclusiveIso, 1);
+  if (!cursorStart || compareIsoDate(cursorStart, endExclusiveIso) >= 0) return false;
+
+  for (let d = cursorStart; compareIsoDate(d, endExclusiveIso) < 0; d = addDaysIso(d, 1)) {
+    const occs = getSchedulesForDate(d);
+    if (occs.length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function classifyQuestionStatus(question, todayOverride = '') {
+  const todayStr = todayOverride || getTodayKstDateStr();
+  const linkedSchId = getLinkedScheduleIdForQuestion(question);
+  const targetDate = resolveQuestionTargetDate(question);
+
+  // 1. 미배정되었거나 연결된 날짜가 없는 경우 -> 예정된 질문
+  if (!linkedSchId && !targetDate) {
+    return 'scheduled';
+  }
+  if (!targetDate) {
+    return 'scheduled';
+  }
+
+  // 2. 연결된 스터디 날짜와 현재(오늘) 사이에 다른 스터디가 하나 이상 있는 경우 -> 예정된 질문
+  if (compareIsoDate(todayStr, targetDate) < 0 && hasStudyBetweenDates(todayStr, targetDate)) {
+    return 'scheduled';
+  }
+
+  // 3. 기간 당일~ (today >= targetDate) -> 지난 질문
+  if (compareIsoDate(todayStr, targetDate) >= 0) {
+    return 'past';
+  }
+
+  // 4. 기간 전날까지 (today < targetDate) -> 답할 질문
+  return 'answerable';
+}
+
+function getQuestionStatusLabel(status) {
+  if (status === 'answerable') return '답할 질문';
+  if (status === 'past') return '지난 질문';
+  return '예정된 질문';
+}
+
+function syncQuestionClassificationMetadata() {
+  const todayStr = getTodayKstDateStr();
+  (AppState.posts || []).forEach(p => {
+    if (String(p?.category || '').trim() !== '질문') return;
+    const status = classifyQuestionStatus(p, todayStr);
+    p.questionStatus = status;
+    p.questionStatusLabel = getQuestionStatusLabel(status);
+  });
+}
+
+window.getLinkedScheduleIdForQuestion = getLinkedScheduleIdForQuestion;
+window.resolveQuestionTargetDate = resolveQuestionTargetDate;
+window.hasStudyBetweenDates = hasStudyBetweenDates;
+window.classifyQuestionStatus = classifyQuestionStatus;
+window.getQuestionStatusLabel = getQuestionStatusLabel;
+
+/* ==========================================================================
+   캘린더 & 일정 CRUD + 인라인 질문 연결 패널
+   ========================================================================== */
 
 function getLinkedQuestionsForSchedule(sch) {
   const schId = String(sch?.id || '').trim();
@@ -815,6 +902,7 @@ async function handleSaveSchedule(event) {
     await refreshPostsOnly();
     refreshPostScheduleDropdown();
     renderCalendar();
+    window.renderQuestionsOnly?.();
   } catch (err) {
     alert(err.message || '일정 저장에 실패했습니다.');
   } finally {
@@ -836,6 +924,7 @@ async function deleteScheduleById(schId) {
     await refreshPostsOnly();
     refreshPostScheduleDropdown();
     renderCalendar();
+    window.renderQuestionsOnly?.();
   } catch (err) {
     alert(err.message || '일정 삭제에 실패했습니다.');
   }
@@ -889,6 +978,7 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
     AppState.linkingSchedule = null;
     await refreshPostsOnly();
     renderCalendar();
+    window.renderQuestionsOnly?.();
   } catch (err) {
     alert(err.message || '질문 연결에 실패했습니다.');
   }
@@ -907,6 +997,7 @@ async function unlinkQuestionFromSchedule(scheduleId, questionId) {
     }
     await refreshPostsOnly();
     renderCalendar();
+    window.renderQuestionsOnly?.();
   } catch (err) {
     alert(err.message || '질문 연결 해제에 실패했습니다.');
   }
@@ -1117,6 +1208,7 @@ function applyCachedSnapshotToUi() {
   }
 
   if (renderedAny) {
+    syncQuestionClassificationMetadata();
     refreshRoundDropdowns();
     refreshPostScheduleDropdown();
     renderCalendar();
@@ -1167,6 +1259,7 @@ async function refreshPostsOnly() {
   const { postsKey } = getScopedCacheKeys();
   const res = await callStudyApi('listPosts', { category: 'ALL' });
   AppState.posts = Array.isArray(res.posts) ? res.posts : [];
+  syncQuestionClassificationMetadata();
   writeJsonStorage(postsKey, AppState.posts);
   window.updateUnansweredBadge?.();
 }
@@ -1175,6 +1268,7 @@ async function refreshSchedulesOnly() {
   const { schedulesKey } = getScopedCacheKeys();
   const res = await callStudyApi('listSchedules');
   AppState.schedules = Array.isArray(res.schedules) ? res.schedules : [];
+  syncQuestionClassificationMetadata();
   writeJsonStorage(schedulesKey, AppState.schedules);
 }
 
@@ -1250,6 +1344,7 @@ async function refreshAllData(showOverlay = false) {
 
       AppState.posts = bundle.posts;
       AppState.schedules = bundle.schedules;
+      syncQuestionClassificationMetadata();
       writeJsonStorage(postsKey, AppState.posts);
       writeJsonStorage(schedulesKey, AppState.schedules);
 
