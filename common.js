@@ -7,7 +7,8 @@
   const MYBOX_FOLDER_PATH = '/study';
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
   const API_TIMEOUT_MS = 25000;
-  const GET_MAX_QUERY_LEN = 1800;
+  const GET_SAFE_URL_LEN = 1500;
+  const TEXT_CHUNK_SIZE = 750;
 
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
@@ -165,7 +166,10 @@
       };
 
       script.onerror = () => {
-        finish({ ok: false, error: 'Apps Script 연결에 실패했습니다. 웹 앱 배포 권한(Anyone)을 확인해 주세요.' });
+        finish({
+          ok: false,
+          error: 'Apps Script 응답이 차단되었거나(ERR_BLOCKED_BY_ORB) 연결에 실패했습니다.'
+        });
       };
 
       const hostTarget = document.head || document.body || document.documentElement;
@@ -173,6 +177,31 @@
       script.src = `${urlWithParams}${sep}callback=${encodeURIComponent(cbName)}`;
       hostTarget.appendChild(script);
     });
+  }
+
+  function splitTextIntoChunks(str, chunkSize = TEXT_CHUNK_SIZE) {
+    const s = String(str || '');
+    if (!s) return [''];
+    const chunks = [];
+    for (let i = 0; i < s.length; i += chunkSize) {
+      chunks.push(s.slice(i, i + chunkSize));
+    }
+    return chunks;
+  }
+
+  async function sendSingleGetJsonp(merged, options = {}) {
+    const queryString = buildGetQueryString(merged);
+    if (queryString.length > GET_SAFE_URL_LEN) {
+      const msg = '요청 길이가 GET 허용 한도를 초과했습니다.';
+      if (!options.silent) showNotice(msg, 'error');
+      return { ok: false, error: msg };
+    }
+    const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
+    const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
+    if (!jsonpRes.ok && !options.silent) {
+      showNotice(jsonpRes.error || '요청 처리에 실패했습니다.', 'error');
+    }
+    return jsonpRes;
   }
 
   async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
@@ -186,18 +215,34 @@
       payload || {}
     );
 
-    const queryString = buildGetQueryString(merged);
-    const effectiveMethod = options.forceGet
-      ? 'GET'
-      : ((method === 'POST' || queryString.length > GET_MAX_QUERY_LEN) ? 'POST' : 'GET');
+    const initialQuery = buildGetQueryString(merged);
+    if (method !== 'POST' && initialQuery.length > GET_SAFE_URL_LEN && typeof merged.text === 'string' && merged.text.length > TEXT_CHUNK_SIZE) {
+      const chunks = splitTextIntoChunks(merged.text, TEXT_CHUNK_SIZE);
+      const batchId = `chk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const baseMeta = Object.assign({}, merged);
+      delete baseMeta.text;
 
-    if (effectiveMethod === 'GET') {
-      const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
-      const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
-      if (!jsonpRes.ok && !options.silent) {
-        showNotice(jsonpRes.error || '요청 처리에 실패했습니다.', 'error');
+      let lastRes = { ok: false, error: '청크 전송 실패' };
+      for (let idx = 0; idx < chunks.length; idx++) {
+        const chunkPayload = Object.assign({}, baseMeta, {
+          __chunkBatchId: batchId,
+          __chunkIndex: idx,
+          __chunkTotal: chunks.length,
+          __chunkField: 'text',
+          text: chunks[idx]
+        });
+        lastRes = await sendSingleGetJsonp(chunkPayload, { silent: true });
+        if (!lastRes || !lastRes.ok) {
+          const errText = (lastRes && lastRes.error) || `청크 전송 중 오류가 발생했습니다. (${idx + 1}/${chunks.length})`;
+          if (!options.silent) showNotice(errText, 'error');
+          return { ok: false, error: errText };
+        }
       }
-      return jsonpRes;
+      return lastRes;
+    }
+
+    if (method !== 'POST' || options.forceGet) {
+      return sendSingleGetJsonp(merged, options);
     }
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
