@@ -143,7 +143,7 @@
     });
   }
 
-  function restoreSavedScrollPosition(maxAttempts = 15) {
+  function restoreSavedScrollPosition(maxAttempts = 18) {
     const state = getSavedViewState();
     if (!state) return;
     const targetX = Number(state.scrollX || 0);
@@ -156,13 +156,15 @@
       window.scrollTo({ left: targetX, top: targetY, behavior: 'auto' });
       const currentY = window.scrollY || window.pageYOffset || 0;
       const maxScrollableY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      const reachedOrClamped = Math.abs(currentY - targetY) < 24 || (maxScrollableY < targetY && Math.abs(currentY - maxScrollableY) < 24);
+      const reachedOrClamped =
+        Math.abs(currentY - targetY) < 24 ||
+        (maxScrollableY < targetY && Math.abs(currentY - maxScrollableY) < 24);
       if (reachedOrClamped || attempts >= maxAttempts) return;
       setTimeout(tryScroll, 120);
     };
 
     requestAnimationFrame(() => {
-      setTimeout(tryScroll, 100);
+      setTimeout(tryScroll, 80);
     });
   }
 
@@ -173,10 +175,6 @@
 
   window.addEventListener('beforeunload', () => {
     saveCurrentScrollPosition();
-  });
-
-  window.addEventListener('DOMContentLoaded', () => {
-    restoreSavedScrollPosition();
   });
 
   async function parseResponseJson(res) {
@@ -335,14 +333,12 @@
     const hasChunkMeta = Boolean(merged && merged.__chunkBatchId);
     const longField = !hasChunkMeta ? findLongestStringField(merged) : '';
 
-    // 1. 기본 방식: 길이가 한도 이내면 먼저 통째로 1회 전송
     if (queryString.length <= GET_SAFE_URL_LEN) {
       const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
       const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
       if (jsonpRes && jsonpRes.ok) {
         return jsonpRes;
       }
-      // 통째 전송 실패 시 길이가 길거나 특정 에러일 때만 청크 분할 재시도
       if (!hasChunkMeta && longField && String(merged[longField] || '').length > TEXT_CHUNK_SIZE) {
         return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
       }
@@ -352,7 +348,6 @@
       return jsonpRes;
     }
 
-    // 2. 길이가 한도를 초과할 때만 청크 분할 전송
     if (!hasChunkMeta && longField && String(merged[longField] || '').length > 1) {
       return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
     }
@@ -400,6 +395,9 @@
       }
       return parsed;
     } catch (err) {
+      if (options.fallbackToGetOnError) {
+        return sendSingleGetJsonp(merged, options);
+      }
       const isAbort = err && err.name === 'AbortError';
       const errMsg = isAbort
         ? '서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.'
@@ -518,10 +516,8 @@
     if (res && res.ok) {
       const list = Array.isArray(res.posts) ? res.posts : (Array.isArray(res.items) ? res.items : []);
       writeCache(cacheKey, list);
-      restoreSavedScrollPosition();
       return Object.assign({}, res, { posts: list });
     }
-    restoreSavedScrollPosition();
     return { ok: true, posts: Array.isArray(cachedPosts) ? cachedPosts : [], fromCache: true };
   }
 
@@ -562,8 +558,13 @@
   }
 
   async function updateComment(commentUpdatePayload) {
-    broadcastSync('posts');
-    return callGasApi('updateComment', commentUpdatePayload, 'GET', { forceGet: true });
+    const res = await callGasApi('updateComment', commentUpdatePayload, 'POST', {
+      fallbackToGetOnError: true
+    });
+    if (res && res.ok) {
+      broadcastSync('posts');
+    }
+    return res;
   }
 
   async function deletePost(postId) {
