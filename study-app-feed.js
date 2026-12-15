@@ -1,26 +1,12 @@
+
 /* ==========================================================================
    study-app-feed.js
-- 피드 및 피드 모아보기 렌더링, 게시물 작성/인라인 수정/삭제
-- 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
-- 댓글 및 @멘션, 작성자별 개인 메모 및 개인별 임시 메모
+   - 피드 및 피드 모아보기 렌더링, 게시물 작성/수정/삭제
+   - 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
+   - 댓글 및 @멘션, 개인 메모 및 개인별 임시 메모
    ========================================================================== */
 
 const MYBOX_FOLDER_DEFAULT = '/study';
-const PERSONAL_MEMOS_DATA_KEY = 'personal_memos_v1';
-
-function syncValueAfterPaste(event, targetEl, onSynced) {
-  if (!targetEl) return;
-  const pasted = event?.clipboardData?.getData?.('text/plain') ?? '';
-  setTimeout(() => {
-    const curVal = String(targetEl.value ?? '');
-    if (!curVal.trim() && pasted.trim()) {
-      targetEl.value = pasted;
-    }
-    if (typeof onSynced === 'function') {
-      onSynced(String(targetEl.value ?? ''));
-    }
-  }, 0);
-}
 
 function onPostCategoryChange() {
   const cat = document.getElementById('postCategory')?.value || '면접';
@@ -278,17 +264,15 @@ window.readFileAsBase64 = readFileAsBase64;
 window.uploadStagedItemsToMybox = uploadStagedItemsToMybox;
 
 /* ==========================================================================
-   게시물 작성 / 인라인 수정 / 삭제
+   게시물 작성 / 수정 / 삭제
    ========================================================================== */
 
 async function handleCreatePost(event) {
   event.preventDefault();
-  const titleInput = document.getElementById('postTitle');
-  const contentInput = document.getElementById('postContent');
   const category = document.getElementById('postCategory')?.value || '면접';
   const sessionRound = document.getElementById('postRound')?.value || '';
-  const title = String(titleInput?.value ?? '').trim();
-  const content = String(contentInput?.value ?? '').trim();
+  const title = document.getElementById('postTitle')?.value.trim() || '';
+  const content = document.getElementById('postContent')?.value.trim() || '';
   const scheduleId = document.getElementById('postScheduleSelect')?.value || '';
   const scheduleDate = document.getElementById('postScheduleDate')?.value || '';
   const memberSplit = Boolean(document.getElementById('postMemberSplit')?.checked);
@@ -328,22 +312,22 @@ async function handleCreatePost(event) {
       files: uploadedFiles
     });
 
-    if (titleInput) titleInput.value = '';
-    if (contentInput) contentInput.value = '';
-    const schSel = document.getElementById('postScheduleSelect');
-    const schDate = document.getElementById('postScheduleDate');
-    const anonEl = document.getElementById('postAnon');
-    const splitEl = document.getElementById('postMemberSplit');
-    if (schSel) schSel.value = '';
-    if (schDate) schDate.value = '';
-    if (anonEl) anonEl.checked = false;
-    if (splitEl) splitEl.checked = false;
+    document.getElementById('postTitle').value = '';
+    document.getElementById('postContent').value = '';
+    document.getElementById('postScheduleSelect').value = '';
+    document.getElementById('postScheduleDate').value = '';
+    document.getElementById('postAnon').checked = false;
+    document.getElementById('postMemberSplit').checked = false;
     onTogglePostMemberSplit(false);
     clearStagedPostFiles();
     clearAllMemberSplitFiles();
 
     await window.refreshPostsOnly();
-    rerenderActivePostViews();
+    window.renderCalendar?.();
+    renderFeed();
+    renderFeedOnly();
+    window.renderQuestionsOnly?.();
+    window.renderMyFeedback?.();
   } catch (err) {
     alert(err.message || '게시물 등록에 실패했습니다.');
   } finally {
@@ -351,105 +335,76 @@ async function handleCreatePost(event) {
   }
 }
 
-function rerenderActivePostViews() {
-  window.renderCalendar?.();
-  renderFeed();
-  renderFeedOnly();
-  window.renderQuestionsOnly?.();
-  window.renderMyFeedback?.();
-}
-
-function editPostById(postId) {
-  const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
-  if (!post) return;
-  AppState.editingPostId = String(post.id);
-  rerenderActivePostViews();
-}
-
-function cancelEditPostById() {
-  AppState.editingPostId = null;
-  rerenderActivePostViews();
-}
-
-async function submitInlinePostEdit(postId) {
+/* 게시물(질문 포함) 수정 및 일정 연결 동기화 */
+async function editPostById(postId) {
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   if (!post) return;
 
-  const safeId = CSS.escape(String(post.id));
-  const titleEl = document.getElementById(`editPostTitle_${safeId}`);
-  const contentEl = document.getElementById(`editPostContent_${safeId}`);
-  const roundEl = document.getElementById(`editPostRound_${safeId}`);
-  const schSelEl = document.getElementById(`editPostSch_${safeId}`);
+  const nextTitle = prompt('제목을 수정하세요:', post.title || '');
+  if (nextTitle === null) return;
+  const nextContent = prompt('내용을 수정하세요:', post.content || '');
+  if (nextContent === null) return;
 
-  const nextTitle = String(titleEl?.value ?? post.title ?? '').trim() || post.title;
-  const nextContent = String(contentEl?.value ?? post.content ?? '').trim() || post.content;
-  const nextRound = String(roundEl?.value ?? post.sessionRound ?? '').trim();
+  const roundChoices = ['', '1회차', '2회차', '3회차', '4회차', '5회차', '6회차', '7회차', '8회차'];
+  const nextRound = prompt(
+    `회차를 입력하세요 (현재: ${post.sessionRound || '없음'}, 예: 1회차, 2회차 또는 빈칸):`,
+    post.sessionRound || ''
+  );
+  if (nextRound === null) return;
 
-  const chosenSchId = schSelEl?.value || '';
-  let nextScheduleId = '';
-  let nextScheduleDate = '';
-  if (chosenSchId) {
-    const schObj = (AppState.schedules || []).find(s => String(s.id) === String(chosenSchId));
-    nextScheduleId = chosenSchId;
-    nextScheduleDate = schObj?.date || post.scheduleDate || '';
+  const schOptions = window.getAllScheduleOptions?.() || [];
+  let nextScheduleId = post.scheduleId || '';
+  let nextScheduleDate = post.scheduleDate || '';
+
+  if (schOptions.length) {
+    const menuText = schOptions.map((o, idx) => `${idx + 1}. ${o.label}`).join('\n');
+    const pickedSch = prompt(
+      `연결할 스터디 일정 번호를 입력하세요 (연결 해제하려면 0, 현재 유지하려면 Enter):\n\n${menuText}`
+    );
+    if (pickedSch !== null && pickedSch.trim() !== '') {
+      const num = Number(pickedSch.trim());
+      if (num === 0) {
+        nextScheduleId = '';
+        nextScheduleDate = '';
+      } else if (num >= 1 && num <= schOptions.length) {
+        const chosen = schOptions[num - 1];
+        nextScheduleId = chosen.id;
+        nextScheduleDate = chosen.date;
+      }
+    }
   }
 
   try {
     await window.callStudyApi('updatePost', {
       postId: post.id,
-      title: nextTitle,
-      content: nextContent,
-      sessionRound: nextRound,
+      title: nextTitle.trim() || post.title,
+      content: nextContent.trim() || post.content,
+      sessionRound: nextRound.trim(),
       scheduleId: nextScheduleId,
       scheduleDate: nextScheduleDate
     });
 
-    AppState.editingPostId = null;
     await window.refreshPostsOnly();
-    rerenderActivePostViews();
+    window.renderCalendar?.();
+    renderFeed();
+    renderFeedOnly();
+    window.renderQuestionsOnly?.();
+    window.renderMyFeedback?.();
   } catch (err) {
     alert(err.message || '게시물 수정에 실패했습니다.');
   }
-}
-
-function buildInlinePostEditorHtml(post) {
-  const safeId = CSS.escape(String(post.id));
-  const schOptions = window.getAllScheduleOptions?.() || [];
-  const schSelectHtml = `
-    <select id="editPostSch_${safeId}" style="font-size:0.78rem; padding:5px 8px;">
-      <option value="">연결 일정 없음</option>
-      ${schOptions.map(o => `
-        <option value="${escapeHtml(o.id)}" ${String(post.scheduleId || '') === String(o.id) ? 'selected' : ''}>${escapeHtml(o.label)}</option>
-      `).join('')}
-    </select>
-  `;
-
-  return `
-    <div style="margin-top:8px; padding:10px; background:#fff9db; border:2px solid var(--black); display:flex; flex-direction:column; gap:8px;">
-      <div style="font-size:0.78rem; font-weight:900;">게시물 인라인 수정</div>
-      <input type="text" id="editPostTitle_${safeId}" value="${escapeHtml(post.title || '')}" placeholder="제목 입력" style="font-size:0.84rem; padding:6px 8px;">
-      <textarea id="editPostContent_${safeId}" rows="4" onpaste="syncValueAfterPaste(event, this)" placeholder="내용 입력" style="font-size:0.82rem; padding:6px 8px;">${escapeHtml(post.content || '')}</textarea>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <input type="text" id="editPostRound_${safeId}" value="${escapeHtml(post.sessionRound || '')}" placeholder="회차 (예: 1회차)" style="width:130px; font-size:0.78rem; padding:5px 8px;">
-        ${schSelectHtml}
-      </div>
-      <div class="row-actions" style="gap:6px; justify-content:flex-end;">
-        <button type="button" class="btn sm green" style="padding:4px 10px; font-size:0.75rem;" onclick="submitInlinePostEdit('${escapeHtml(post.id)}')">수정 저장</button>
-        <button type="button" class="btn sm" style="padding:4px 10px; font-size:0.75rem;" onclick="cancelEditPostById()">취소</button>
-      </div>
-    </div>
-  `;
 }
 
 async function deletePostById(postId) {
   if (!confirm('이 게시물을 삭제하시겠습니까? 연결된 댓글도 함께 삭제됩니다.')) return;
   try {
     await window.callStudyApi('deletePost', { postId });
-    if (String(AppState.editingPostId) === String(postId)) {
-      AppState.editingPostId = null;
-    }
     await window.refreshPostsOnly();
-    rerenderActivePostViews();
+    window.renderCalendar?.();
+    renderFeed();
+    renderFeedOnly();
+    window.renderQuestionsOnly?.();
+    window.renderMyFeedback?.();
   } catch (err) {
     alert(err.message || '게시물 삭제에 실패했습니다.');
   }
@@ -457,11 +412,7 @@ async function deletePostById(postId) {
 
 window.handleCreatePost = handleCreatePost;
 window.editPostById = editPostById;
-window.cancelEditPostById = cancelEditPostById;
-window.submitInlinePostEdit = submitInlinePostEdit;
-window.buildInlinePostEditorHtml = buildInlinePostEditorHtml;
 window.deletePostById = deletePostById;
-window.syncValueAfterPaste = syncValueAfterPaste;
 
 /* ==========================================================================
    첨부파일 렌더링 · 미리보기 · 이름변경 · 삭제 · 추가첨부
@@ -714,8 +665,8 @@ function formatMentionTextHtml(rawText) {
 
 function onCommentInputMention(inputEl, postId) {
   const bar = document.getElementById(`mentionBar_${CSS.escape(postId)}`);
-  if (!bar || !inputEl) return;
-  const val = String(inputEl.value ?? '');
+  if (!bar) return;
+  const val = inputEl.value || '';
   const atIdx = val.lastIndexOf('@');
   if (atIdx >= 0 && (atIdx === 0 || /\s/.test(val[atIdx - 1]))) {
     const query = val.slice(atIdx + 1).trim();
@@ -734,7 +685,7 @@ function applyMentionToComment(postId, memberName) {
   const inp = document.getElementById(`cmtInput_${CSS.escape(postId)}`);
   const bar = document.getElementById(`mentionBar_${CSS.escape(postId)}`);
   if (!inp) return;
-  const val = String(inp.value ?? '');
+  const val = inp.value || '';
   const atIdx = val.lastIndexOf('@');
   if (atIdx >= 0) {
     inp.value = `${val.slice(0, atIdx)}@${memberName} `;
@@ -781,7 +732,7 @@ async function handleAddComment(event, postId) {
   const inp = document.getElementById(`cmtInput_${CSS.escape(postId)}`);
   const anonEl = document.getElementById(`cmtAnon_${CSS.escape(postId)}`);
   const secretEl = document.getElementById(`cmtSecret_${CSS.escape(postId)}`);
-  const text = String(inp?.value ?? '').trim();
+  const text = inp?.value.trim() || '';
   if (!text) return;
 
   const isAnonymous = Boolean(anonEl?.checked);
@@ -818,18 +769,12 @@ async function handleAddComment(event, postId) {
 }
 
 function buildStandardPostCardHtml(post, options = {}) {
-  const category = String(post?.category || '').trim();
-  if (category === '질문' && typeof window.buildQuestionCardHtml === 'function') {
-    return window.buildQuestionCardHtml(post);
-  }
-
   const showComposerTools = options.showComposerTools !== false;
   const authorDisplay = post.isAnonymous ? '익명' : (post.author || post.authorId || '스터디원');
   const meId = AppState.session?.userId || '';
   const isOwnerOrAdmin = AppState.session?.role === 'admin' || (meId && post.authorId === meId);
-  const isEditingThisPost = String(AppState.editingPostId || '') === String(post.id);
 
-  const catClass = category === '질문' ? 'question' : (category === '스터디' ? 'study' : '');
+  const catClass = post.category === '질문' ? 'question' : (post.category === '스터디' ? 'study' : '');
   const roundPill = post.sessionRound ? `<span class="pill round">${escapeHtml(post.sessionRound)}</span>` : '';
   const splitPill = post.memberSplit ? `<span class="pill split">멤버구분</span>` : '';
   const anonPill = post.isAnonymous ? `<span class="pill anon">익명</span>` : '';
@@ -858,26 +803,6 @@ function buildStandardPostCardHtml(post, options = {}) {
     `;
   }).join('');
 
-  const memberFourBoxFallbackHtml = category === '질문' ? `
-    <div class="q-members-wrap">
-      <div class="q-members-header"><span>스터디원 4인 답변</span></div>
-      <div class="q-members-grid">
-        ${STUDY_MEMBERS.map(member => {
-          const editorId = typeof window.getQuestionEditorId === 'function'
-            ? window.getQuestionEditorId(post.id, member)
-            : `qAnsEditor_${CSS.escape(String(post.id))}_${CSS.escape(member)}`;
-          return `
-            <div class="q-member-card">
-              <div class="q-member-head"><span class="pill">${escapeHtml(member)}</span></div>
-              <textarea id="${escapeHtml(editorId)}" data-q-post-id="${escapeHtml(String(post.id))}" data-q-member="${escapeHtml(member)}" rows="2" onpaste="syncValueAfterPaste(event, this)" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;"></textarea>
-              <button type="button" class="btn sm green" onclick="window.saveMemberQuestionAnswer?.('${escapeHtml(String(post.id))}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    </div>
-  ` : '';
-
   const appendAndCommentHtml = showComposerTools ? `
     <div class="post-append-box">
       <button type="button" class="btn sm" onclick="triggerAppendPostFiles('${escapeHtml(post.id)}', '')">+ 파일 추가</button>
@@ -886,7 +811,7 @@ function buildStandardPostCardHtml(post, options = {}) {
     <div class="comments-box">
       ${commentsHtml || '<span style="font-size:0.76rem; color:#666; font-weight:700;">아직 댓글이 없습니다.</span>'}
       <form class="comment-form" onsubmit="handleAddComment(event, '${escapeHtml(post.id)}')">
-        <input type="text" id="cmtInput_${escapeHtml(post.id)}" placeholder="@이름 멘션 및 댓글 입력..." oninput="onCommentInputMention(this, '${escapeHtml(post.id)}')" onpaste="syncValueAfterPaste(event, this, () => onCommentInputMention(this, '${escapeHtml(post.id)}'))" required>
+        <input type="text" id="cmtInput_${escapeHtml(post.id)}" placeholder="@이름 멘션 및 댓글 입력..." oninput="onCommentInputMention(this, '${escapeHtml(post.id)}')" required>
         <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="cmtAnon_${escapeHtml(post.id)}"><span>익명</span></label>
         <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="cmtSecret_${escapeHtml(post.id)}"><span>비밀</span></label>
         <button type="submit" class="btn sm cyan">등록</button>
@@ -901,18 +826,11 @@ function buildStandardPostCardHtml(post, options = {}) {
     </div>
   ` : `<div class="comments-box">${commentsHtml || '<span style="font-size:0.76rem; color:#666; font-weight:700;">댓글 없음</span>'}</div>`;
 
-  const postBodyOrEditorHtml = isEditingThisPost
-    ? buildInlinePostEditorHtml(post)
-    : `
-      <div class="post-title">${escapeHtml(post.title || '')}</div>
-      <div class="post-body">${formatMentionTextHtml(post.content || '')}</div>
-    `;
-
   return `
     <article class="post-card" data-post-card-id="${escapeHtml(post.id)}">
       <div class="post-top">
         <div class="row-actions" style="gap:5px;">
-          <span class="pill ${catClass}">${escapeHtml(category || '면접')}</span>
+          <span class="pill ${catClass}">${escapeHtml(post.category || '면접')}</span>
           ${roundPill}
           ${splitPill}
           ${anonPill}
@@ -927,9 +845,9 @@ function buildStandardPostCardHtml(post, options = {}) {
           </div>
         ` : ''}
       </div>
-      ${postBodyOrEditorHtml}
+      <div class="post-title">${escapeHtml(post.title || '')}</div>
+      <div class="post-body">${formatMentionTextHtml(post.content || '')}</div>
       ${renderAttachedFilesHtml(post.files || [], post.id, '', false)}
-      ${memberFourBoxFallbackHtml}
       ${appendAndCommentHtml}
     </article>
   `;
@@ -945,8 +863,8 @@ function filterFeed(cat, btnEl) {
 function renderFeed() {
   const listEl = document.getElementById('feedList');
   if (!listEl) return;
-  const cat = String(AppState.feedCategory || 'ALL').trim();
-  const filtered = (AppState.posts || []).filter(p => cat === 'ALL' || String(p?.category || '').trim() === cat);
+  const cat = AppState.feedCategory;
+  const filtered = (AppState.posts || []).filter(p => cat === 'ALL' || p.category === cat);
   if (!filtered.length) {
     listEl.innerHTML = '<div class="post-card">표시할 게시물이 없습니다.</div>';
     return;
@@ -964,8 +882,8 @@ function filterFeedOnly(cat, btnEl) {
 function renderFeedOnly() {
   const listEl = document.getElementById('feedOnlyList');
   if (!listEl) return;
-  const cat = String(AppState.feedOnlyCategory || 'ALL').trim();
-  const filtered = (AppState.posts || []).filter(p => cat === 'ALL' || String(p?.category || '').trim() === cat);
+  const cat = AppState.feedOnlyCategory;
+  const filtered = (AppState.posts || []).filter(p => (cat === 'ALL' || p.category === cat));
   if (!filtered.length) {
     listEl.innerHTML = '<div class="post-card">피드 게시글이 없습니다.</div>';
     return;
@@ -985,98 +903,29 @@ window.removeCommentStagedFile = removeCommentStagedFile;
 window.buildStandardPostCardHtml = buildStandardPostCardHtml;
 
 /* ==========================================================================
-   작성자별 개인 저장용 메모 & 개인별 임시 메모
+   개인 저장용 메모 & 개인별 임시 메모
    ========================================================================== */
 
-function getActiveMemoOwnerId() {
-  const s = AppState.session || window.ImyongHub?.getSession?.() || {};
-  return String(s.userId || s.name || '').trim();
-}
-
-function getScopedMemoCacheKey(ownerId) {
-  if (typeof window.getScopedCacheKeys === 'function') {
-    return window.getScopedCacheKeys().memosKey;
-  }
-  return `personal_memos_v1__${ownerId}`;
-}
-
-function writeScopedMemoCache(ownerId, bundle) {
-  if (!ownerId) return;
-  const cacheKey = getScopedMemoCacheKey(ownerId);
-  try {
-    localStorage.setItem(cacheKey, JSON.stringify(bundle));
-  } catch (_) {}
-}
-
-function getOwnedMemosOnly() {
-  const ownerId = getActiveMemoOwnerId();
-  if (!ownerId) return [];
-  return (AppState.memos || []).filter(m => {
-    const mOwner = String(m?.ownerId || m?.userId || m?.authorId || '').trim();
-    return !mOwner || mOwner === ownerId;
-  });
-}
-
-function getOwnedTempMemosOnly() {
-  const ownerId = getActiveMemoOwnerId();
-  if (!ownerId) return [];
-  return (AppState.tempMemos || []).filter(t => {
-    const tOwner = String(t?.ownerId || t?.userId || t?.authorId || '').trim();
-    return !tOwner || tOwner === ownerId;
-  });
-}
-
 async function persistPersonalMemos() {
-  const ownerId = getActiveMemoOwnerId();
-  if (!ownerId) {
-    throw new Error('로그인 사용자 정보를 확인할 수 없어 메모를 저장할 수 없습니다.');
-  }
-
-  const ownedMemos = getOwnedMemosOnly().map(m => Object.assign({}, m, { ownerId }));
-  const ownedTempMemos = getOwnedTempMemosOnly().map(t => Object.assign({}, t, { ownerId }));
-  AppState.memos = ownedMemos;
-  AppState.tempMemos = ownedTempMemos;
-
-  const bundle = {
-    ownerId,
-    memos: ownedMemos,
-    tempMemos: ownedTempMemos
-  };
-  writeScopedMemoCache(ownerId, bundle);
-
-  const hub = window.ImyongHub;
-  if (hub && typeof hub.saveUserDataKey === 'function') {
-    await hub.saveUserDataKey(PERSONAL_MEMOS_DATA_KEY, bundle);
-    return;
-  }
-
   await window.callStudyApi('saveUserData', {
-    dataKey: PERSONAL_MEMOS_DATA_KEY,
-    ownerUserId: ownerId,
-    data: bundle
+    dataKey: 'personal_memos_v1',
+    data: {
+      memos: AppState.memos || [],
+      tempMemos: AppState.tempMemos || []
+    }
   });
 }
-
-window.persistPersonalMemos = persistPersonalMemos;
 
 async function handleAddMemo(event) {
   event.preventDefault();
-  const ownerId = getActiveMemoOwnerId();
-  if (!ownerId) {
-    alert('로그인 후 개인 메모를 작성해 주세요.');
-    return;
-  }
-
   const titleEl = document.getElementById('memoTitle');
   const bodyEl = document.getElementById('memoBody');
-  const title = String(titleEl?.value ?? '').trim();
-  const body = String(bodyEl?.value ?? '').trim();
+  const title = titleEl?.value.trim() || '';
+  const body = bodyEl?.value.trim() || '';
   if (!title || !body) return;
 
-  AppState.memos = getOwnedMemosOnly();
   AppState.memos.unshift({
     id: `memo_${Date.now()}`,
-    ownerId,
     title,
     body,
     createdAt: new Date().toLocaleString('ko-KR')
@@ -1095,13 +944,7 @@ async function handleAddMemo(event) {
 }
 
 async function deleteMemo(memoId) {
-  const ownerId = getActiveMemoOwnerId();
-  if (!ownerId) return;
-
-  AppState.memos = getOwnedMemosOnly().filter(m => m.id !== memoId);
-  if (AppState.editingMemoState?.kind === 'memo' && String(AppState.editingMemoState.idOrIndex) === String(memoId)) {
-    AppState.editingMemoState = { kind: null, idOrIndex: null };
-  }
+  AppState.memos = (AppState.memos || []).filter(m => m.id !== memoId);
   renderMemos();
   window.renderQuestionModalSidePanels?.();
   try {
@@ -1114,43 +957,31 @@ async function deleteMemo(memoId) {
 function renderMemos() {
   const listEl = document.getElementById('memoList');
   if (!listEl) return;
-  const list = getOwnedMemosOnly();
+  const list = AppState.memos || [];
   if (!list.length) {
     listEl.innerHTML = '<div style="font-size:0.78rem; font-weight:700; color:#666;">저장된 개인 메모가 없습니다.</div>';
     return;
   }
-  listEl.innerHTML = list.map((m, idx) => `
-    <div class="memo-item" data-memo-id="${escapeHtml(m.id)}" data-memo-index="${idx}">
+  listEl.innerHTML = list.map(m => `
+    <div class="memo-item">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
         <strong style="font-size:0.86rem;">${escapeHtml(m.title)}</strong>
-        <div class="row-actions" style="gap:4px;">
-          <button type="button" class="btn sm js-edit-memo-btn" data-edit-memo-id="${escapeHtml(m.id)}" data-memo-index="${idx}" style="padding:2px 6px; font-size:0.7rem;" onclick="window.startEditMemo?.('memo', '${escapeHtml(m.id)}')">수정</button>
-          <button type="button" class="btn sm red" style="padding:2px 6px; font-size:0.7rem;" onclick="deleteMemo('${escapeHtml(m.id)}')">삭제</button>
-        </div>
+        <button type="button" class="btn sm red" style="padding:2px 6px; font-size:0.7rem;" onclick="deleteMemo('${escapeHtml(m.id)}')">삭제</button>
       </div>
       <div style="font-size:0.8rem; font-weight:600; white-space:pre-line;">${escapeHtml(m.body)}</div>
       <span style="font-size:0.7rem; color:#666; font-weight:700;">${escapeHtml(m.createdAt || '')}</span>
     </div>
   `).join('');
-  window.renderMemoEditEditors?.();
 }
 
 async function handleAddTempMemo(event) {
   event.preventDefault();
-  const ownerId = getActiveMemoOwnerId();
-  if (!ownerId) {
-    alert('로그인 후 임시 메모를 작성해 주세요.');
-    return;
-  }
-
   const inp = document.getElementById('tempMemoInput');
-  const text = String(inp?.value ?? '').trim();
+  const text = inp?.value.trim() || '';
   if (!text) return;
 
-  AppState.tempMemos = getOwnedTempMemosOnly();
   AppState.tempMemos.unshift({
     id: `tmemo_${Date.now()}`,
-    ownerId,
     text,
     createdAt: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
   });
@@ -1166,13 +997,7 @@ async function handleAddTempMemo(event) {
 }
 
 async function deleteTempMemo(id) {
-  const ownerId = getActiveMemoOwnerId();
-  if (!ownerId) return;
-
-  AppState.tempMemos = getOwnedTempMemosOnly().filter(t => t.id !== id);
-  if (AppState.editingMemoState?.kind === 'temp' && String(AppState.editingMemoState.idOrIndex) === String(id)) {
-    AppState.editingMemoState = { kind: null, idOrIndex: null };
-  }
+  AppState.tempMemos = (AppState.tempMemos || []).filter(t => t.id !== id);
   renderTempMemos();
   window.renderQuestionModalSidePanels?.();
   try {
@@ -1181,16 +1006,9 @@ async function deleteTempMemo(id) {
 }
 
 async function clearAllTempMemos() {
-  const ownerId = getActiveMemoOwnerId();
-  if (!ownerId) return;
-
-  const owned = getOwnedTempMemosOnly();
-  if (!owned.length) return;
+  if (!AppState.tempMemos.length) return;
   if (!confirm('임시 메모를 모두 비우시겠습니까?')) return;
   AppState.tempMemos = [];
-  if (AppState.editingMemoState?.kind === 'temp') {
-    AppState.editingMemoState = { kind: null, idOrIndex: null };
-  }
   renderTempMemos();
   window.renderQuestionModalSidePanels?.();
   try {
@@ -1201,24 +1019,20 @@ async function clearAllTempMemos() {
 function renderTempMemos() {
   const listEl = document.getElementById('tempMemoList');
   if (!listEl) return;
-  const list = getOwnedTempMemosOnly();
+  const list = AppState.tempMemos || [];
   if (!list.length) {
     listEl.innerHTML = '<div style="font-size:0.76rem; font-weight:700; color:#666;">임시 메모가 비어 있습니다.</div>';
     return;
   }
-  listEl.innerHTML = list.map((t, idx) => `
-    <div class="temp-memo-box" data-memo-id="${escapeHtml(t.id)}" data-memo-index="${idx}">
+  listEl.innerHTML = list.map(t => `
+    <div class="temp-memo-box">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
         <span style="font-size:0.8rem; font-weight:700; white-space:pre-line;">${escapeHtml(t.text)}</span>
-        <div class="row-actions" style="gap:4px;">
-          <button type="button" class="btn sm js-edit-temp-memo-btn" data-edit-temp-memo-id="${escapeHtml(t.id)}" data-memo-index="${idx}" style="padding:1px 6px; font-size:0.68rem;" onclick="window.startEditMemo?.('temp', '${escapeHtml(t.id)}')">수정</button>
-          <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.68rem;" onclick="deleteTempMemo('${escapeHtml(t.id)}')">×</button>
-        </div>
+        <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.68rem;" onclick="deleteTempMemo('${escapeHtml(t.id)}')">×</button>
       </div>
       <span style="font-size:0.69rem; color:#666; font-weight:700;">${escapeHtml(t.createdAt || '')}</span>
     </div>
   `).join('');
-  window.renderMemoEditEditors?.();
 }
 
 window.handleAddMemo = handleAddMemo;

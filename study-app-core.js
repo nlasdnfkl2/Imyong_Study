@@ -1,12 +1,7 @@
 /* ==========================================================================
    study-app-core.js
-- 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
-- 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 질문-일정 하위 연결 관리
-- 질문 상태 분류 (답할 질문 / 예정된 질문 / 지난 질문)
-- 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분)
-- 개인 메모 수정 기능 & 우측 메모 동행 '바로 사용 가능한 미니 타이머'
-- 세로로 긴 화면에서 페이지 내릴 때 상단 기능 바(타이머 / 메모) 동기화
-- 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
+   - 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
+   - 스터디 캘린더 렌더링, 일정 저장/삭제, 질문-일정 하위 연결 관리
    ========================================================================== */
 
 const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
@@ -21,12 +16,6 @@ const AppState = {
   calYear: 2026,
   calMonth: 11, // 0-based (11 = 12월)
   editingScheduleId: null,
-  linkingSchedule: null, // { scheduleId, occurrenceDate, roundLabel }
-  editingPostId: null,
-  editingMemoState: {
-    kind: null, // 'memo' | 'temp' | null
-    idOrIndex: null
-  },
   activeView: 'feed',
   feedCategory: 'ALL',
   feedOnlyCategory: 'ALL',
@@ -86,23 +75,6 @@ const AppState = {
 };
 
 window.AppState = AppState;
-
-let loadingOverlayRefCount = 0;
-
-function readJsonStorage(key, fallback = null) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch (_) {
-    return fallback;
-  }
-}
-
-function writeJsonStorage(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch (_) {}
-}
 
 function getGasEndpoint() {
   const hub = window.ImyongHub;
@@ -178,30 +150,19 @@ function formatFileSize(bytes) {
 function setLoadingOverlay(show, labelText) {
   const overlay = document.getElementById('pageLoadingOverlay');
   const textEl = document.getElementById('pageLoadingText');
+  if (textEl && labelText) textEl.textContent = labelText;
   if (!overlay) return;
-
   if (show) {
-    loadingOverlayRefCount += 1;
-    if (textEl && labelText && loadingOverlayRefCount === 1) {
-      textEl.textContent = labelText;
-    }
     overlay.classList.remove('is-hidden');
   } else {
-    loadingOverlayRefCount = Math.max(0, loadingOverlayRefCount - 1);
-    if (loadingOverlayRefCount === 0) {
-      overlay.classList.add('is-hidden');
-    }
+    overlay.classList.add('is-hidden');
   }
 }
-
-window.setLoadingOverlay = setLoadingOverlay;
 
 async function callStudyApi(action, extraPayload = {}) {
   const hub = window.ImyongHub;
   if (hub && typeof hub.callGasApi === 'function') {
-    const data = await hub.callGasApi(action, extraPayload, 'POST', {
-      fallbackToGetOnError: true
-    });
+    const data = await hub.callGasApi(action, extraPayload, 'POST');
     if (!data || data.ok === false) {
       throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`);
     }
@@ -235,140 +196,36 @@ async function callStudyApi(action, extraPayload = {}) {
 }
 
 /* ==========================================================================
-   답변 작성 TEXTAREA 자동 높이 확장 (마지막 줄 + 여백 1줄 + 여유분)
-   ========================================================================== */
-
-function isAnswerTextarea(el) {
-  if (!el || el.tagName !== 'TEXTAREA') return false;
-  if (el.dataset.noAutoExpand === '1') return false;
-  const meta = [
-    el.id || '',
-    el.name || '',
-    el.className || '',
-    el.getAttribute('placeholder') || '',
-    el.getAttribute('aria-label') || ''
-  ].join(' ').toLowerCase();
-
-  return (
-    meta.includes('answer') ||
-    meta.includes('reply') ||
-    meta.includes('답변') ||
-    meta.includes('q_answer') ||
-    meta.includes('qanswer')
-  );
-}
-
-function autoExpandTextarea(el) {
-  if (!isAnswerTextarea(el)) return;
-  const computed = window.getComputedStyle(el);
-  const fontSize = parseFloat(computed.fontSize) || 15;
-  const parsedLineHeight = parseFloat(computed.lineHeight);
-  const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : fontSize * 1.45;
-  const paddingTop = parseFloat(computed.paddingTop) || 0;
-  const paddingBottom = parseFloat(computed.paddingBottom) || 0;
-  const borderTop = parseFloat(computed.borderTopWidth) || 0;
-  const borderBottom = parseFloat(computed.borderBottomWidth) || 0;
-  const chromeHeight = paddingTop + paddingBottom + borderTop + borderBottom;
-
-  const minRows = Math.max(2, Number(el.dataset.minRows || el.rows || 3));
-  const minHeight = Math.round(minRows * lineHeight + chromeHeight);
-
-  const extraBuffer = Math.round(lineHeight * 1.35);
-
-  el.style.height = 'auto';
-  const contentHeight = el.scrollHeight;
-  const targetHeight = Math.max(minHeight, contentHeight + extraBuffer);
-  el.style.height = `${targetHeight}px`;
-  el.style.overflowY = 'hidden';
-}
-
-function expandAllAnswerTextareas() {
-  document.querySelectorAll('textarea').forEach(ta => {
-    if (isAnswerTextarea(ta)) {
-      autoExpandTextarea(ta);
-    }
-  });
-}
-
-function initAutoExpandTextareas() {
-  expandAllAnswerTextareas();
-
-  document.addEventListener('input', event => {
-    const target = event.target;
-    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
-      autoExpandTextarea(target);
-    }
-  }, true);
-
-  document.addEventListener('change', event => {
-    const target = event.target;
-    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
-      autoExpandTextarea(target);
-    }
-  }, true);
-
-  document.addEventListener('focusin', event => {
-    const target = event.target;
-    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
-      autoExpandTextarea(target);
-    }
-  }, true);
-
-  const observer = new MutationObserver(mutations => {
-    let needsExpand = false;
-    for (const m of mutations) {
-      if (m.type === 'childList' && (m.addedNodes.length || m.removedNodes.length)) {
-        needsExpand = true;
-        break;
-      }
-      if (m.type === 'attributes' && m.target?.tagName === 'TEXTAREA') {
-        needsExpand = true;
-        break;
-      }
-    }
-    if (needsExpand) {
-      requestAnimationFrame(expandAllAnswerTextareas);
-    }
-  });
-
-  observer.observe(document.body, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['style', 'class', 'hidden']
-  });
-
-  window.addEventListener('resize', () => {
-    requestAnimationFrame(expandAllAnswerTextareas);
-  }, { passive: true });
-}
-
-window.autoExpandTextarea = autoExpandTextarea;
-window.expandAllAnswerTextareas = expandAllAnswerTextareas;
-
-/* ==========================================================================
    세션 확인 및 비밀번호 변경 모달
    ========================================================================== */
 
-async function verifySessionInBackground(cachedSession) {
+async function ensureAuthenticatedSession() {
   const hub = window.ImyongHub;
-  const token = cachedSession?.token || hub?.getSession?.()?.token || '';
-  if (!token) return;
+  const cached = hub?.getSession?.() || null;
+  if (!cached || (!cached.token && !cached.userId)) {
+    window.location.replace('index.html?needLogin=1');
+    return false;
+  }
+
+  AppState.session = cached;
+  renderSessionHeader();
 
   try {
-    const verified = await callStudyApi('verifySession', { token });
+    const verified = await callStudyApi('verifySession', { token: cached.token });
     if (verified && verified.user) {
-      AppState.session = Object.assign({}, cachedSession, verified.user, { token });
-      if (typeof hub?.saveSession === 'function') {
-        hub.saveSession(AppState.session);
+      AppState.session = Object.assign({}, cached, verified.user, { token: cached.token });
+      if (typeof hub?.setSession === 'function') {
+        hub.setSession(AppState.session);
       }
       renderSessionHeader();
       if (verified.mustChangePassword) {
         openPasswordModal(true);
       }
     }
+    return true;
   } catch (err) {
     console.warn('세션 검증 경고:', err);
+    return true;
   }
 }
 
@@ -469,6 +326,7 @@ function getOccurrencesForScheduleOnDate(sch, targetDateStr) {
   const targetDow = targetDt.getDay();
   if (!repeatDays.includes(targetDow)) return [];
 
+  // 시작일부터 targetDate까지 해당 요일이 몇 번째 등장하는지 계산
   const diffDays = Math.round((targetDt.getTime() - startDt.getTime()) / (1000 * 60 * 60 * 24));
   let countForDow = 0;
   for (let d = 0; d <= diffDays; d++) {
@@ -517,6 +375,7 @@ function refreshRoundDropdowns() {
   const dt = parseIsoDateLocal(schDateVal) || new Date();
   const dow = dt.getDay();
 
+  // 동일 요일 기존 일정 개수를 기반으로 추천 회차 생성
   let sameDowCount = 0;
   (AppState.schedules || []).forEach(s => {
     const sDt = parseIsoDateLocal(s.date);
@@ -581,351 +440,7 @@ function syncScheduleDateFromSelect() {
 }
 
 /* ==========================================================================
-   질문 상태 분류 유틸
-   ========================================================================== */
-
-function normalizeIso10(val) {
-  const s = String(val || '').trim();
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : '';
-}
-
-function getLinkedScheduleObjForQuestion(question) {
-  const qId = String(question?.id || '').trim();
-  const directSchId = String(question?.scheduleId || '').trim();
-  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
-
-  if (directSchId) {
-    const byId = schedules.find(s => String(s?.id || '').trim() === directSchId);
-    if (byId) return byId;
-  }
-
-  if (qId) {
-    const byLinkedList = schedules.find(s => {
-      const ids = Array.isArray(s?.linkedQuestionIds) ? s.linkedQuestionIds.map(v => String(v).trim()) : [];
-      return ids.includes(qId);
-    });
-    if (byLinkedList) return byLinkedList;
-  }
-
-  return null;
-}
-
-function getLinkedScheduleIdForQuestion(question) {
-  const sch = getLinkedScheduleObjForQuestion(question);
-  if (sch && sch.id) return String(sch.id).trim();
-  return String(question?.scheduleId || '').trim();
-}
-
-function resolveQuestionTargetDate(question) {
-  const sch = getLinkedScheduleObjForQuestion(question);
-  if (sch) {
-    const schDate = normalizeIso10(sch.date);
-    if (schDate) return schDate;
-  }
-
-  const directDate = normalizeIso10(question?.scheduleDate);
-  if (directDate) return directDate;
-
-  return '';
-}
-
-function isStudyScheduleItem(sch) {
-  if (!sch) return false;
-  const cat = String(sch.category || '').trim();
-  const title = String(sch.title || '').trim();
-  if (!cat && !title) return true;
-  if (cat.includes('스터디') || title.includes('스터디')) return true;
-  return !/휴일|공휴일|시험일|발표일/.test(cat + ' ' + title);
-}
-
-function hasStudyBetweenDates(startExclusiveIso, endExclusiveIso) {
-  const startIso = normalizeIso10(startExclusiveIso);
-  const endIso = normalizeIso10(endExclusiveIso);
-  if (!startIso || !endIso) return false;
-  if (compareIsoDate(startIso, endIso) >= 0) return false;
-
-  let cursor = addDaysIso(startIso, 1);
-  let guard = 0;
-  while (cursor && compareIsoDate(cursor, endIso) < 0 && guard < 366) {
-    const occs = getSchedulesForDate(cursor);
-    const hasStudy = occs.some(occ => isStudyScheduleItem(occ?.schedule));
-    if (hasStudy) {
-      return true;
-    }
-    cursor = addDaysIso(cursor, 1);
-    guard += 1;
-  }
-  return false;
-}
-
-function classifyQuestionStatus(question, todayOverride = '') {
-  const todayStr = normalizeIso10(todayOverride) || getTodayKstDateStr();
-  const linkedSch = getLinkedScheduleObjForQuestion(question);
-  const linkedSchId = String(question?.scheduleId || '').trim();
-  const targetDate = resolveQuestionTargetDate(question);
-
-  if (!linkedSch && !linkedSchId && !targetDate) {
-    return 'scheduled';
-  }
-  if (!targetDate) {
-    return 'scheduled';
-  }
-
-  if (compareIsoDate(todayStr, targetDate) >= 0) {
-    return 'past';
-  }
-
-  if (hasStudyBetweenDates(todayStr, targetDate)) {
-    return 'scheduled';
-  }
-
-  return 'answerable';
-}
-
-function getQuestionStatusLabel(status) {
-  if (status === 'answerable') return '답할 질문';
-  if (status === 'past') return '지난 질문';
-  return '예정된 질문';
-}
-
-function syncQuestionClassificationMetadata() {
-  const todayStr = getTodayKstDateStr();
-  (AppState.posts || []).forEach(p => {
-    if (String(p?.category || '').trim() !== '질문') return;
-    const status = classifyQuestionStatus(p, todayStr);
-    p.questionStatus = status;
-    p.questionStatusLabel = getQuestionStatusLabel(status);
-  });
-}
-
-window.getLinkedScheduleIdForQuestion = getLinkedScheduleIdForQuestion;
-window.resolveQuestionTargetDate = resolveQuestionTargetDate;
-window.hasStudyBetweenDates = hasStudyBetweenDates;
-window.classifyQuestionStatus = classifyQuestionStatus;
-window.getQuestionStatusLabel = getQuestionStatusLabel;
-
-/* ==========================================================================
-   개인 메모 수정 기능 (메모 & 임시 메모 인라인 편집 + 저장/취소)
-   ========================================================================== */
-
-function extractMemoText(item) {
-  if (typeof item === 'string') return item;
-  if (!item || typeof item !== 'object') return '';
-  return String(item.text ?? item.content ?? item.memo ?? item.body ?? item.title ?? '');
-}
-
-function applyMemoText(item, newText, ownerKey) {
-  const nowIso = new Date().toISOString();
-  if (typeof item === 'string') {
-    return {
-      id: `memo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      text: newText,
-      content: newText,
-      ownerId: ownerKey,
-      updatedAt: nowIso
-    };
-  }
-  return Object.assign({}, item, {
-    text: newText,
-    content: newText,
-    ownerId: ownerKey,
-    updatedAt: nowIso
-  });
-}
-
-function findMemoIndex(list, idOrIndex) {
-  if (!Array.isArray(list) || !list.length) return -1;
-  if (typeof idOrIndex === 'number' && Number.isInteger(idOrIndex)) {
-    return idOrIndex >= 0 && idOrIndex < list.length ? idOrIndex : -1;
-  }
-  const strKey = String(idOrIndex ?? '').trim();
-  if (/^\d+$/.test(strKey)) {
-    const idx = Number(strKey);
-    if (idx >= 0 && idx < list.length) {
-      const item = list[idx];
-      if (!item || item.id === undefined || String(item.id) === strKey) return idx;
-    }
-  }
-  return list.findIndex(item => item && String(item.id ?? '') === strKey);
-}
-
-async function persistPersonalMemos() {
-  const { ownerKey, memosKey } = getScopedCacheKeys();
-  const normalized = normalizeMemoBundle({
-    memos: AppState.memos,
-    tempMemos: AppState.tempMemos
-  }, ownerKey);
-  AppState.memos = normalized.memos;
-  AppState.tempMemos = normalized.tempMemos;
-
-  writeJsonStorage(memosKey, {
-    ownerId: ownerKey,
-    memos: AppState.memos,
-    tempMemos: AppState.tempMemos
-  });
-
-  try {
-    await callStudyApi('saveUserData', {
-      dataKey: 'personal_memos_v1',
-      ownerUserId: ownerKey,
-      data: {
-        ownerId: ownerKey,
-        memos: AppState.memos,
-        tempMemos: AppState.tempMemos
-      }
-    });
-  } catch (err) {
-    console.warn('메모 서버 동기화 경고:', err);
-  }
-}
-
-function renderMemoEditEditors() {
-  const state = AppState.editingMemoState;
-  document.querySelectorAll('.js-inline-memo-editor').forEach(el => el.remove());
-
-  if (!state || !state.kind) return;
-
-  const targetList = state.kind === 'temp' ? AppState.tempMemos : AppState.memos;
-  const idx = findMemoIndex(targetList, state.idOrIndex);
-  if (idx < 0) return;
-
-  const item = targetList[idx];
-  const currentText = extractMemoText(item);
-  const containerId = state.kind === 'temp' ? 'tempMemoList' : 'memoList';
-  const container = document.getElementById(containerId);
-  if (!container) return;
-
-  const rowEl =
-    container.querySelector(`[data-memo-id="${CSS.escape(String(item?.id ?? idx))}"]`) ||
-    container.querySelector(`[data-memo-index="${idx}"]`) ||
-    container.children[idx] ||
-    null;
-
-  const editor = document.createElement('div');
-  editor.className = 'js-inline-memo-editor';
-  editor.style.cssText = [
-    'margin-top:6px',
-    'padding:8px',
-    'background:#fffef5',
-    'border:2px solid var(--black, #111)',
-    'display:flex',
-    'flex-direction:column',
-    'gap:6px'
-  ].join(';');
-
-  editor.innerHTML = `
-    <textarea class="js-memo-edit-textarea" rows="3" style="width:100%; box-sizing:border-box; padding:6px; font-size:0.82rem; font-weight:700; border:1.5px solid var(--black, #111); resize:vertical;">${escapeHtml(currentText)}</textarea>
-    <div style="display:flex; gap:6px; justify-content:flex-end;">
-      <button type="button" class="btn sm green js-memo-edit-save" style="padding:3px 9px; font-size:0.74rem; font-weight:800;">수정 저장</button>
-      <button type="button" class="btn sm js-memo-edit-cancel" style="padding:3px 9px; font-size:0.74rem; font-weight:800;">취소</button>
-    </div>
-  `;
-
-  const ta = editor.querySelector('.js-memo-edit-textarea');
-  editor.querySelector('.js-memo-edit-save')?.addEventListener('click', () => {
-    saveEditedMemo(state.kind, state.idOrIndex, ta ? ta.value : currentText);
-  });
-  editor.querySelector('.js-memo-edit-cancel')?.addEventListener('click', () => {
-    cancelEditMemo();
-  });
-
-  if (rowEl && rowEl.parentNode) {
-    rowEl.insertAdjacentElement('afterend', editor);
-  } else {
-    container.appendChild(editor);
-  }
-
-  if (ta) {
-    setTimeout(() => {
-      ta.focus();
-      ta.setSelectionRange(ta.value.length, ta.value.length);
-    }, 20);
-  }
-}
-
-function startEditMemo(kindOrId, maybeIdOrIndex) {
-  let kind = 'memo';
-  let idOrIndex = kindOrId;
-
-  if (kindOrId === 'memo' || kindOrId === 'temp') {
-    kind = kindOrId;
-    idOrIndex = maybeIdOrIndex;
-  } else {
-    const inTemp = findMemoIndex(AppState.tempMemos, kindOrId);
-    if (inTemp >= 0 && findMemoIndex(AppState.memos, kindOrId) < 0) {
-      kind = 'temp';
-    }
-  }
-
-  AppState.editingMemoState = { kind, idOrIndex };
-  if (kind === 'temp') {
-    window.renderTempMemos?.();
-  } else {
-    window.renderMemos?.();
-  }
-  requestAnimationFrame(renderMemoEditEditors);
-}
-
-function cancelEditMemo() {
-  AppState.editingMemoState = { kind: null, idOrIndex: null };
-  document.querySelectorAll('.js-inline-memo-editor').forEach(el => el.remove());
-  window.renderMemos?.();
-  window.renderTempMemos?.();
-}
-
-async function saveEditedMemo(kind, idOrIndex, newText) {
-  const cleaned = String(newText ?? '').trim();
-  if (!cleaned) {
-    alert('메모 내용을 입력해 주세요.');
-    return;
-  }
-
-  const { ownerKey } = getScopedCacheKeys();
-  const targetList = kind === 'temp' ? AppState.tempMemos : AppState.memos;
-  const idx = findMemoIndex(targetList, idOrIndex);
-  if (idx < 0) return;
-
-  targetList[idx] = applyMemoText(targetList[idx], cleaned, ownerKey);
-  AppState.editingMemoState = { kind: null, idOrIndex: null };
-
-  await persistPersonalMemos();
-
-  if (kind === 'temp') {
-    window.renderTempMemos?.();
-  } else {
-    window.renderMemos?.();
-  }
-  requestAnimationFrame(renderMemoEditEditors);
-}
-
-function initMemoEditDelegation() {
-  document.addEventListener('click', event => {
-    const editBtn = event.target.closest('[data-edit-memo-id], [data-edit-temp-memo-id], .js-edit-memo-btn, .js-edit-temp-memo-btn');
-    if (!editBtn) return;
-
-    if (editBtn.hasAttribute('data-edit-temp-memo-id') || editBtn.classList.contains('js-edit-temp-memo-btn')) {
-      const key = editBtn.getAttribute('data-edit-temp-memo-id') ?? editBtn.dataset.memoIndex ?? editBtn.dataset.memoId;
-      if (key !== undefined && key !== null) {
-        startEditMemo('temp', key);
-      }
-      return;
-    }
-
-    const key = editBtn.getAttribute('data-edit-memo-id') ?? editBtn.dataset.memoIndex ?? editBtn.dataset.memoId;
-    if (key !== undefined && key !== null) {
-      startEditMemo('memo', key);
-    }
-  });
-}
-
-window.startEditMemo = startEditMemo;
-window.cancelEditMemo = cancelEditMemo;
-window.saveEditedMemo = saveEditedMemo;
-window.renderMemoEditEditors = renderMemoEditEditors;
-
-/* ==========================================================================
-   캘린더 & 일정 CRUD + 인라인 질문 연결 패널
+   캘린더 & 일정 CRUD + 일정 하위 연결 질문(linkedQuestionIds) 관리
    ========================================================================== */
 
 function getLinkedQuestionsForSchedule(sch) {
@@ -934,12 +449,13 @@ function getLinkedQuestionsForSchedule(sch) {
   const posts = AppState.posts || [];
 
   const matched = posts.filter(p => {
-    if (String(p?.category || '').trim() !== '질문') return false;
+    if (p.category !== '질문') return false;
     if (explicitIds.includes(String(p.id))) return true;
     if (schId && String(p.scheduleId || '').trim() === schId) return true;
     return false;
   });
 
+  // 중복 제거
   const seen = new Set();
   return matched.filter(q => {
     if (seen.has(q.id)) return false;
@@ -973,6 +489,7 @@ function renderCalendar() {
   const prevMonthDays = new Date(year, month, 0).getDate();
 
   const cells = [];
+  // 이전 달 꼬리
   for (let i = startDow - 1; i >= 0; i--) {
     const dNum = prevMonthDays - i;
     const prevY = month === 0 ? year - 1 : year;
@@ -980,10 +497,12 @@ function renderCalendar() {
     const iso = formatDateIso(new Date(prevY, prevM, dNum, 12, 0, 0));
     cells.push({ iso, dayNum: dNum, muted: true });
   }
+  // 현재 달
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = formatDateIso(new Date(year, month, d, 12, 0, 0));
     cells.push({ iso, dayNum: d, muted: false });
   }
+  // 다음 달 채움 (최소 35 또는 42칸)
   const totalCells = cells.length <= 35 ? 35 : 42;
   let nextDay = 1;
   while (cells.length < totalCells) {
@@ -1053,53 +572,7 @@ function goToday() {
   selectCalendarDate(today);
 }
 
-function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
-  const linking = AppState.linkingSchedule;
-  if (!linking || String(linking.scheduleId) !== String(sch.id)) return '';
-
-  const candidates = (AppState.posts || []).filter(p => {
-    if (String(p?.category || '').trim() !== '질문') return false;
-    const linkedSchId = getLinkedScheduleIdForQuestion(p);
-    return !linkedSchId;
-  });
-
-  if (!candidates.length) {
-    return `
-      <div class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#f8f9fa; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
-        <div style="font-size:0.76rem; font-weight:800; color:#555;">연결 가능한 미배정 질문이 없습니다. (다른 일정에 이미 연결된 질문은 제외됩니다.)</div>
-        <div class="row-actions" style="gap:4px;">
-          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">닫기</button>
-        </div>
-      </div>
-    `;
-  }
-
-  const checkIdPrefix = `linkQ_${sch.id}`;
-  const itemsHtml = candidates.map((q, idx) => {
-    const dateInfo = q.scheduleDate ? ` (${q.scheduleDate})` : '';
-    const titleText = q.title || q.content.slice(0, 40);
-    return `
-      <label style="display:flex; align-items:center; gap:6px; font-size:0.76rem; font-weight:700; padding:3px 4px; background:#fff; border:1px solid #ddd; cursor:pointer;">
-        <input type="checkbox" class="js-linker-q-cb" value="${escapeHtml(q.id)}" id="${escapeHtml(`${checkIdPrefix}_${idx}`)}">
-        <span style="overflow-wrap:anywhere;">Q. ${escapeHtml(titleText)}${escapeHtml(dateInfo)}</span>
-      </label>
-    `;
-  }).join('');
-
-  return `
-    <div id="inlineLinkerBox_${escapeHtml(sch.id)}" class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#eef6ff; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
-      <div style="font-size:0.76rem; font-weight:900; color:#0b5394;">하위 연결할 면접 질문 선택</div>
-      <div style="display:flex; flex-direction:column; gap:4px; max-height:170px; overflow-y:auto;">
-        ${itemsHtml}
-      </div>
-      <div class="row-actions" style="gap:6px; justify-content:flex-end;">
-        <button type="button" class="btn sm green" style="padding:3px 9px; font-size:0.72rem;" onclick="submitInlineQuestionLinks('${escapeHtml(sch.id)}', '${escapeHtml(occurrenceDate || sch.date)}', '${escapeHtml(computedRound || '')}')">연결 저장</button>
-        <button type="button" class="btn sm" style="padding:3px 9px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">취소</button>
-      </div>
-    </div>
-  `;
-}
-
+/* 캘린더 선택 날짜 일정 카드 + 하위 연결된 질문 목록 및 연결 해제 */
 function renderDayScheduleList() {
   const listEl = document.getElementById('dayScheduleList');
   if (!listEl) return;
@@ -1122,8 +595,6 @@ function renderDayScheduleList() {
       : '';
 
     const linkedQuestions = getLinkedQuestionsForSchedule(sch);
-    const inlineLinkerHtml = buildInlineLinkerPanelHtml(sch, occ.occurrenceDate, occ.computedRound);
-
     const linkedHtml = `
       <div class="sch-linked-questions-box">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
@@ -1136,7 +607,6 @@ function renderDayScheduleList() {
             <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.66rem;" onclick="unlinkQuestionFromSchedule('${escapeHtml(sch.id)}', '${escapeHtml(q.id)}')">해제</button>
           </div>
         `).join('') : '<span style="font-size:0.72rem; font-weight:700; color:#666;">이 일정에 연결된 질문이 아직 없습니다.</span>'}
-        ${inlineLinkerHtml}
       </div>
     `;
 
@@ -1265,7 +735,6 @@ async function handleSaveSchedule(event) {
     await refreshPostsOnly();
     refreshPostScheduleDropdown();
     renderCalendar();
-    window.renderQuestionsOnly?.();
   } catch (err) {
     alert(err.message || '일정 저장에 실패했습니다.');
   } finally {
@@ -1281,51 +750,47 @@ async function deleteScheduleById(schId) {
     if (AppState.editingScheduleId === schId) {
       startNewSchedule();
     }
-    if (AppState.linkingSchedule && String(AppState.linkingSchedule.scheduleId) === String(schId)) {
-      AppState.linkingSchedule = null;
-    }
     await refreshPostsOnly();
     refreshPostScheduleDropdown();
     renderCalendar();
-    window.renderQuestionsOnly?.();
   } catch (err) {
     alert(err.message || '일정 삭제에 실패했습니다.');
   }
 }
 
-function openScheduleQuestionLinker(scheduleId, occurrenceDate, roundLabel) {
-  const sch = (AppState.schedules || []).find(s => String(s.id) === String(scheduleId));
+/* 일정 카드에서 질문 선택하여 하위 요소로 연결 */
+async function openScheduleQuestionLinker(scheduleId, occurrenceDate, roundLabel) {
+  const sch = (AppState.schedules || []).find(s => s.id === scheduleId);
   if (!sch) return;
 
-  if (AppState.linkingSchedule && String(AppState.linkingSchedule.scheduleId) === String(scheduleId)) {
-    AppState.linkingSchedule = null;
-  } else {
-    AppState.linkingSchedule = {
-      scheduleId: sch.id,
-      occurrenceDate: occurrenceDate || sch.date,
-      roundLabel: roundLabel || sch.roundLabel || ''
-    };
+  const currentLinkedIds = new Set(getLinkedQuestionsForSchedule(sch).map(q => q.id));
+  const candidates = (AppState.posts || []).filter(p => p.category === '질문');
+  if (!candidates.length) {
+    alert('연결할 수 있는 질문 게시물이 없습니다. 먼저 질문을 등록해 주세요.');
+    return;
   }
-  renderDayScheduleList();
-}
 
-function cancelScheduleQuestionLinker() {
-  AppState.linkingSchedule = null;
-  renderDayScheduleList();
-}
+  const listText = candidates.map((q, idx) => {
+    const mark = currentLinkedIds.has(q.id) ? '[연결됨] ' : '';
+    const dateInfo = q.scheduleDate ? ` (${q.scheduleDate})` : '';
+    return `${idx + 1}. ${mark}${q.title || q.content.slice(0, 35)}${dateInfo}`;
+  }).join('\n');
 
-async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel) {
-  const sch = (AppState.schedules || []).find(s => String(s.id) === String(scheduleId));
-  if (!sch) return;
+  const picked = prompt(
+    `[${sch.title}] 일정에 하위 질문으로 연결할 번호를 입력하세요 (쉼표로 여러 개 가능, 예: 1, 3):\n\n${listText}`
+  );
+  if (!picked) return;
 
-  const existingLinkedIds = getLinkedQuestionsForSchedule(sch).map(q => String(q.id));
-  const box = document.getElementById(`inlineLinkerBox_${CSS.escape(String(scheduleId))}`);
-  const checkedBoxes = box
-    ? Array.from(box.querySelectorAll('input.js-linker-q-cb:checked'))
-    : [];
-  const newlyPickedIds = checkedBoxes.map(cb => String(cb.value));
-  const chosenIds = Array.from(new Set([...existingLinkedIds, ...newlyPickedIds]));
+  const indices = picked.split(',')
+    .map(s => Number(s.trim()) - 1)
+    .filter(n => n >= 0 && n < candidates.length);
 
+  if (!indices.length) {
+    alert('유효한 번호를 입력하지 않았습니다.');
+    return;
+  }
+
+  const chosenIds = indices.map(i => candidates[i].id);
   try {
     const res = await callStudyApi('linkQuestionsToSchedule', {
       scheduleId,
@@ -1335,13 +800,9 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
     });
     if (res.linkedQuestionIds) {
       sch.linkedQuestionIds = res.linkedQuestionIds;
-    } else {
-      sch.linkedQuestionIds = chosenIds;
     }
-    AppState.linkingSchedule = null;
     await refreshPostsOnly();
     renderCalendar();
-    window.renderQuestionsOnly?.();
   } catch (err) {
     alert(err.message || '질문 연결에 실패했습니다.');
   }
@@ -1360,7 +821,6 @@ async function unlinkQuestionFromSchedule(scheduleId, questionId) {
     }
     await refreshPostsOnly();
     renderCalendar();
-    window.renderQuestionsOnly?.();
   } catch (err) {
     alert(err.message || '질문 연결 해제에 실패했습니다.');
   }
@@ -1375,226 +835,23 @@ window.editScheduleById = editScheduleById;
 window.handleSaveSchedule = handleSaveSchedule;
 window.deleteScheduleById = deleteScheduleById;
 window.openScheduleQuestionLinker = openScheduleQuestionLinker;
-window.cancelScheduleQuestionLinker = cancelScheduleQuestionLinker;
-window.submitInlineQuestionLinks = submitInlineQuestionLinks;
 window.unlinkQuestionFromSchedule = unlinkQuestionFromSchedule;
 window.syncScheduleDateFromSelect = syncScheduleDateFromSelect;
 window.refreshRoundDropdowns = refreshRoundDropdowns;
 
 /* ==========================================================================
-   바로 사용 가능한 미니 타이머 (우측 메모 동행 + 세로 화면 스크롤 상단 바)
-   ========================================================================== */
-
-let floatingTimerTickId = null;
-let floatingTimerLastMs = 0;
-
-function formatClockSec(sec) {
-  const total = Math.max(0, Math.floor(Number(sec || 0)));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-function syncMiniTimerUi() {
-  const cs = AppState.clockState;
-  const displaySec = cs.mode === 'stopwatch' ? cs.elapsedSec : cs.remainingSec;
-  const formatted = formatClockSec(displaySec);
-
-  const timeEl = document.getElementById('miniTimerDisplay');
-  if (timeEl) timeEl.textContent = formatted;
-
-  const modeBadge = document.getElementById('miniTimerModeBtn');
-  if (modeBadge) {
-    modeBadge.textContent = cs.mode === 'stopwatch' ? '스톱워치' : '타이머';
-  }
-
-  const toggleBtn = document.getElementById('miniTimerToggleBtn');
-  if (toggleBtn) {
-    toggleBtn.textContent = cs.running ? '일시정지' : '시작';
-  }
-
-  const topBarTimerBtn = document.getElementById('portraitBarTimerBtn');
-  if (topBarTimerBtn) {
-    topBarTimerBtn.textContent = cs.running ? `타이머 ${formatted}` : `타이머 (${formatted})`;
-    topBarTimerBtn.classList.toggle('is-active', AppState.activeView === 'timer' || cs.running);
-  }
-}
-
-function stepFloatingClock() {
-  const cs = AppState.clockState;
-  const now = Date.now();
-  if (!cs.running) {
-    floatingTimerLastMs = now;
-    return;
-  }
-  if (!floatingTimerLastMs) {
-    floatingTimerLastMs = now;
-  }
-  const deltaSec = Math.floor((now - floatingTimerLastMs) / 1000);
-  if (deltaSec >= 1) {
-    floatingTimerLastMs += deltaSec * 1000;
-    if (cs.mode === 'stopwatch') {
-      cs.elapsedSec += deltaSec;
-    } else {
-      cs.remainingSec = Math.max(0, cs.remainingSec - deltaSec);
-      if (cs.remainingSec === 0) {
-        cs.running = false;
-      }
-    }
-    syncMiniTimerUi();
-    window.renderClockDisplay?.();
-  }
-}
-
-function ensureFloatingClockLoop() {
-  if (floatingTimerTickId) return;
-  floatingTimerLastMs = Date.now();
-  floatingTimerTickId = window.setInterval(stepFloatingClock, 250);
-}
-
-function toggleMiniTimerRunning() {
-  const cs = AppState.clockState;
-  if (!cs.running && cs.mode === 'timer' && cs.remainingSec <= 0) {
-    cs.remainingSec = 150;
-  }
-  cs.running = !cs.running;
-  floatingTimerLastMs = Date.now();
-  ensureFloatingClockLoop();
-  syncMiniTimerUi();
-  window.renderClockDisplay?.();
-}
-
-function resetMiniTimer() {
-  const cs = AppState.clockState;
-  cs.running = false;
-  if (cs.mode === 'stopwatch') {
-    cs.elapsedSec = 0;
-    cs.laps = [];
-  } else {
-    cs.remainingSec = 150;
-  }
-  floatingTimerLastMs = Date.now();
-  syncMiniTimerUi();
-  window.renderClockDisplay?.();
-}
-
-function toggleMiniTimerMode() {
-  const cs = AppState.clockState;
-  cs.running = false;
-  cs.mode = cs.mode === 'timer' ? 'stopwatch' : 'timer';
-  if (cs.mode === 'timer' && cs.remainingSec <= 0) {
-    cs.remainingSec = 150;
-  }
-  syncMiniTimerUi();
-  window.renderClockDisplay?.();
-}
-
-function setMiniTimerPreset(sec) {
-  const cs = AppState.clockState;
-  cs.mode = 'timer';
-  cs.remainingSec = Math.max(10, Number(sec || 150));
-  floatingTimerLastMs = Date.now();
-  syncMiniTimerUi();
-  window.renderClockDisplay?.();
-}
-
-window.toggleMiniTimerRunning = toggleMiniTimerRunning;
-window.resetMiniTimer = resetMiniTimer;
-window.toggleMiniTimerMode = toggleMiniTimerMode;
-window.setMiniTimerPreset = setMiniTimerPreset;
-window.syncMiniTimerUi = syncMiniTimerUi;
-
-function ensureFloatingMiniTimerInMemoCol() {
-  const col = document.getElementById('memoFloatingCol');
-  if (!col || document.getElementById('floatingMiniTimerWidget')) return;
-
-  const widget = document.createElement('div');
-  widget.id = 'floatingMiniTimerWidget';
-  widget.style.cssText = [
-    'margin-top:12px',
-    'padding:10px 12px',
-    'background:#fff',
-    'border:2px solid var(--black, #111)',
-    'box-shadow:3px 3px 0 var(--black, #111)',
-    'display:flex',
-    'flex-direction:column',
-    'gap:8px'
-  ].join(';');
-
-  widget.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-      <button type="button" id="miniTimerModeBtn" class="btn sm" style="padding:2px 7px; font-size:0.72rem; font-weight:800;" onclick="toggleMiniTimerMode()">타이머</button>
-      <span id="miniTimerDisplay" style="font-size:1.15rem; font-weight:900; letter-spacing:0.04em; font-variant-numeric:tabular-nums;">02:30</span>
-    </div>
-    <div style="display:flex; gap:4px; flex-wrap:wrap;">
-      <button type="button" id="miniTimerToggleBtn" class="btn sm green" style="flex:1; padding:3px 6px; font-size:0.74rem; font-weight:800;" onclick="toggleMiniTimerRunning()">시작</button>
-      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.74rem; font-weight:800;" onclick="resetMiniTimer()">초기화</button>
-      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800;" onclick="setMiniTimerPreset(150)">2:30</button>
-      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800;" onclick="setMiniTimerPreset(300)">5:00</button>
-    </div>
-  `;
-
-  col.appendChild(widget);
-  ensureFloatingClockLoop();
-  syncMiniTimerUi();
-}
-
-/* ==========================================================================
-   뷰 전환 & 점프 내비게이션 & 우측 메모 스크롤 추종 & 세로 화면 스크롤 상단 바
+   뷰 전환 & 점프 내비게이션 & 우측 메모 스크롤 추종
    ========================================================================== */
 
 const VIEW_IDS = ['view-feed', 'view-feedonly', 'view-questions', 'view-myfeedback', 'view-timer'];
 
-function isPortraitLongScreen() {
-  return window.innerHeight > window.innerWidth * 1.15 || window.innerWidth <= 768;
-}
-
-function getCurrentScrollTop() {
-  return window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
-}
-
-function focusMemoSection() {
-  const memoCol = document.getElementById('memoFloatingCol');
-  const memoTarget = memoCol || document.querySelector('.memo-panel, #memoList, #tempMemoList');
-  if (memoTarget) {
-    memoTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const input = memoTarget.querySelector('textarea, input[type="text"]');
-    if (input) {
-      setTimeout(() => input.focus({ preventScroll: true }), 220);
-    }
-  }
-}
-
-window.focusMemoSection = focusMemoSection;
-
-function ensurePortraitTopUtilityBar() {
-  const bar = document.getElementById('portraitTopUtilityBar');
-  if (!bar) return;
-
-  const isPortrait = window.matchMedia('(max-width: 768px), (max-aspect-ratio: 10/11.5)').matches;
-  const scrolled = getCurrentScrollTop() > 90;
-
-  document.body.classList.toggle('has-portrait-top-bar', isPortrait && scrolled);
-  document.body.classList.toggle('show-top-utility-bar', !isPortrait && scrolled);
-
-  const shouldShow = (isPortrait || !isPortrait) && scrolled;
-  bar.style.display = shouldShow ? 'flex' : 'none';
-  document.body.style.paddingTop = shouldShow ? '50px' : '';
-  syncMiniTimerUi();
-}
-
-function switchView(viewName, triggerBtn = null, options = {}) {
-  const nextView = VIEW_IDS.includes(`view-${viewName}`) ? viewName : 'feed';
-  AppState.activeView = nextView;
-
-  if (!options.skipSave) {
-    window.ImyongHub?.saveViewState?.({ activeView: nextView });
-  }
+function switchView(viewName, triggerBtn = null) {
+  AppState.activeView = viewName;
 
   VIEW_IDS.forEach(id => {
     const sec = document.getElementById(id);
     if (!sec) return;
-    if (id === `view-${nextView}`) {
+    if (id === `view-${viewName}`) {
       sec.classList.remove('hidden-view');
     } else {
       sec.classList.add('hidden-view');
@@ -1602,26 +859,23 @@ function switchView(viewName, triggerBtn = null, options = {}) {
   });
 
   document.querySelectorAll('.nav-card-btn').forEach(btn => {
-    btn.classList.toggle('is-active', btn.dataset.view === nextView);
+    btn.classList.toggle('is-active', btn.dataset.view === viewName);
   });
   if (triggerBtn && triggerBtn.classList) {
     triggerBtn.classList.add('is-active');
   }
 
-  if (nextView === 'feed') {
+  if (viewName === 'feed') {
     window.renderFeed?.();
-  } else if (nextView === 'feedonly') {
+  } else if (viewName === 'feedonly') {
     window.renderFeedOnly?.();
-  } else if (nextView === 'questions') {
+  } else if (viewName === 'questions') {
     window.renderQuestionsOnly?.();
-  } else if (nextView === 'myfeedback') {
+  } else if (viewName === 'myfeedback') {
     window.renderMyFeedback?.();
-  } else if (nextView === 'timer') {
+  } else if (viewName === 'timer') {
     window.renderClockDisplay?.();
   }
-
-  syncMiniTimerUi();
-  requestAnimationFrame(expandAllAnswerTextareas);
 }
 
 function jumpToPost(postId, preferredView = null) {
@@ -1630,7 +884,7 @@ function jumpToPost(postId, preferredView = null) {
 
   let targetView = preferredView;
   if (!targetView) {
-    targetView = String(post?.category || '').trim() === '질문' ? 'questions' : 'feed';
+    targetView = post.category === '질문' ? 'questions' : 'feed';
   }
   if (targetView === 'feed' && AppState.feedCategory !== 'ALL' && AppState.feedCategory !== post.category) {
     AppState.feedCategory = 'ALL';
@@ -1653,34 +907,26 @@ function jumpToPost(postId, preferredView = null) {
 function initFloatingMemoColumn() {
   const col = document.getElementById('memoFloatingCol');
   const grid = document.getElementById('workspaceGrid');
-  ensureFloatingMiniTimerInMemoCol();
-  ensurePortraitTopUtilityBar();
+  if (!col || !grid) return;
 
   const updateFollow = () => {
-    ensureFloatingMiniTimerInMemoCol();
-    ensurePortraitTopUtilityBar();
-
-    const topBarOffset = document.body.classList.contains('has-portrait-top-bar') ? 54 : 18;
-
-    if (!col || !grid || window.innerWidth <= 980) {
-      if (col) {
-        col.style.transform = 'none';
-        col.classList.remove('is-following');
-      }
+    if (window.innerWidth <= 980) {
+      col.style.transform = 'none';
+      col.classList.remove('is-following');
       return;
     }
-
     const gridRect = grid.getBoundingClientRect();
     const colHeight = col.offsetHeight;
     const gridHeight = grid.offsetHeight;
-
-    let clamped = 0;
-    if (gridHeight > colHeight + 24) {
-      const rawShift = Math.max(0, -gridRect.top + topBarOffset);
-      const maxShift = Math.max(0, gridHeight - colHeight);
-      clamped = Math.min(rawShift, maxShift);
+    if (gridHeight <= colHeight + 24) {
+      col.style.transform = 'translateY(0px)';
+      col.classList.remove('is-following');
+      return;
     }
-
+    const topOffset = 18;
+    const rawShift = Math.max(0, -gridRect.top + topOffset);
+    const maxShift = Math.max(0, gridHeight - colHeight);
+    const clamped = Math.min(rawShift, maxShift);
     col.style.transform = `translateY(${clamped}px)`;
     col.classList.toggle('is-following', clamped > 4);
   };
@@ -1691,107 +937,51 @@ function initFloatingMemoColumn() {
 }
 
 /* ==========================================================================
-   전체 데이터 로드 및 새로고침 (작성자별 개인 메모 격리 + 캐시 가속)
+   전체 데이터 로드 및 새로고침
    ========================================================================== */
 
-function getCurrentMemoOwnerKey() {
-  const s = AppState.session || window.ImyongHub?.getSession?.() || {};
-  const rawId = String(s.userId || s.name || '').trim();
-  return rawId || 'guest_only';
+async function refreshPostsOnly() {
+  const res = await callStudyApi('listPosts', { category: 'ALL' });
+  AppState.posts = Array.isArray(res.posts) ? res.posts : [];
+  window.updateUnansweredBadge?.();
 }
 
-function getScopedCacheKeys() {
-  const ownerKey = getCurrentMemoOwnerKey();
-  return {
-    ownerKey,
-    postsKey: `study_posts_cache_v1__${ownerKey}`,
-    schedulesKey: `study_schedules_cache_v1__${ownerKey}`,
-    memosKey: `personal_memos_v1__${ownerKey}`
-  };
+async function refreshSchedulesOnly() {
+  const res = await callStudyApi('listSchedules');
+  AppState.schedules = Array.isArray(res.schedules) ? res.schedules : [];
 }
 
-function normalizeMemoBundle(rawData, ownerKey) {
-  let parsed = rawData;
-  if (typeof parsed === 'string' && parsed.trim()) {
-    try {
-      parsed = JSON.parse(parsed);
-    } catch (_) {
-      parsed = null;
+async function refreshPersonalMemos() {
+  try {
+    const res = await callStudyApi('loadUserData', { dataKey: 'personal_memos_v1' });
+    const payload = res.items?.personal_memos_v1?.data;
+    if (payload && typeof payload === 'object') {
+      AppState.memos = Array.isArray(payload.memos) ? payload.memos : [];
+      AppState.tempMemos = Array.isArray(payload.tempMemos) ? payload.tempMemos : [];
     }
-  }
-
-  const filterOwned = (arr) => {
-    if (!Array.isArray(arr)) return [];
-    return arr
-      .filter(item => {
-        if (!item || typeof item !== 'object') return false;
-        const itemOwner = String(item.ownerId || item.userId || item.authorId || '').trim();
-        if (itemOwner) {
-          return itemOwner === ownerKey;
-        }
-        return true;
-      })
-      .map(item => Object.assign({}, item, { ownerId: ownerKey }));
-  };
-
-  if (Array.isArray(parsed)) {
-    return {
-      memos: filterOwned(parsed),
-      tempMemos: []
-    };
-  }
-
-  if (parsed && typeof parsed === 'object') {
-    return {
-      memos: filterOwned(parsed.memos),
-      tempMemos: filterOwned(parsed.tempMemos)
-    };
-  }
-
-  return { memos: [], tempMemos: [] };
-}
-
-function applySavedViewFromStorage() {
-  const saved = window.ImyongHub?.getSavedViewState?.();
-  if (saved && saved.activeView && VIEW_IDS.includes(`view-${saved.activeView}`)) {
-    const btn = document.querySelector(`.nav-card-btn[data-view="${saved.activeView}"]`);
-    switchView(saved.activeView, btn, { skipSave: true });
+  } catch (err) {
+    console.warn('개인 메모 로드 실패:', err);
   }
 }
 
-function applyCachedSnapshotToUi() {
-  const { ownerKey, postsKey, schedulesKey, memosKey } = getScopedCacheKeys();
-  const cachedPosts = readJsonStorage(postsKey, null);
-  const cachedSchedules = readJsonStorage(schedulesKey, null);
-  const cachedMemos = readJsonStorage(memosKey, null);
+async function refreshAllData(showOverlay = false) {
+  if (showOverlay) setLoadingOverlay(true, '스터디 데이터를 불러오는 중...');
+  try {
+    await Promise.all([
+      refreshPostsOnly(),
+      refreshSchedulesOnly(),
+      refreshPersonalMemos()
+    ]);
 
-  let renderedAny = false;
-  if (Array.isArray(cachedPosts)) {
-    AppState.posts = cachedPosts;
-    renderedAny = true;
-  }
-  if (Array.isArray(cachedSchedules)) {
-    AppState.schedules = cachedSchedules;
-    renderedAny = true;
-  }
-  if (cachedMemos) {
-    const norm = normalizeMemoBundle(cachedMemos, ownerKey);
-    AppState.memos = norm.memos;
-    AppState.tempMemos = norm.tempMemos;
-    renderedAny = true;
-  }
-
-  if (!AppState.selectedDate) {
-    AppState.selectedDate = getTodayKstDateStr();
-    const dt = parseIsoDateLocal(AppState.selectedDate);
-    if (dt) {
-      AppState.calYear = dt.getFullYear();
-      AppState.calMonth = dt.getMonth();
+    if (!AppState.selectedDate) {
+      AppState.selectedDate = getTodayKstDateStr();
+      const dt = parseIsoDateLocal(AppState.selectedDate);
+      if (dt) {
+        AppState.calYear = dt.getFullYear();
+        AppState.calMonth = dt.getMonth();
+      }
     }
-  }
 
-  if (renderedAny) {
-    syncQuestionClassificationMetadata();
     refreshRoundDropdowns();
     refreshPostScheduleDropdown();
     renderCalendar();
@@ -1802,205 +992,16 @@ function applyCachedSnapshotToUi() {
     window.renderMemos?.();
     window.renderTempMemos?.();
     window.updateUnansweredBadge?.();
-    applySavedViewFromStorage();
-    requestAnimationFrame(() => {
-      expandAllAnswerTextareas();
-      renderMemoEditEditors();
-    });
-  }
-  return renderedAny;
-}
-
-async function fetchInitialBundle() {
-  const ownerKey = getCurrentMemoOwnerKey();
-  try {
-    const boot = await callStudyApi('initStudyBootstrap', {
-      category: 'ALL',
-      dataKey: 'personal_memos_v1',
-      ownerUserId: ownerKey
-    });
-    if (boot && (Array.isArray(boot.posts) || Array.isArray(boot.schedules) || boot.items)) {
-      return {
-        posts: Array.isArray(boot.posts) ? boot.posts : [],
-        schedules: Array.isArray(boot.schedules) ? boot.schedules : [],
-        itemsMap: (boot.items && typeof boot.items === 'object') ? boot.items : {}
-      };
-    }
-  } catch (_) {
-    // GAS에 initStudyBootstrap 미구현 시 개별 API 병렬 호출로 폴백
-  }
-
-  const [postsRes, schRes, memoRes] = await Promise.all([
-    callStudyApi('listPosts', { category: 'ALL' }),
-    callStudyApi('listSchedules'),
-    callStudyApi('loadUserData', { dataKey: 'personal_memos_v1', ownerUserId: ownerKey }).catch(() => ({}))
-  ]);
-
-  return {
-    posts: Array.isArray(postsRes.posts) ? postsRes.posts : [],
-    schedules: Array.isArray(schRes.schedules) ? schRes.schedules : [],
-    itemsMap: (memoRes && typeof memoRes.items === 'object') ? memoRes.items : {}
-  };
-}
-
-async function refreshPostsOnly() {
-  const { postsKey } = getScopedCacheKeys();
-  const res = await callStudyApi('listPosts', { category: 'ALL' });
-  AppState.posts = Array.isArray(res.posts) ? res.posts : [];
-  syncQuestionClassificationMetadata();
-  writeJsonStorage(postsKey, AppState.posts);
-  window.updateUnansweredBadge?.();
-}
-
-async function refreshSchedulesOnly() {
-  const { schedulesKey } = getScopedCacheKeys();
-  const res = await callStudyApi('listSchedules');
-  AppState.schedules = Array.isArray(res.schedules) ? res.schedules : [];
-  syncQuestionClassificationMetadata();
-  writeJsonStorage(schedulesKey, AppState.schedules);
-}
-
-async function refreshPersonalMemos() {
-  const { ownerKey, memosKey } = getScopedCacheKeys();
-  const cached = readJsonStorage(memosKey, null);
-
-  if (cached) {
-    const normCached = normalizeMemoBundle(cached, ownerKey);
-    AppState.memos = normCached.memos;
-    AppState.tempMemos = normCached.tempMemos;
-    window.renderMemos?.();
-    window.renderTempMemos?.();
-  } else {
-    AppState.memos = [];
-    AppState.tempMemos = [];
-  }
-
-  try {
-    const res = await callStudyApi('loadUserData', {
-      dataKey: 'personal_memos_v1',
-      ownerUserId: ownerKey
-    });
-
-    const itemsMap = (res && typeof res.items === 'object' && res.items) ? res.items : {};
-    const candidateKeys = ['personal_memos_v1', 'imyong2_memos'];
-    let pickedPayload = null;
-
-    for (const k of candidateKeys) {
-      const entry = itemsMap[k];
-      if (!entry) continue;
-      const entryUser = String(entry.userId || entry.ownerId || '').trim();
-      if (entryUser && entryUser !== ownerKey) {
-        continue;
-      }
-      if (entry.data !== undefined && entry.data !== null) {
-        pickedPayload = entry.data;
-        break;
-      }
-    }
-
-    if (pickedPayload !== null) {
-      const normalized = normalizeMemoBundle(pickedPayload, ownerKey);
-      AppState.memos = normalized.memos;
-      AppState.tempMemos = normalized.tempMemos;
-      writeJsonStorage(memosKey, {
-        ownerId: ownerKey,
-        memos: AppState.memos,
-        tempMemos: AppState.tempMemos
-      });
-    }
   } catch (err) {
-    console.warn('개인 메모 로드 실패:', err);
+    console.error('데이터 로딩 오류:', err);
+    alert(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
+  } finally {
+    if (showOverlay) setLoadingOverlay(false);
   }
-}
-
-let activeRefreshAllPromise = null;
-
-async function refreshAllData(showOverlay = false) {
-  if (activeRefreshAllPromise) {
-    return activeRefreshAllPromise;
-  }
-
-  activeRefreshAllPromise = (async () => {
-    const hasCachedUi = applyCachedSnapshotToUi();
-    if (showOverlay && !hasCachedUi) {
-      setLoadingOverlay(true, '스터디 데이터를 불러오는 중...');
-    }
-
-    try {
-      const { ownerKey, postsKey, schedulesKey, memosKey } = getScopedCacheKeys();
-      const bundle = await fetchInitialBundle();
-
-      AppState.posts = bundle.posts;
-      AppState.schedules = bundle.schedules;
-      syncQuestionClassificationMetadata();
-      writeJsonStorage(postsKey, AppState.posts);
-      writeJsonStorage(schedulesKey, AppState.schedules);
-
-      const candidateKeys = ['personal_memos_v1', 'imyong2_memos'];
-      let pickedPayload = null;
-      for (const k of candidateKeys) {
-        const entry = bundle.itemsMap?.[k];
-        if (!entry) continue;
-        const entryUser = String(entry.userId || entry.ownerId || '').trim();
-        if (entryUser && entryUser !== ownerKey) continue;
-        if (entry.data !== undefined && entry.data !== null) {
-          pickedPayload = entry.data;
-          break;
-        }
-      }
-
-      if (pickedPayload !== null) {
-        const norm = normalizeMemoBundle(pickedPayload, ownerKey);
-        AppState.memos = norm.memos;
-        AppState.tempMemos = norm.tempMemos;
-        writeJsonStorage(memosKey, {
-          ownerId: ownerKey,
-          memos: AppState.memos,
-          tempMemos: AppState.tempMemos
-        });
-      }
-
-      if (!AppState.selectedDate) {
-        AppState.selectedDate = getTodayKstDateStr();
-        const dt = parseIsoDateLocal(AppState.selectedDate);
-        if (dt) {
-          AppState.calYear = dt.getFullYear();
-          AppState.calMonth = dt.getMonth();
-        }
-      }
-
-      refreshRoundDropdowns();
-      refreshPostScheduleDropdown();
-      renderCalendar();
-      window.renderFeed?.();
-      window.renderFeedOnly?.();
-      window.renderQuestionsOnly?.();
-      window.renderMyFeedback?.();
-      window.renderMemos?.();
-      window.renderTempMemos?.();
-      window.updateUnansweredBadge?.();
-      applySavedViewFromStorage();
-      requestAnimationFrame(() => {
-        expandAllAnswerTextareas();
-        renderMemoEditEditors();
-      });
-    } catch (err) {
-      console.error('데이터 로딩 오류:', err);
-      if (!hasCachedUi) {
-        alert(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
-      }
-    } finally {
-      if (showOverlay) setLoadingOverlay(false);
-      activeRefreshAllPromise = null;
-    }
-  })();
-
-  return activeRefreshAllPromise;
 }
 
 window.refreshAllData = refreshAllData;
 window.refreshPostsOnly = refreshPostsOnly;
-window.refreshPersonalMemos = refreshPersonalMemos;
 window.switchView = switchView;
 window.jumpToPost = jumpToPost;
 
@@ -2008,37 +1009,9 @@ window.addEventListener('DOMContentLoaded', async function () {
   window.initMemberSplitSlots?.();
   window.initPostDropzone?.();
   initFloatingMemoColumn();
-  initAutoExpandTextareas();
-  initMemoEditDelegation();
 
-  const hub = window.ImyongHub;
-  const cachedSession = hub?.getSession?.() || null;
-  if (!cachedSession || (!cachedSession.token && !cachedSession.userId)) {
-    window.location.replace('index.html?needLogin=1');
-    return;
-  }
+  const authed = await ensureAuthenticatedSession();
+  if (!authed) return;
 
-  AppState.session = cachedSession;
-  renderSessionHeader();
-  const hasCachedUi = applyCachedSnapshotToUi();
-
-  if (!hasCachedUi) {
-    setLoadingOverlay(true, '세션 및 데이터를 준비하는 중...');
-  }
-
-  try {
-    await Promise.all([
-      verifySessionInBackground(cachedSession),
-      refreshAllData(false)
-    ]);
-  } finally {
-    setLoadingOverlay(false);
-    applySavedViewFromStorage();
-    window.ImyongHub?.restoreSavedScrollPosition?.();
-    syncMiniTimerUi();
-    requestAnimationFrame(() => {
-      expandAllAnswerTextareas();
-      renderMemoEditEditors();
-    });
-  }
+  await refreshAllData(true);
 });

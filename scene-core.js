@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * 페이퍼 컷아웃 공간 시뮬레이션 & Web Audio 효과음 엔진 (scene-core.js)
- * - 1. 심층면접 공간 (대기실 복도 · 구상실 책상 · 면접실 3인 평가위원)
- * - 2. 수업실연 교실 (교탁 · 실시간 CanvasTexture 연동 대형 칠판 · 학생 책상)
- * - 3. 시선 추종(Y-Billboard) 종이 오리기 컷아웃 + 얇은 종이 두께 + 굵은 흰색 직선 테두리
+ * Three.js r128 3D 공간 시뮬레이션 & Web Audio 효과음 엔진 (scene-core.js)
+ * - 1. 심층면접 3D 공간 (대기실 복도 · 구상실 책상 · 면접실 3인 평가위원)
+ * - 2. 수업실연 3D 교실 (교탁 · 실시간 CanvasTexture 연동 대형 칠판 · 학생 책상)
+ * - 3. 카메라 프리셋 보간(Lerp) & 평가위원 시선·표정·고개 끄덕임·메모 애니메이션
  * - 4. Web Audio API 절차적 효과음 (안내 차임벨, 1분 경고 비프, 문 열림, 분필 탭)
  * ============================================================================
  */
@@ -73,230 +73,36 @@ window.InterviewApp = window.InterviewApp || {};
   };
 
   /* --------------------------------------------------------------------------
-     2. 페이퍼 컷아웃 텍스처 & 종이 오리기(굵은 흰색 직선 테두리 + 종이 두께) 헬퍼
+     2. 텍스처 헬퍼 (간판 · 칠판 · 명패)
      -------------------------------------------------------------------------- */
   function createSignTexture(title, subtitle, bgColor, textColor) {
     var canvas = document.createElement("canvas");
     canvas.width = 512;
     canvas.height = 160;
     var ctx = canvas.getContext("2d");
-
-    // 종이 배경
-    ctx.fillStyle = bgColor || "#181816";
+    ctx.fillStyle = bgColor || "#16241d";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = textColor || "#f4f4ef";
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
 
-    // 가위로 자른 듯한 굵은 흰색 외곽선
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 14;
-    ctx.strokeRect(7, 7, canvas.width - 14, canvas.height - 14);
-
-    // 내부 먹색/포인트 직선 보더
-    ctx.strokeStyle = textColor || "#f5f2ea";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
-
-    ctx.fillStyle = textColor || "#f5f2ea";
+    ctx.fillStyle = textColor || "#f4f4ef";
     ctx.textAlign = "center";
-    ctx.font = "900 34px sans-serif";
+    ctx.font = "bold 36px sans-serif";
     ctx.fillText(title, canvas.width / 2, 74);
 
     if (subtitle) {
-      ctx.font = "700 21px sans-serif";
-      ctx.fillStyle = "#e2ddd2";
-      ctx.fillText(subtitle, canvas.width / 2, 120);
+      ctx.font = "22px sans-serif";
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillText(subtitle, canvas.width / 2, 122);
     }
     var tex = new THREE.CanvasTexture(canvas);
     tex.needsUpdate = true;
     return tex;
-  }
-
-  function createPaperCutoutTexture(drawFn, width, height) {
-    var canvas = document.createElement("canvas");
-    canvas.width = width || 360;
-    canvas.height = height || 480;
-    var ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (typeof drawFn === "function") {
-      drawFn(ctx, canvas.width, canvas.height);
-    }
-    var tex = new THREE.CanvasTexture(canvas);
-    tex.needsUpdate = true;
-    return tex;
-  }
-
-  /**
-   * 얇은 종이 두께(depth)를 가진 직선형 종이 컷아웃 메쉬 생성
-   * - 앞/뒷면: 컷아웃 캔버스 텍스처
-   * - 옆면(종이 단면): 종이색/다크잉크 옆면으로 종잇장 느낌 부여
-   */
-  function createPaperCutoutMesh(width, height, texture, edgeColor, thickness) {
-    var d = thickness || 0.022;
-    var edgeMat = new THREE.MeshStandardMaterial({
-      color: edgeColor || 0xf7f5ef,
-      roughness: 0.85,
-      metalness: 0.0
-    });
-    var faceMat = new THREE.MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-      alphaTest: 0.15,
-      side: THREE.DoubleSide
-    });
-
-    // BoxGeometry material order: +x, -x, +y, -y, +z, -z
-    var materials = [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, faceMat];
-    var geo = new THREE.BoxGeometry(width, height, d);
-    var mesh = new THREE.Mesh(geo, materials);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return mesh;
-  }
-
-  function createEvaluatorCutoutTexture(roleLabel, coatHex, accentHex, expression) {
-    return createPaperCutoutTexture(function (ctx, w, h) {
-      var cx = w / 2;
-
-      // 가위로 직선/각지게 오려낸 듯한 굵은 흰색 종이 외곽선 패스
-      function traceCutoutShape(offsetX, offsetY, scale) {
-        ctx.save();
-        ctx.translate(cx + (offsetX || 0), (offsetY || 0));
-        ctx.scale(scale || 1, scale || 1);
-        ctx.beginPath();
-        // 머리 상단 직선 컷
-        ctx.moveTo(-64, 42);
-        ctx.lineTo(64, 42);
-        ctx.lineTo(74, 118);
-        ctx.lineTo(54, 178);
-        // 목/어깨 직선 컷아웃
-        ctx.lineTo(126, 206);
-        ctx.lineTo(138, 438);
-        ctx.lineTo(-138, 438);
-        ctx.lineTo(-126, 206);
-        ctx.lineTo(-54, 178);
-        ctx.lineTo(-74, 118);
-        ctx.closePath();
-        ctx.restore();
-      }
-
-      // 1단계: 굵은 흰색 종이 테두리 레이어
-      ctx.save();
-      traceCutoutShape(0, 0, 1.06);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.lineJoin = "miter";
-      ctx.lineWidth = 18;
-      ctx.strokeStyle = "#ffffff";
-      ctx.stroke();
-      ctx.restore();
-
-      // 2단계: 얇은 먹색 잉크 외곽선
-      ctx.save();
-      traceCutoutShape(0, 0, 1.0);
-      ctx.lineJoin = "miter";
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = "#181816";
-      ctx.stroke();
-      ctx.restore();
-
-      // 3단계: 상체 재킷(종이 컷아웃)
-      ctx.fillStyle = coatHex || "#252930";
-      ctx.beginPath();
-      ctx.moveTo(-50, 178);
-      ctx.lineTo(50, 178);
-      ctx.lineTo(120, 206);
-      ctx.lineTo(130, 432);
-      ctx.lineTo(-130, 432);
-      ctx.lineTo(-120, 206);
-      ctx.closePath();
-      ctx.fill();
-
-      // 셔츠 & 딥 오렌지 포인트 타이/라펠
-      ctx.fillStyle = "#f7f5ef";
-      ctx.beginPath();
-      ctx.moveTo(-24, 180);
-      ctx.lineTo(24, 180);
-      ctx.lineTo(0, 295);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = accentHex || "#d95d1e";
-      ctx.fillRect(-6, 210, 12, 95);
-
-      // 머리 피부 종이
-      ctx.fillStyle = "#f2c9a8";
-      ctx.beginPath();
-      ctx.moveTo(-58, 52);
-      ctx.lineTo(58, 52);
-      ctx.lineTo(66, 116);
-      ctx.lineTo(46, 172);
-      ctx.lineTo(-46, 172);
-      ctx.lineTo(-66, 116);
-      ctx.closePath();
-      ctx.fill();
-
-      // 헤어 (직선/각진 스터디 컷)
-      ctx.fillStyle = "#1c1c1a";
-      ctx.beginPath();
-      ctx.moveTo(-62, 46);
-      ctx.lineTo(62, 46);
-      ctx.lineTo(68, 86);
-      ctx.lineTo(44, 74);
-      ctx.lineTo(-44, 74);
-      ctx.lineTo(-68, 86);
-      ctx.closePath();
-      ctx.fill();
-
-      // 눈썹 & 표정
-      ctx.strokeStyle = "#181816";
-      ctx.lineWidth = expression === "strict" ? 6 : 4;
-      ctx.beginPath();
-      ctx.moveTo(-42, 102);
-      ctx.lineTo(-14, expression === "strict" ? 108 : 100);
-      ctx.moveTo(14, expression === "strict" ? 108 : 100);
-      ctx.lineTo(42, 102);
-      ctx.stroke();
-
-      // 눈 (흰자 + 눈동자)
-      [-28, 28].forEach(function (ex) {
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(ex - 11, 110, 22, 16);
-        ctx.strokeStyle = "#181816";
-        ctx.lineWidth = 2.5;
-        ctx.strokeRect(ex - 11, 110, 22, 16);
-
-        ctx.fillStyle = "#141413";
-        ctx.fillRect(ex - 5, 114, 10, 10);
-      });
-
-      // 입
-      ctx.strokeStyle = "#181816";
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      if (expression === "strict") {
-        ctx.moveTo(-14, 148);
-        ctx.lineTo(14, 148);
-      } else {
-        ctx.moveTo(-14, 146);
-        ctx.lineTo(0, 152);
-        ctx.lineTo(14, 146);
-      }
-      ctx.stroke();
-
-      // 하단 역할 라벨 태그
-      ctx.fillStyle = "#181816";
-      ctx.fillRect(cx - 124, 376, 248, 44);
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(cx - 124, 376, 248, 44);
-      ctx.fillStyle = "#f7f5ef";
-      ctx.font = "800 18px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(roleLabel || "평가위원", cx, 404);
-    }, 360, 460);
   }
 
   /* --------------------------------------------------------------------------
-     3. SceneCore 페이퍼 컷아웃 시뮬레이션 엔진
+     3. SceneCore 3D 엔진
      -------------------------------------------------------------------------- */
   var SceneCore = {
     mode: "interview", // "interview" | "teaching"
@@ -306,7 +112,6 @@ window.InterviewApp = window.InterviewApp || {};
     clock: null,
     isDark: false,
     groups: {},
-    billboards: [],
     evaluators: [],
     evaluatorStyle: "balanced", // "balanced" | "strict" | "notetaker"
     targetCamPos: null,
@@ -326,17 +131,15 @@ window.InterviewApp = window.InterviewApp || {};
       options = options || {};
       this.mode = options.mode || "interview";
       this.cueCallback = options.onEvaluatorCue || null;
-      this.billboards = [];
-      this.evaluators = [];
 
       if (typeof window.THREE === "undefined") {
-        console.warn("Three.js가 로드되지 않아 캔버스 초기화를 건너뜁니다.");
+        console.warn("Three.js가 로드되지 않아 3D 캔버스 초기화를 건너뜁니다.");
         return false;
       }
 
       this.scene = new THREE.Scene();
-      this.scene.background = new THREE.Color(0xf4f1ea);
-      this.scene.fog = new THREE.Fog(0xf4f1ea, 18, 46);
+      this.scene.background = new THREE.Color(0xe6e7e2);
+      this.scene.fog = new THREE.Fog(0xe6e7e2, 16, 42);
 
       var w = canvasEl.clientWidth || window.innerWidth;
       var h = canvasEl.clientHeight || window.innerHeight;
@@ -379,19 +182,11 @@ window.InterviewApp = window.InterviewApp || {};
       return true;
     },
 
-    registerBillboard: function (obj, axis) {
-      if (!obj) return;
-      this.billboards.push({
-        obj: obj,
-        axis: axis || "y"
-      });
-    },
-
     setupLights: function () {
-      this.ambientLight = new THREE.AmbientLight(0xffffff, 0.82);
+      this.ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
       this.scene.add(this.ambientLight);
 
-      this.dirLight = new THREE.DirectionalLight(0xfffdf8, 0.68);
+      this.dirLight = new THREE.DirectionalLight(0xfffdf8, 0.78);
       this.dirLight.position.set(4.5, 8.5, 5.5);
       this.dirLight.castShadow = true;
       this.dirLight.shadow.mapSize.width = 1024;
@@ -403,15 +198,15 @@ window.InterviewApp = window.InterviewApp || {};
       this.isDark = !!isDark;
       if (!this.scene) return;
       if (this.isDark) {
-        this.scene.background = new THREE.Color(0x16171a);
-        this.scene.fog = new THREE.Fog(0x16171a, 18, 46);
-        if (this.ambientLight) this.ambientLight.intensity = 0.56;
-        if (this.dirLight) this.dirLight.intensity = 0.58;
+        this.scene.background = new THREE.Color(0x14171c);
+        this.scene.fog = new THREE.Fog(0x14171c, 16, 42);
+        if (this.ambientLight) this.ambientLight.intensity = 0.48;
+        if (this.dirLight) this.dirLight.intensity = 0.62;
       } else {
-        this.scene.background = new THREE.Color(0xf4f1ea);
-        this.scene.fog = new THREE.Fog(0xf4f1ea, 18, 46);
-        if (this.ambientLight) this.ambientLight.intensity = 0.82;
-        if (this.dirLight) this.dirLight.intensity = 0.68;
+        this.scene.background = new THREE.Color(0xe6e7e2);
+        this.scene.fog = new THREE.Fog(0xe6e7e2, 16, 42);
+        if (this.ambientLight) this.ambientLight.intensity = 0.74;
+        if (this.dirLight) this.dirLight.intensity = 0.8;
       }
     },
 
@@ -425,67 +220,66 @@ window.InterviewApp = window.InterviewApp || {};
     },
 
     /* ------------------------------------------------------------------------
-       심층면접 페이퍼 컷아웃 공간 구축 (대기실 · 구상실 · 면접실)
+       심층면접 3D 공간 구축 (대기실 · 구상실 · 면접실)
        ------------------------------------------------------------------------ */
     buildWaitingRoom: function () {
       var g = new THREE.Group();
       this.groups.waiting = g;
       this.scene.add(g);
 
-      // 스터디 창 테마: 아이보리 종이 바닥 & 백월
+      // 바닥 & 벽
       var floor = new THREE.Mesh(
         new THREE.PlaneGeometry(14, 16),
-        new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.9 })
+        new THREE.MeshStandardMaterial({ color: 0xd4d4ce, roughness: 0.85 })
       );
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
       g.add(floor);
 
       var backWall = new THREE.Mesh(
-        new THREE.BoxGeometry(12, 4.2, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.9 })
+        new THREE.BoxGeometry(12, 4.2, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0xf1f1ec, roughness: 0.9 })
       );
       backWall.position.set(0, 2.1, -3.5);
       g.add(backWall);
 
-      // 굵은 흰색 직선 문틀 & 종이장 회전 도어
-      var whiteFrameMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
-      var frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.14, 0.12), whiteFrameMat);
-      frameTop.position.set(0, 2.32, -3.36);
+      // 문틀 & 회전 도어
+      var frameMat = new THREE.MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.5 });
+      var frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.14, 0.38), frameMat);
+      frameTop.position.set(0, 2.32, -3.32);
       g.add(frameTop);
 
       var doorPivot = new THREE.Group();
-      doorPivot.position.set(-0.68, 0, -3.36);
-      var doorTex = createSignTexture(
-        "입실 대기 · 노크 후 입장",
-        "심층면접실 제1문",
-        "#f7f5ef",
-        "#181816"
+      doorPivot.position.set(-0.68, 0, -3.32);
+      var doorPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.36, 2.25, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.6 })
       );
-      var doorPanel = createPaperCutoutMesh(1.36, 2.25, doorTex, 0xffffff, 0.03);
       doorPanel.position.set(0.68, 1.125, 0);
       doorPivot.add(doorPanel);
       g.add(doorPivot);
       this.doorMesh = doorPivot;
 
-      // 상단 안내 표지판 (딥 오렌지 포인트 + 굵은 흰색 테두리)
+      // 상단 안내 표지판
       var signTex = createSignTexture(
-        "사서교사 심층면접 · 대기실",
-        "2026 임용 2차 대비 스터디 스테이션",
-        "#d95d1e",
+        "제1면접실 · 사서교사 심층면접",
+        "2026 부산광역시교육청 중등임용 2차 시험장",
+        "#14191f",
         "#ffffff"
       );
-      var signMesh = createPaperCutoutMesh(2.6, 0.76, signTex, 0xffffff, 0.025);
-      signMesh.position.set(0, 2.98, -3.34);
+      var signMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.5, 0.72, 0.1),
+        new THREE.MeshBasicMaterial({ map: signTex })
+      );
+      signMesh.position.set(0, 2.95, -3.3);
       g.add(signMesh);
 
-      // 대기 의자 컷아웃 2개 (시선 추종)
-      var benchTex = createSignTexture("대기석", "STUDY SEAT", "#232320", "#f7f5ef");
-      [-2.35, 2.35].forEach(function (xPos) {
-        var bench = createPaperCutoutMesh(1.45, 0.56, benchTex, 0xffffff, 0.024);
-        bench.position.set(xPos, 0.28, -1.8);
+      // 대기 의자 2개
+      var benchMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.6 });
+      [-2.4, 2.4].forEach(function (xPos) {
+        var bench = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.55), benchMat);
+        bench.position.set(xPos, 0.225, -1.8);
         g.add(bench);
-        SceneCore.registerBillboard(bench, "y");
       });
     },
 
@@ -496,71 +290,138 @@ window.InterviewApp = window.InterviewApp || {};
 
       var floor = new THREE.Mesh(
         new THREE.PlaneGeometry(12, 12),
-        new THREE.MeshStandardMaterial({ color: 0xe4dfd3, roughness: 0.9 })
+        new THREE.MeshStandardMaterial({ color: 0xc9c6be, roughness: 0.85 })
       );
       floor.rotation.x = -Math.PI / 2;
       g.add(floor);
 
       var wall = new THREE.Mesh(
-        new THREE.BoxGeometry(10, 4, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.9 })
+        new THREE.BoxGeometry(10, 4, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0xeeede8, roughness: 0.9 })
       );
       wall.position.set(0, 2, -2.6);
       g.add(wall);
 
-      // 구상실 책상 (굵은 흰색 직선 테두리 종이 판넬)
-      var deskTex = createSignTexture(
-        "구상지 작성 · 구조화 메모",
-        "도입 · 근거(법/시책) · 실행 · 환류",
-        "#f7f5ef",
-        "#181816"
+      // 구상실 책상
+      var deskTop = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 0.08, 1.15),
+        new THREE.MeshStandardMaterial({ color: 0x8b6747, roughness: 0.55 })
       );
-      var deskTop = createPaperCutoutMesh(2.3, 0.82, deskTex, 0xffffff, 0.028);
-      deskTop.position.set(0, 0.41, -0.55);
+      deskTop.position.set(0, 0.76, -0.5);
       g.add(deskTop);
 
-      // 문제지 & 구상 메모지 종이 컷아웃
-      var qTex = createSignTexture("문항지", "즉답/구상 문항", "#ffffff", "#d95d1e");
-      var qPaper = createPaperCutoutMesh(0.46, 0.58, qTex, 0xffffff, 0.016);
-      qPaper.position.set(-0.34, 1.02, -0.45);
-      qPaper.rotation.x = -0.35;
+      // 문제지 & 메모지 (책상 위)
+      var paperMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+      var qPaper = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.008, 0.56), paperMat);
+      qPaper.position.set(-0.28, 0.806, -0.45);
+      qPaper.rotation.y = 0.05;
       g.add(qPaper);
 
-      var mTex = createSignTexture("구상 메모", "키워드 3줄 정리", "#ffffff", "#181816");
-      var mPaper = createPaperCutoutMesh(0.46, 0.58, mTex, 0xffffff, 0.016);
-      mPaper.position.set(0.34, 1.02, -0.45);
-      mPaper.rotation.x = -0.35;
+      var mPaper = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.008, 0.56), paperMat);
+      mPaper.position.set(0.28, 0.806, -0.45);
+      mPaper.rotation.y = -0.04;
       g.add(mPaper);
+
+      // 스탠드 조명
+      var lampBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.14, 0.04, 16),
+        new THREE.MeshStandardMaterial({ color: 0x222222 })
+      );
+      lampBase.position.set(-0.78, 0.82, -0.78);
+      g.add(lampBase);
+
+      var lampStem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.02, 0.02, 0.45, 10),
+        new THREE.MeshStandardMaterial({ color: 0x333333 })
+      );
+      lampStem.position.set(-0.78, 1.04, -0.78);
+      g.add(lampStem);
+
+      var lampHead = new THREE.Mesh(
+        new THREE.ConeGeometry(0.14, 0.18, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+      );
+      lampHead.position.set(-0.68, 1.24, -0.72);
+      lampHead.rotation.z = -0.45;
+      g.add(lampHead);
     },
 
-    createEvaluatorCutout: function (xPos, roleLabel, coatHex, accentHex, expression) {
+    createEvaluatorMesh: function (xPos, roleLabel, coatColor) {
       var group = new THREE.Group();
       group.position.set(xPos, 0, -1.95);
 
-      // 시선(카메라)에 따라 회전하는 종이 컷아웃 루트
-      var billboardPivot = new THREE.Group();
-      billboardPivot.position.set(0, 0.92, 0);
+      // 의자 등받이
+      var chairBack = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.68, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.7 })
+      );
+      chairBack.position.set(0, 0.82, -0.26);
+      group.add(chairBack);
 
-      var bodyTex = createEvaluatorCutoutTexture(roleLabel, coatHex, accentHex, expression);
-      var bodyMesh = createPaperCutoutMesh(0.86, 1.12, bodyTex, 0xffffff, 0.022);
-      bodyMesh.position.set(0, 0.14, 0);
-      billboardPivot.add(bodyMesh);
+      // 상체 (몸통)
+      var torso = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.66, 0.28),
+        new THREE.MeshStandardMaterial({ color: coatColor, roughness: 0.65 })
+      );
+      torso.position.set(0, 0.86, 0);
+      group.add(torso);
 
-      group.add(billboardPivot);
-      this.registerBillboard(billboardPivot, "y");
+      // 셔츠 V넥 포인트
+      var shirt = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.28, 0.29),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 })
+      );
+      shirt.position.set(0, 1.04, 0.01);
+      group.add(shirt);
 
-      // 책상 앞 명패 컷아웃
-      var plateTex = createSignTexture(roleLabel, "평가위원", "#181816", "#f7f5ef");
-      var plate = createPaperCutoutMesh(0.62, 0.18, plateTex, 0xffffff, 0.018);
-      plate.position.set(0, 0.84, 0.58);
-      plate.rotation.x = -0.22;
+      // 머리 피벗 (시선 및 끄덕임 애니메이션용)
+      var headPivot = new THREE.Group();
+      headPivot.position.set(0, 1.28, 0);
+
+      var head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.165, 20, 20),
+        new THREE.MeshStandardMaterial({ color: 0xf1c7a6, roughness: 0.6 })
+      );
+      head.position.set(0, 0.12, 0);
+      headPivot.add(head);
+
+      // 머리카락
+      var hair = new THREE.Mesh(
+        new THREE.SphereGeometry(0.172, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        new THREE.MeshStandardMaterial({ color: 0x1e1e22, roughness: 0.8 })
+      );
+      hair.position.set(0, 0.13, -0.01);
+      headPivot.add(hair);
+
+      // 눈 (깜빡임 스케일 제어)
+      var eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+      var leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), eyeMat);
+      leftEye.position.set(-0.055, 0.13, 0.152);
+      var rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), eyeMat);
+      rightEye.position.set(0.055, 0.13, 0.152);
+      headPivot.add(leftEye);
+      headPivot.add(rightEye);
+
+      group.add(headPivot);
+
+      // 책상 위 평가위원 명패
+      var plateTex = createSignTexture(roleLabel, "평가위원", "#18181b", "#f8fafc");
+      var plate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.16, 0.05),
+        new THREE.MeshBasicMaterial({ map: plateTex })
+      );
+      plate.position.set(0, 0.84, 0.62);
+      plate.rotation.x = -0.25;
       group.add(plate);
 
       return {
         root: group,
-        billboardPivot: billboardPivot,
-        bodyMesh: bodyMesh,
+        torso: torso,
+        headPivot: headPivot,
+        leftEye: leftEye,
+        rightEye: rightEye,
         roleLabel: roleLabel,
+        blinkTimer: Math.random() * 3,
         nodPhase: Math.random() * Math.PI * 2
       };
     },
@@ -570,119 +431,136 @@ window.InterviewApp = window.InterviewApp || {};
       this.groups.interview = g;
       this.scene.add(g);
 
+      // 바닥
       var floor = new THREE.Mesh(
         new THREE.PlaneGeometry(16, 16),
-        new THREE.MeshStandardMaterial({ color: 0xe6e1d5, roughness: 0.9 })
+        new THREE.MeshStandardMaterial({ color: 0xc8c5bc, roughness: 0.85 })
       );
       floor.rotation.x = -Math.PI / 2;
       g.add(floor);
 
+      // 전면 벽 & 흡음 목재 패널
       var backWall = new THREE.Mesh(
-        new THREE.BoxGeometry(12, 4.2, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.9 })
+        new THREE.BoxGeometry(12, 4.2, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0xecebe6, roughness: 0.9 })
       );
       backWall.position.set(0, 2.1, -3.4);
       g.add(backWall);
 
-      var boardSign = createSignTexture(
-        "사서교사 심층면접 평가실",
-        "두괄식 답변 · 학교도서관 정책 · 교육과정 연계",
-        "#181816",
-        "#f7f5ef"
+      var woodPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(6.4, 2.6, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x7c5a3e, roughness: 0.65 })
       );
-      var banner = createPaperCutoutMesh(3.8, 0.76, boardSign, 0xffffff, 0.025);
-      banner.position.set(0, 2.48, -3.25);
+      woodPanel.position.set(0, 1.65, -3.24);
+      g.add(woodPanel);
+
+      var boardSign = createSignTexture(
+        "2026 부산광역시교육청 중등교사 임용후보자 선정경쟁시험",
+        "사서교사 심층면접 평가실",
+        "#1b2838",
+        "#ffffff"
+      );
+      var banner = new THREE.Mesh(
+        new THREE.BoxGeometry(3.6, 0.68, 0.06),
+        new THREE.MeshBasicMaterial({ map: boardSign })
+      );
+      banner.position.set(0, 2.48, -3.18);
       g.add(banner);
 
-      // 평가위원 테이블 (굵은 흰색 테두리 종이 판넬)
-      var tableTex = createSignTexture("평가위원석", "심층면접 채점 및 질의", "#232320", "#ffffff");
-      var evalTable = createPaperCutoutMesh(4.9, 0.78, tableTex, 0xffffff, 0.028);
-      evalTable.position.set(0, 0.39, -1.35);
+      // 평가위원 장테이블
+      var evalTable = new THREE.Mesh(
+        new THREE.BoxGeometry(4.8, 0.76, 0.95),
+        new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.6 })
+      );
+      evalTable.position.set(0, 0.38, -1.35);
       g.add(evalTable);
 
-      // 3인 페이퍼 컷아웃 평가위원
-      var expr = this.evaluatorStyle === "strict" ? "strict" : "balanced";
+      // 3인 평가위원 배치
       this.evaluators = [
-        this.createEvaluatorCutout(-1.55, "위원 1 · 정책/교육관", "#23262d", "#d95d1e", expr),
-        this.createEvaluatorCutout(0, "위원 2 · 직무/실행력", "#181816", "#d95d1e", expr),
-        this.createEvaluatorCutout(1.55, "위원 3 · 책무성/공동체", "#2d2a26", "#d95d1e", expr)
+        this.createEvaluatorMesh(-1.55, "위원 1 · 정책/교육관", 0x243447),
+        this.createEvaluatorMesh(0, "위원 2 · 직무/실행력", 0x1f2937),
+        this.createEvaluatorMesh(1.55, "위원 3 · 책무성/공동체", 0x2c3539)
       ];
       var self = this;
       this.evaluators.forEach(function (ev) {
         g.add(ev.root);
       });
 
-      // 응시자 책상 컷아웃
-      var candTex = createSignTexture("응시자석", "답변 발표 · 시선 유지", "#d95d1e", "#ffffff");
-      var candDesk = createPaperCutoutMesh(1.45, 0.74, candTex, 0xffffff, 0.024);
-      candDesk.position.set(0, 0.37, 1.35);
+      // 응시자 책상 (카메라 앞)
+      var candDesk = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.07, 0.75),
+        new THREE.MeshStandardMaterial({ color: 0x9a7554, roughness: 0.6 })
+      );
+      candDesk.position.set(0, 0.72, 1.35);
       g.add(candDesk);
     },
 
     /* ------------------------------------------------------------------------
-       수업실연 페이퍼 컷아웃 교실 구축 (칠판 CanvasTexture 실시간 동기화)
+       수업실연 3D 교실 구축 (칠판 CanvasTexture 실시간 동기화)
        ------------------------------------------------------------------------ */
     buildTeachingClassroom: function () {
       var g = new THREE.Group();
       this.groups.teaching = g;
       this.scene.add(g);
 
+      // 교실 마루 바닥
       var floor = new THREE.Mesh(
         new THREE.PlaneGeometry(14, 16),
-        new THREE.MeshStandardMaterial({ color: 0xe7e2d6, roughness: 0.9 })
+        new THREE.MeshStandardMaterial({ color: 0xb9936c, roughness: 0.78 })
       );
       floor.rotation.x = -Math.PI / 2;
       g.add(floor);
 
+      // 전면 칠판 벽
       var frontWall = new THREE.Mesh(
-        new THREE.BoxGeometry(11, 4.2, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.9 })
+        new THREE.BoxGeometry(11, 4.2, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0xf0efe9, roughness: 0.9 })
       );
       frontWall.position.set(0, 2.1, -3.6);
       g.add(frontWall);
 
-      // 굵은 흰색 직선 칠판 프레임
+      // 칠판 나무 프레임
       var boardFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(4.92, 1.76, 0.04),
-        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 })
+        new THREE.BoxGeometry(4.8, 1.65, 0.1),
+        new THREE.MeshStandardMaterial({ color: 0x5c3d24, roughness: 0.65 })
       );
-      boardFrame.position.set(0, 1.65, -3.45);
+      boardFrame.position.set(0, 1.65, -3.44);
       g.add(boardFrame);
 
-      // 실시간 2D 칠판 캔버스와 동기화되는 칠판 표면
+      // 실시간 2D 칠판 캔버스와 동기화되는 3D 칠판 표면
       var initCanvas = document.createElement("canvas");
       initCanvas.width = 1024;
       initCanvas.height = 512;
       var ctx = initCanvas.getContext("2d");
-      ctx.fillStyle = "#182b23";
+      ctx.fillStyle = "#163024";
       ctx.fillRect(0, 0, 1024, 512);
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 10;
-      ctx.strokeRect(12, 12, 1000, 488);
-      ctx.fillStyle = "#f7f5ef";
-      ctx.font = "900 34px sans-serif";
-      ctx.fillText("2026 사서교사 수업실연 칠판", 60, 92);
+      ctx.fillStyle = "#f4f4ef";
+      ctx.font = "bold 34px sans-serif";
+      ctx.fillText("2026 사서교사 수업실연 교실", 60, 90);
 
       this.chalkTexture = new THREE.CanvasTexture(initCanvas);
-      this.chalkMesh = createPaperCutoutMesh(4.64, 1.52, this.chalkTexture, 0xffffff, 0.022);
-      this.chalkMesh.position.set(0, 1.65, -3.41);
+      this.chalkMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.56, 1.46),
+        new THREE.MeshBasicMaterial({ map: this.chalkTexture })
+      );
+      this.chalkMesh.position.set(0, 1.65, -3.38);
       g.add(this.chalkMesh);
 
-      // 교탁 종이 컷아웃
-      var podiumTex = createSignTexture("교탁", "발문 · 판서 · 피드백", "#d95d1e", "#ffffff");
-      var podium = createPaperCutoutMesh(1.02, 0.98, podiumTex, 0xffffff, 0.024);
+      // 교탁
+      var podium = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.98, 0.62),
+        new THREE.MeshStandardMaterial({ color: 0x6d4c33, roughness: 0.6 })
+      );
       podium.position.set(-1.65, 0.49, -2.35);
       g.add(podium);
-      this.registerBillboard(podium, "y");
 
-      // 학생 책상 컷아웃 3열 x 2행 (시선 추종)
-      var sTex = createSignTexture("학생석", "탐구 활동", "#f7f5ef", "#181816");
+      // 학생 책상 3열 x 2행 배치 (교실 현장감)
+      var deskMat = new THREE.MeshStandardMaterial({ color: 0xc8a47e, roughness: 0.65 });
       [-1.8, 0, 1.8].forEach(function (xCol) {
         [0.2, 1.8].forEach(function (zRow) {
-          var sDesk = createPaperCutoutMesh(0.96, 0.68, sTex, 0xffffff, 0.02);
-          sDesk.position.set(xCol, 0.34, zRow);
+          var sDesk = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.05, 0.62), deskMat);
+          sDesk.position.set(xCol, 0.68, zRow);
           g.add(sDesk);
-          SceneCore.registerBillboard(sDesk, "y");
         });
       });
     },
@@ -691,10 +569,8 @@ window.InterviewApp = window.InterviewApp || {};
       if (!this.chalkMesh || !sourceCanvas) return;
       if (!this.chalkTexture || this.chalkTexture.image !== sourceCanvas) {
         this.chalkTexture = new THREE.CanvasTexture(sourceCanvas);
-        this.chalkMesh.material[4].map = this.chalkTexture;
-        this.chalkMesh.material[4].needsUpdate = true;
-        this.chalkMesh.material[5].map = this.chalkTexture;
-        this.chalkMesh.material[5].needsUpdate = true;
+        this.chalkMesh.material.map = this.chalkTexture;
+        this.chalkMesh.material.needsUpdate = true;
       }
       this.chalkTexture.needsUpdate = true;
     },
@@ -764,7 +640,7 @@ window.InterviewApp = window.InterviewApp || {};
     },
 
     /* ------------------------------------------------------------------------
-       렌더링 루프 & 시선 추종(Y-Billboard) + 평가위원 종이 컷아웃 모션
+       렌더링 루프 & 평가위원 생동감 애니메이션
        ------------------------------------------------------------------------ */
     animate: function () {
       var self = this;
@@ -782,38 +658,34 @@ window.InterviewApp = window.InterviewApp || {};
           self.camera.lookAt(self.currentLookAt);
         }
 
-        // 플레이어(카메라) 시선에 따라 Y축 회전하여 종잇장 옆면도 드러나는 페이퍼 마리오 방식 빌보드
-        for (var i = 0; i < self.billboards.length; i++) {
-          var b = self.billboards[i];
-          if (!b.obj || !b.obj.parent) continue;
-          var worldPos = new THREE.Vector3();
-          b.obj.getWorldPosition(worldPos);
-          var dx = self.camera.position.x - worldPos.x;
-          var dz = self.camera.position.z - worldPos.z;
-          var yaw = Math.atan2(dx, dz);
-          b.obj.rotation.y = yaw;
-        }
-
         // 대기실 문 열림 애니메이션
         if (self.doorMesh) {
           self.doorAngle += (self.doorTargetAngle - self.doorAngle) * Math.min(1, dt * 4);
           self.doorMesh.rotation.y = self.doorAngle;
         }
 
-        // 면접실 평가위원 컷아웃 끄덕임·기울기·메모 동작
+        // 면접실 평가위원 시선·깜빡임·끄덕임·메모 동작
         if (self.mode === "interview" && self.groups.interview && self.groups.interview.visible) {
           self.evaluators.forEach(function (ev, idx) {
-            var nodSpeed = self.evaluatorStyle === "strict" ? 1.15 : 2.1;
-            var nodAmp = self.evaluatorStyle === "strict" ? 0.025 : 0.055;
-            var noteTilt = self.evaluatorStyle === "notetaker" && idx === 2 ? -0.14 : 0;
+            // 눈 깜빡임
+            ev.blinkTimer += dt;
+            var blinkCycle = ev.blinkTimer % 4.2;
+            var eyeScaleY = blinkCycle > 4.05 ? 0.12 : 1.0;
+            ev.leftEye.scale.y = eyeScaleY;
+            ev.rightEye.scale.y = eyeScaleY;
 
-            ev.bodyMesh.rotation.z =
-              noteTilt + Math.sin(elapsed * nodSpeed + ev.nodPhase) * nodAmp;
-            ev.bodyMesh.position.y =
-              0.14 + Math.abs(Math.sin(elapsed * nodSpeed + ev.nodPhase)) * 0.02;
+            // 스타일별 자세/고개 움직임
+            var nodSpeed = self.evaluatorStyle === "strict" ? 1.1 : 2.1;
+            var nodAmp = self.evaluatorStyle === "strict" ? 0.025 : 0.055;
+            var noteBias = self.evaluatorStyle === "notetaker" && idx === 2 ? 0.18 : 0.04;
+
+            ev.headPivot.rotation.x =
+              noteBias + Math.sin(elapsed * nodSpeed + ev.nodPhase) * nodAmp;
+            ev.headPivot.rotation.y =
+              Math.sin(elapsed * 0.75 + idx * 1.4) * 0.09;
           });
 
-          // 주기적 현장 행동 큐 알림 (8.5초 간격)
+          // 주기적 현장 행동 큐 알림 (8초 간격)
           if (typeof self.cueCallback === "function" && elapsed - self.lastCueTime > 8.5) {
             self.lastCueTime = elapsed;
             var cuesByStyle = {

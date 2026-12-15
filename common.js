@@ -4,12 +4,9 @@
   const AUTH_STORAGE_KEY = 'libteacher_study_session_v2';
   const MYBOX_INDEX_DATA_KEY = 'mybox_files_index';
   const LOCAL_CACHE_PREFIX = 'libteacher_cache_v2_';
-  const VIEW_STATE_STORAGE_KEY = 'libteacher_study_view_state_v2';
   const MYBOX_FOLDER_PATH = '/study';
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
-  const API_TIMEOUT_MS = 25000;
-  const GET_SAFE_URL_LEN = 1400;
-  const TEXT_CHUNK_SIZE = 240;
+  const API_TIMEOUT_MS = 12000;
 
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
@@ -17,7 +14,6 @@
 
   let activeLoadingToast = null;
   let lastSyncLabel = '대기 중';
-  let __scrollSaveTimer = null;
 
   function getSession() {
     try {
@@ -45,16 +41,7 @@
   function requireSessionOrRedirect() {
     const s = getSession();
     if (!s || !s.token || !s.name) {
-      window.location.replace('index.html?needLogin=1');
-      return null;
-    }
-    return s;
-  }
-
-  function requireSession() {
-    const s = getSession();
-    if (!s || (!s.token && !s.userId)) {
-      window.location.replace('index.html?needLogin=1');
+      window.location.href = 'index.html';
       return null;
     }
     return s;
@@ -78,9 +65,7 @@
     if (!el) return;
     if (customStatus) lastSyncLabel = customStatus;
     const s = getSession();
-    const who = (s && (s.name || s.userId))
-      ? `${s.name || s.userId} (${s.role || s.mode || '스터디원'})`
-      : '로컬/게스트 세션';
+    const who = (s && (s.name || s.userId)) ? `${s.name} (${s.role || '스터디원'})` : '로컬/게스트 세션';
     el.textContent = `${who} · 동기화: ${lastSyncLabel}`;
   }
 
@@ -111,83 +96,6 @@
     } catch (_) {}
   }
 
-  /* ==================== 화면 상태(분류 · 스크롤 위치) 저장/복원 ==================== */
-  function getCurrentPageKey() {
-    return (window.location.pathname || 'default').split('/').pop() || 'default';
-  }
-
-  function saveViewState(patch = {}) {
-    try {
-      const raw = localStorage.getItem(VIEW_STATE_STORAGE_KEY);
-      const allStates = raw ? JSON.parse(raw) : {};
-      const pageKey = getCurrentPageKey();
-      const prev = (allStates && typeof allStates === 'object' && allStates[pageKey]) ? allStates[pageKey] : {};
-      allStates[pageKey] = Object.assign({}, prev, patch, {
-        updatedAt: Date.now()
-      });
-      localStorage.setItem(VIEW_STATE_STORAGE_KEY, JSON.stringify(allStates));
-      return allStates[pageKey];
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function getSavedViewState() {
-    try {
-      const raw = localStorage.getItem(VIEW_STATE_STORAGE_KEY);
-      if (!raw) return null;
-      const allStates = JSON.parse(raw);
-      const pageKey = getCurrentPageKey();
-      if (allStates && typeof allStates === 'object' && allStates[pageKey]) {
-        return allStates[pageKey];
-      }
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function saveCurrentScrollPosition() {
-    saveViewState({
-      scrollX: Math.round(window.scrollX || window.pageXOffset || 0),
-      scrollY: Math.round(window.scrollY || window.pageYOffset || 0)
-    });
-  }
-
-  function restoreSavedScrollPosition(maxAttempts = 18) {
-    const state = getSavedViewState();
-    if (!state) return;
-    const targetX = Number(state.scrollX || 0);
-    const targetY = Number(state.scrollY || 0);
-    if (targetX <= 0 && targetY <= 0) return;
-
-    let attempts = 0;
-    const tryScroll = () => {
-      attempts += 1;
-      window.scrollTo({ left: targetX, top: targetY, behavior: 'auto' });
-      const currentY = window.scrollY || window.pageYOffset || 0;
-      const maxScrollableY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      const reachedOrClamped =
-        Math.abs(currentY - targetY) < 24 ||
-        (maxScrollableY < targetY && Math.abs(currentY - maxScrollableY) < 24);
-      if (reachedOrClamped || attempts >= maxAttempts) return;
-      setTimeout(tryScroll, 120);
-    };
-
-    requestAnimationFrame(() => {
-      setTimeout(tryScroll, 80);
-    });
-  }
-
-  window.addEventListener('scroll', () => {
-    if (__scrollSaveTimer) clearTimeout(__scrollSaveTimer);
-    __scrollSaveTimer = setTimeout(saveCurrentScrollPosition, 120);
-  }, { passive: true });
-
-  window.addEventListener('beforeunload', () => {
-    saveCurrentScrollPosition();
-  });
-
   async function parseResponseJson(res) {
     const rawText = await res.text();
     if (!rawText) {
@@ -203,185 +111,16 @@
     }
   }
 
-  function buildGetQueryString(merged) {
-    const qs = new URLSearchParams();
-    Object.keys(merged).forEach((k) => {
-      const v = merged[k];
-      if (v === undefined || v === null) return;
-      if (typeof v === 'object') {
-        const serialized = JSON.stringify(v);
-        if (serialized.length > 800) {
-          qs.append(`${k}Json`, serialized);
-        } else {
-          qs.append(k, serialized);
-        }
-      } else {
-        qs.append(k, String(v));
-      }
-    });
-    return qs.toString();
-  }
-
-  function requestGasJsonp(urlWithParams, timeoutMs = API_TIMEOUT_MS) {
-    return new Promise((resolve) => {
-      const cbName = `__imyongJsonpCb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const script = document.createElement('script');
-      let settled = false;
-
-      const cleanup = () => {
-        if (timer) clearTimeout(timer);
-        try {
-          delete window[cbName];
-        } catch (_) {
-          window[cbName] = undefined;
-        }
-        if (script && script.parentNode) {
-          script.parentNode.removeChild(script);
-        }
-      };
-
-      const finish = (result) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve(result);
-      };
-
-      const timer = setTimeout(() => {
-        finish({ ok: false, error: '서버 응답 시간이 초과되었습니다.' });
-      }, timeoutMs);
-
-      window[cbName] = (data) => {
-        finish(data && typeof data === 'object' ? data : { ok: false, error: '잘못된 서버 응답 형식입니다.' });
-      };
-
-      script.onerror = () => {
-        finish({
-          ok: false,
-          error: 'Apps Script 응답이 차단되었거나(ERR_BLOCKED_BY_ORB) 연결에 실패했습니다.'
-        });
-      };
-
-      const hostTarget = document.head || document.body || document.documentElement;
-      const sep = urlWithParams.includes('?') ? '&' : '?';
-      script.src = `${urlWithParams}${sep}callback=${encodeURIComponent(cbName)}`;
-      hostTarget.appendChild(script);
-    });
-  }
-
-  function splitTextIntoChunks(str, chunkSize = TEXT_CHUNK_SIZE) {
-    const s = String(str || '');
-    if (!s) return [''];
-    const chunks = [];
-    for (let i = 0; i < s.length; i += chunkSize) {
-      chunks.push(s.slice(i, i + chunkSize));
-    }
-    return chunks;
-  }
-
-  function findLongestStringField(merged) {
-    const skipKeys = new Set(['action', 'token', 'callback', '__chunkBatchId', '__chunkIndex', '__chunkTotal', '__chunkField']);
-    if (typeof merged.text === 'string' && merged.text.length > 0) {
-      return 'text';
-    }
-    let bestKey = '';
-    let bestLen = 0;
-    Object.keys(merged).forEach((k) => {
-      if (skipKeys.has(k)) return;
-      const v = merged[k];
-      if (typeof v === 'string' && v.length > bestLen) {
-        bestKey = k;
-        bestLen = v.length;
-      }
-    });
-    return bestKey;
-  }
-
-  async function sendChunkedGetJsonp(merged, options = {}, chunkSize = TEXT_CHUNK_SIZE) {
-    const fieldToSplit = findLongestStringField(merged);
-    if (!fieldToSplit || typeof merged[fieldToSplit] !== 'string' || merged[fieldToSplit].length <= 1) {
-      const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${buildGetQueryString(merged).length}자)`;
-      if (!options.silent) showNotice(msg, 'error');
-      return { ok: false, error: msg };
-    }
-
-    const chunks = splitTextIntoChunks(merged[fieldToSplit], chunkSize);
-    const batchId = `chk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const baseMeta = Object.assign({}, merged);
-    delete baseMeta[fieldToSplit];
-
-    let lastRes = { ok: false, error: '청크 전송 실패' };
-    for (let idx = 0; idx < chunks.length; idx++) {
-      const chunkPayload = Object.assign({}, baseMeta, {
-        __chunkBatchId: batchId,
-        __chunkIndex: idx,
-        __chunkTotal: chunks.length,
-        __chunkField: fieldToSplit,
-        [fieldToSplit]: chunks[idx]
-      });
-      const qs = buildGetQueryString(chunkPayload);
-      if (qs.length > GET_SAFE_URL_LEN && chunkSize > 80) {
-        return sendChunkedGetJsonp(merged, options, Math.max(80, Math.floor(chunkSize * 0.65)));
-      }
-      if (qs.length > GET_SAFE_URL_LEN) {
-        const msg = `청크 요청 길이가 허용 한도를 초과했습니다. (${qs.length}자)`;
-        if (!options.silent) showNotice(msg, 'error');
-        return { ok: false, error: msg };
-      }
-      const fullUrl = `${GAS_WEBAPP_URL}?${qs}`;
-      lastRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
-      if (!lastRes || !lastRes.ok) {
-        const errText = (lastRes && lastRes.error) || `청크 전송 중 오류가 발생했습니다. (${idx + 1}/${chunks.length})`;
-        if (!options.silent) showNotice(errText, 'error');
-        return { ok: false, error: errText };
-      }
-    }
-    return lastRes;
-  }
-
-  async function sendSingleGetJsonp(merged, options = {}) {
-    const queryString = buildGetQueryString(merged);
-    const hasChunkMeta = Boolean(merged && merged.__chunkBatchId);
-    const longField = !hasChunkMeta ? findLongestStringField(merged) : '';
-
-    if (queryString.length <= GET_SAFE_URL_LEN) {
-      const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
-      const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
-      if (jsonpRes && jsonpRes.ok) {
-        return jsonpRes;
-      }
-      if (!hasChunkMeta && longField && String(merged[longField] || '').length > TEXT_CHUNK_SIZE) {
-        return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
-      }
-      if (!options.silent) {
-        showNotice((jsonpRes && jsonpRes.error) || '요청 처리에 실패했습니다.', 'error');
-      }
-      return jsonpRes;
-    }
-
-    if (!hasChunkMeta && longField && String(merged[longField] || '').length > 1) {
-      return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
-    }
-
-    const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${queryString.length}자)`;
-    if (!options.silent) showNotice(msg, 'error');
-    return { ok: false, error: msg };
-  }
-
-  async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
+  async function callGasApi(action, payload = {}, method = 'POST') {
     if (!isGasConfigured()) {
-      return { ok: false, error: 'common_2.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
+      return { ok: false, error: 'common.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
     }
 
     const s = getSession();
     const merged = Object.assign(
-      { action, token: (payload && payload.token) || (s && s.token) || '' },
+      { action, token: (s && s.token) || '' },
       payload || {}
     );
-
-    if (method !== 'POST' || options.forceGet) {
-      return sendSingleGetJsonp(merged, options);
-    }
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timerId = controller
@@ -389,62 +128,40 @@
       : null;
 
     try {
+      if (method === 'GET') {
+        const qs = new URLSearchParams();
+        Object.keys(merged).forEach((k) => {
+          if (merged[k] !== undefined && merged[k] !== null) {
+            qs.append(k, typeof merged[k] === 'object' ? JSON.stringify(merged[k]) : String(merged[k]));
+          }
+        });
+        const res = await fetch(`${GAS_WEBAPP_URL}?${qs.toString()}`, {
+          method: 'GET',
+          redirect: 'follow',
+          signal: controller ? controller.signal : undefined
+        });
+        return await parseResponseJson(res);
+      }
+
       const res = await fetch(GAS_WEBAPP_URL, {
         method: 'POST',
-        mode: 'cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(merged),
         redirect: 'follow',
         signal: controller ? controller.signal : undefined
       });
-      const parsed = await parseResponseJson(res);
-      if (parsed && parsed.ok) {
-        return parsed;
-      }
-      if (!options.silent) {
-        showNotice((parsed && parsed.error) || '요청 처리에 실패했습니다.', 'error');
-      }
-      return parsed;
+      return await parseResponseJson(res);
     } catch (err) {
-      if (options.fallbackToGetOnError) {
-        return sendSingleGetJsonp(merged, options);
-      }
       const isAbort = err && err.name === 'AbortError';
-      const errMsg = isAbort
-        ? '서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.'
-        : 'Apps Script POST 요청이 차단되었거나 네트워크 오류가 발생했습니다.';
-      if (!options.silent) {
-        showNotice(errMsg, 'error');
-      }
       return {
         ok: false,
-        error: errMsg
+        error: isAbort
+          ? '서버 응답 시간이 초과되었습니다. 로컬 캐시 상태로 전환합니다.'
+          : `네트워크 요청 실패: ${err && err.message ? err.message : String(err)}`
       };
     } finally {
       if (timerId) clearTimeout(timerId);
     }
-  }
-
-  /* ==================== 답변 접두사([[Q_ANS::이름]]) 정규화 ==================== */
-  function normalizeCommentPayload(payload = {}) {
-    const next = Object.assign({}, payload);
-    const rawText = String(next.text || '').trim();
-    if (!rawText) return next;
-
-    const s = getSession() || {};
-    const prefixMatch = rawText.match(/^(?:\[답변:([^\]]+)\]\s*|\[\[Q_ANS::([^\]]+)\]\]\s*)/);
-    const detectedMember = prefixMatch ? String(prefixMatch[1] || prefixMatch[2] || '').trim() : '';
-    const memberName = String(next.memberName || detectedMember || '').trim();
-
-    if (memberName && !next.isAnonymous && !next.isSecret) {
-      const bodyOnly = prefixMatch ? rawText.slice(prefixMatch[0].length).trim() : rawText;
-      next.memberName = memberName;
-      next.text = `[[Q_ANS::${memberName}]] ${bodyOnly}`.trim();
-    } else if (!next.author && s.name) {
-      next.author = s.name;
-    }
-
-    return next;
   }
 
   /* ==================== 1. 인증 · 계정 API ==================== */
@@ -455,7 +172,7 @@
     const res = await callGasApi('login', {
       userId: cleanUserId,
       password: cleanPassword.trim()
-    }, 'GET', { silent: true });
+    }, 'POST');
 
     if (!res || !res.ok) {
       return { ok: false, error: (res && res.error) || '로그인에 실패했습니다.' };
@@ -480,7 +197,7 @@
   async function verifySessionWithServer() {
     const s = getSession();
     if (!s || !s.token) return { ok: false };
-    const res = await callGasApi('verifySession', { token: s.token }, 'GET', { silent: true });
+    const res = await callGasApi('verifySession', { token: s.token }, 'POST');
     if (!res || !res.ok) {
       clearSession();
       return { ok: false, error: res && res.error };
@@ -506,35 +223,46 @@
     const s = getSession();
     if (s && s.token && isGasConfigured()) {
       try {
-        await callGasApi('logout', { token: s.token }, 'GET', { silent: true });
+        await callGasApi('logout', { token: s.token }, 'POST');
       } catch (_) {}
     }
     clearSession();
-    window.location.replace('index.html?logout=1');
+    window.location.href = 'index.html';
   }
 
   async function changeMyPassword(currentPassword, newPassword) {
-    return callGasApi('changeMyPassword', { currentPassword, newPassword }, 'GET');
+    return callGasApi('changeMyPassword', { currentPassword, newPassword }, 'POST');
   }
 
   /* ==================== 2. 개인 데이터(user_data 시트 + 로컬 캐시) ==================== */
   async function loadUserDataKey(dataKey) {
     const cached = readCache(dataKey, null);
     try {
-      const res = await callGasApi('loadUserData', { dataKey }, 'GET', { silent: true });
+      const res = await callGasApi('loadUserData', { dataKey }, 'POST');
       if (res && res.ok && res.items && res.items[dataKey]) {
         const val = res.items[dataKey].data;
         writeCache(dataKey, val);
+        updateSessionBanner(`서버 동기화 완료 (${formatNow()})`);
         return val;
       }
     } catch (_) {}
+
+    if (cached !== null) {
+      updateSessionBanner(`로컬 캐시 사용 (${formatNow()})`);
+    }
     return cached;
   }
 
   async function saveUserDataKey(dataKey, data) {
     writeCache(dataKey, data);
     broadcastSync(`userdata:${dataKey}`);
-    return callGasApi('saveUserData', { dataKey, data }, 'GET');
+    const res = await callGasApi('saveUserData', { dataKey, data }, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`저장 및 동기화 완료 (${formatNow()})`);
+    } else {
+      updateSessionBanner(`로컬 저장됨 · 서버 대기 (${formatNow()})`);
+    }
+    return res;
   }
 
   /* ==================== 3. 피드 · 댓글 · 일정 API (캐시 폴백 포함) ==================== */
@@ -545,13 +273,14 @@
   async function listPosts(category = 'ALL') {
     const cacheKey = getPostsCacheKey(category);
     const cachedPosts = readCache(cacheKey, null) || readCache('posts_ALL', []);
-    const res = await callGasApi('listPosts', { category }, 'GET', { silent: true });
+    const res = await callGasApi('listPosts', { category }, 'POST');
     if (res && res.ok) {
       const list = Array.isArray(res.posts) ? res.posts : (Array.isArray(res.items) ? res.items : []);
       writeCache(cacheKey, list);
-      updateSessionBanner('방금 완료');
+      updateSessionBanner(`피드 동기화 완료 (${formatNow()})`);
       return Object.assign({}, res, { posts: list });
     }
+    updateSessionBanner(`로컬 피드 캐시 반영 (${formatNow()})`);
     return { ok: true, posts: Array.isArray(cachedPosts) ? cachedPosts : [], fromCache: true };
   }
 
@@ -572,35 +301,31 @@
     writeCache('posts_ALL', [localPost, ...(Array.isArray(allCached) ? allCached : [])]);
     broadcastSync('posts');
 
-    const res = await callGasApi('createPost', postPayload, 'GET', { silent: true });
+    const res = await callGasApi('createPost', postPayload, 'POST');
     if (res && res.ok) {
+      updateSessionBanner(`게시물 동기화 완료 (${formatNow()})`);
       showNotice('피드에 등록되고 동기화되었습니다.', 'success');
     } else {
-      showNotice((res && res.error) || '로컬에 먼저 저장되었습니다. 연결 상태를 확인해 주세요.', 'info');
+      updateSessionBanner(`로컬 저장됨 · 서버 재시도 필요 (${formatNow()})`);
+      showNotice('로컬에 먼저 저장되었습니다. 연결 상태를 확인해 주세요.', 'info');
     }
     return res && res.ok ? res : { ok: true, post: localPost, fromCache: true };
   }
 
   async function updatePostFiles(fileUpdatePayload) {
     broadcastSync('posts');
-    return callGasApi('updatePostFiles', fileUpdatePayload, 'GET');
+    const res = await callGasApi('updatePostFiles', fileUpdatePayload, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`첨부 파일 동기화 완료 (${formatNow()})`);
+    }
+    return res;
   }
 
   async function addComment(commentPayload) {
-    const normalized = normalizeCommentPayload(commentPayload);
     broadcastSync('posts');
-    return callGasApi('addComment', normalized, 'POST', {
-      fallbackToGetOnError: true
-    });
-  }
-
-  async function updateComment(commentUpdatePayload) {
-    const normalized = normalizeCommentPayload(commentUpdatePayload);
-    const res = await callGasApi('updateComment', normalized, 'POST', {
-      fallbackToGetOnError: true
-    });
+    const res = await callGasApi('addComment', commentPayload, 'POST');
     if (res && res.ok) {
-      broadcastSync('posts');
+      updateSessionBanner(`댓글 동기화 완료 (${formatNow()})`);
     }
     return res;
   }
@@ -611,15 +336,20 @@
       writeCache('posts_ALL', allCached.filter((p) => (p.id || p.postId) !== postId));
     }
     broadcastSync('posts');
-    return callGasApi('deletePost', { postId }, 'GET');
+    const res = await callGasApi('deletePost', { postId }, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`삭제 동기화 완료 (${formatNow()})`);
+    }
+    return res;
   }
 
   async function listSchedules() {
     const cachedSchedules = readCache('schedules_ALL', []);
-    const res = await callGasApi('listSchedules', {}, 'GET', { silent: true });
+    const res = await callGasApi('listSchedules', {}, 'POST');
     if (res && res.ok) {
       const list = Array.isArray(res.schedules) ? res.schedules : (Array.isArray(res.items) ? res.items : []);
       writeCache('schedules_ALL', list);
+      updateSessionBanner(`일정 동기화 완료 (${formatNow()})`);
       return Object.assign({}, res, { schedules: list });
     }
     return { ok: true, schedules: Array.isArray(cachedSchedules) ? cachedSchedules : [], fromCache: true };
@@ -634,7 +364,10 @@
     writeCache('schedules_ALL', next);
     broadcastSync('schedules');
 
-    const res = await callGasApi('saveSchedule', item, 'GET', { silent: true });
+    const res = await callGasApi('saveSchedule', item, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`일정 동기화 완료 (${formatNow()})`);
+    }
     return res && res.ok ? res : { ok: true, schedule: item, fromCache: true };
   }
 
@@ -644,23 +377,32 @@
       writeCache('schedules_ALL', cached.filter((x) => x.id !== id));
     }
     broadcastSync('schedules');
-    return callGasApi('deleteSchedule', { id }, 'GET');
+    const res = await callGasApi('deleteSchedule', { id }, 'POST');
+    if (res && res.ok) {
+      updateSessionBanner(`일정 삭제 동기화 완료 (${formatNow()})`);
+    }
+    return res;
   }
 
   /* ==================== 수동 / 자동 전체 동기화 헬퍼 ==================== */
   async function syncNow() {
-    if (typeof window.refreshAllData === 'function') {
-      await window.refreshAllData(true);
-    } else {
-      await Promise.allSettled([
-        listPosts('ALL'),
-        listSchedules()
-      ]);
+    showLoadingNotice('스터디 데이터를 동기화하는 중...');
+    updateSessionBanner('동기화 진행 중...');
+    try {
+      if (typeof window.refreshAllData === 'function') {
+        await window.refreshAllData(true);
+      } else {
+        await Promise.allSettled([
+          listPosts('ALL'),
+          listSchedules()
+        ]);
+      }
+      broadcastSync('all');
+      showNotice('동기화가 완료되었습니다.', 'success');
+    } finally {
+      hideLoadingNotice();
       hidePageLoadingOverlay();
     }
-    restoreSavedScrollPosition();
-    broadcastSync('all');
-    showNotice('동기화가 완료되었습니다.', 'success');
   }
 
   /* ==================== 4. 네이버 마이박스 API (GAS 프록시 연동) ==================== */
@@ -699,7 +441,7 @@
         isAnonymous: Boolean(meta.isAnonymous),
         category: meta.category || '스터디',
         slot: meta.slot || ''
-      }, 'POST', { silent: true });
+      }, 'POST');
 
       if (!res || !res.ok || !res.resourceId) {
         throw new Error((res && res.error) || '네이버 마이박스 파일 업로드에 실패했습니다.');
@@ -754,7 +496,7 @@
       resourceId: fileId,
       fileName: (fileObj && fileObj.name) || '',
       path: (fileObj && fileObj.path) || ''
-    }, 'GET');
+    }, 'POST');
 
     if (res && res.ok && res.downloadUrl) {
       return String(res.downloadUrl).trim();
@@ -773,7 +515,7 @@
       resourceId: fileId,
       fileName: (fileObj && fileObj.name) || '',
       path: (fileObj && fileObj.path) || ''
-    }, 'GET');
+    }, 'POST');
 
     if (!res || !res.ok || !res.base64Data) return null;
     const cleanBase64 = String(res.base64Data).replace(/^data:[^;]+;base64,/, '').trim();
@@ -802,7 +544,7 @@
     const res = await callGasApi('proxyMyboxRename', {
       resourceId: resourceId,
       name: cleanName
-    }, 'GET');
+    }, 'POST');
 
     if (!res || !res.ok) {
       return { ok: false, error: (res && res.error) || '이름 변경 실패' };
@@ -825,7 +567,7 @@
 
     const res = await callGasApi('proxyMyboxDelete', {
       resourceId: resourceId
-    }, 'GET');
+    }, 'POST');
 
     if (!res || !res.ok) {
       return { ok: false, error: (res && res.error) || '삭제 실패' };
@@ -935,9 +677,11 @@
     }, duration);
   }
 
+  // 다른 탭/창 변경 수신 -> 화면 갱신 트리거
   function handleExternalSyncEvent() {
+    updateSessionBanner(`다른 탭 변경 반영 (${formatNow()})`);
     if (typeof window.refreshAllData === 'function') {
-      window.refreshAllData(false);
+      window.refreshAllData(true);
     }
   }
 
@@ -946,23 +690,21 @@
   }
 
   window.addEventListener('storage', (e) => {
-    if (e.key === `${LOCAL_CACHE_PREFIX}__last_sync__`) {
+    if (e.key === `${LOCAL_CACHE_PREFIX}__last_sync__` || (e.key && e.key.startsWith(LOCAL_CACHE_PREFIX))) {
       handleExternalSyncEvent();
     }
   });
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => updateSessionBanner(), { once: true });
-  } else {
-    updateSessionBanner();
-  }
+  window.addEventListener('DOMContentLoaded', () => {
+    updateSessionBanner('준비됨');
+    setTimeout(hidePageLoadingOverlay, 1200);
+  });
 
   const apiObj = {
     getSession,
     saveSession,
     clearSession,
     requireSessionOrRedirect,
-    requireSession,
     isGasConfigured,
     callGasApi,
     loginStudyUser,
@@ -971,15 +713,10 @@
     changeMyPassword,
     loadUserDataKey,
     saveUserDataKey,
-    saveViewState,
-    getSavedViewState,
-    saveCurrentScrollPosition,
-    restoreSavedScrollPosition,
     listPosts,
     createPost,
     updatePostFiles,
     addComment,
-    updateComment,
     deletePost,
     listSchedules,
     saveSchedule,
@@ -996,8 +733,6 @@
     formatNow,
     showLoadingNotice,
     hideLoadingNotice,
-    hidePageLoadingOverlay,
-    updateSessionBanner,
     showNotice
   };
 
