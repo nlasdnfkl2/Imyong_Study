@@ -1,1 +1,1255 @@
+/* ==========================================================================
+   study-app-questions-media.js
+   - 현재 날짜 기준 질문 분류 (지난 질문 / 답할 질문 / 예정된 질문)
+   - 4인 답변 작성/수정/첨부/녹음, 개별 익명 피드백, 답변 크게 보기 모달
+   - 미답변 질문 알림 배지 및 팝오버
+   - OCR 이미지 글자 인식 모달, 즉석 음성 녹음 모달, 타이머/스톱워치
+   ========================================================================== */
 
+const ANSWER_PREFIX_RE = /^\[답변:([^\]]+)\]\s*/;
+const MEMBER_FB_PREFIX_RE = /^\[피드백->([^\]]+)\]\s*/;
+
+function parseQuestionAnswersAndFeedback(post) {
+  const answersByMember = {};
+  const fbByMember = {};
+  STUDY_MEMBERS.forEach(m => {
+    answersByMember[m] = { text: '', updatedAt: '', authorId: '', files: [] };
+    fbByMember[m] = [];
+  });
+
+  (post.comments || []).forEach(c => {
+    const rawText = String(c.text || '');
+    const ansMatch = rawText.match(ANSWER_PREFIX_RE);
+    if (ansMatch) {
+      const targetMember = ansMatch[1].trim();
+      if (STUDY_MEMBERS.includes(targetMember)) {
+        answersByMember[targetMember] = {
+          text: rawText.replace(ANSWER_PREFIX_RE, ''),
+          updatedAt: c.createdAt || '',
+          authorId: c.authorId || '',
+          files: Array.isArray(c.files) ? c.files : []
+        };
+      }
+      return;
+    }
+
+    const fbMatch = rawText.match(MEMBER_FB_PREFIX_RE);
+    if (fbMatch) {
+      const targetMember = fbMatch[1].trim();
+      if (STUDY_MEMBERS.includes(targetMember)) {
+        fbByMember[targetMember].push({
+          id: c.id,
+          author: c.isAnonymous ? '익명' : (c.author || c.authorId || '스터디원'),
+          authorId: c.authorId || '',
+          isAnonymous: Boolean(c.isAnonymous),
+          text: c.canView ? rawText.replace(MEMBER_FB_PREFIX_RE, '') : c.text,
+          createdAt: c.createdAt || ''
+        });
+      }
+    }
+  });
+
+  return { answersByMember, fbByMember };
+}
+
+function getEffectiveQuestionDate(post) {
+  if (post.scheduleDate && /^\d{4}-\d{2}-\d{2}$/.test(post.scheduleDate.slice(0, 10))) {
+    return post.scheduleDate.slice(0, 10);
+  }
+  if (post.scheduleId) {
+    const sch = (AppState.schedules || []).find(s => String(s.id) === String(post.scheduleId));
+    if (sch && /^\d{4}-\d{2}-\d{2}$/.test(sch.date)) {
+      return sch.date;
+    }
+  }
+  return '';
+}
+
+/* 현재 날짜(getTodayKstDateStr()) 기준 질문 분류 */
+function classifyQuestionByDate(post) {
+  const today = getTodayKstDateStr();
+  const qDate = getEffectiveQuestionDate(post);
+
+  if (!qDate) {
+    return 'current'; // 일정 날짜 미지정 질문은 현재 답할 질문으로 분류
+  }
+  const cmp = compareIsoDate(qDate, today);
+  if (cmp < 0) return 'past';     // 지난 질문
+  if (cmp === 0) return 'current'; // 오늘 답할 질문
+  return 'upcoming';               // 예정된 질문
+}
+
+function getUnansweredQuestions(mode = 'mine') {
+  const myName = AppState.session?.name || AppState.session?.userId || '문태양';
+  const questions = (AppState.posts || []).filter(p => p.category === '질문');
+
+  return questions.filter(q => {
+    const { answersByMember } = parseQuestionAnswersAndFeedback(q);
+    if (mode === 'all') {
+      return STUDY_MEMBERS.some(m => !String(answersByMember[m]?.text || '').trim());
+    }
+    const targetMember = STUDY_MEMBERS.includes(myName) ? myName : '문태양';
+    return !String(answersByMember[targetMember]?.text || '').trim();
+  });
+}
+
+function updateUnansweredBadge() {
+  const badge = document.getElementById('unansweredCountBadge');
+  const btn = document.getElementById('unansweredNotifBtn');
+  const mineTab = document.getElementById('unansTabMine');
+  const allTab = document.getElementById('unansTabAll');
+
+  const mineList = getUnansweredQuestions('mine');
+  const allList = getUnansweredQuestions('all');
+
+  if (mineTab) mineTab.textContent = `내 미답변 (${mineList.length})`;
+  if (allTab) allTab.textContent = `전체 미답변 (${allList.length})`;
+
+  const activeCount = AppState.unansweredMode === 'all' ? allList.length : mineList.length;
+  if (badge) {
+    badge.textContent = String(activeCount);
+    badge.classList.toggle('is-zero', activeCount === 0);
+  }
+  if (btn) {
+    btn.classList.toggle('has-unread', activeCount > 0);
+  }
+  renderUnansweredPopoverList();
+}
+
+function toggleUnansweredPopover(event) {
+  if (event) event.stopPropagation();
+  const pop = document.getElementById('unansweredPopover');
+  if (!pop) return;
+  pop.classList.toggle('is-open');
+  renderUnansweredPopoverList();
+}
+
+function closeUnansweredPopover() {
+  const pop = document.getElementById('unansweredPopover');
+  if (pop) pop.classList.remove('is-open');
+}
+
+function setUnansweredPopoverMode(mode) {
+  AppState.unansweredMode = mode;
+  document.getElementById('unansTabMine')?.classList.toggle('is-active', mode === 'mine');
+  document.getElementById('unansTabAll')?.classList.toggle('is-active', mode === 'all');
+  updateUnansweredBadge();
+}
+
+function renderUnansweredPopoverList() {
+  const listEl = document.getElementById('unansweredPopoverList');
+  if (!listEl) return;
+  const items = getUnansweredQuestions(AppState.unansweredMode);
+  if (!items.length) {
+    listEl.innerHTML = '<div style="font-size:0.78rem; font-weight:800; color:#555; padding:8px;">미답변 질문이 없습니다. 🎉</div>';
+    return;
+  }
+  listEl.innerHTML = items.map(q => {
+    const qDate = getEffectiveQuestionDate(q);
+    return `
+      <button type="button" class="unanswered-item-btn" onclick="closeUnansweredPopover(); window.jumpToPost('${escapeHtml(q.id)}', 'questions')">
+        <span style="font-size:0.82rem; font-weight:900;">Q. ${escapeHtml(q.title || q.content.slice(0, 40))}</span>
+        <span style="font-size:0.71rem; font-weight:700; color:#555;">${qDate ? `일정일: ${escapeHtml(qDate)}` : '일정 미지정'} · ${escapeHtml(q.createdAt || '')}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+document.addEventListener('click', () => closeUnansweredPopover());
+
+window.toggleUnansweredPopover = toggleUnansweredPopover;
+window.closeUnansweredPopover = closeUnansweredPopover;
+window.setUnansweredPopoverMode = setUnansweredPopoverMode;
+window.updateUnansweredBadge = updateUnansweredBadge;
+
+/* ==========================================================================
+   질문만 모아보기 렌더링 (지난 질문 / 답할 질문 / 예정된 질문)
+   ========================================================================== */
+
+function buildQuestionCardHtml(post) {
+  const { answersByMember, fbByMember } = parseQuestionAnswersAndFeedback(post);
+  const myName = AppState.session?.name || AppState.session?.userId || '문태양';
+  const isOwnerOrAdmin = AppState.session?.role === 'admin' || (AppState.session?.userId && post.authorId === AppState.session.userId);
+  const qDate = getEffectiveQuestionDate(post);
+
+  const memberCardsHtml = STUDY_MEMBERS.map(member => {
+    const ansObj = answersByMember[member] || { text: '', updatedAt: '', files: [] };
+    const fbs = fbByMember[member] || [];
+    const hasAnswer = Boolean(String(ansObj.text || '').trim());
+    const isMe = member === myName;
+    const editorId = `qAnsEditor_${CSS.escape(post.id)}_${CSS.escape(member)}`;
+    const fbInputId = `qFbInput_${CSS.escape(post.id)}_${CSS.escape(member)}`;
+    const fbAnonId = `qFbAnon_${CSS.escape(post.id)}_${CSS.escape(member)}`;
+
+    const fbListHtml = fbs.map(fb => `
+      <div class="q-fb-item">
+        <div style="display:flex; justify-content:space-between; font-size:0.71rem; color:#555; margin-bottom:2px;">
+          <strong>${escapeHtml(fb.author)}</strong>
+          <span>${escapeHtml(fb.createdAt)}</span>
+        </div>
+        <div>${escapeHtml(fb.text)}</div>
+      </div>
+    `).join('');
+
+    return `
+      <div class="q-member-card ${isMe ? 'is-me' : ''}">
+        <div class="q-member-head">
+          <div class="row-actions" style="gap:4px;">
+            <span class="pill" style="background:${hasAnswer ? 'var(--green)' : '#ffd8a8'};">${escapeHtml(member)}</span>
+            <span style="font-size:0.71rem; font-weight:800; color:#555;">${hasAnswer ? '작성완료' : '미작성'}</span>
+          </div>
+          <button type="button" class="btn sm cyan" style="padding:2px 7px; font-size:0.7rem;" onclick="openQuestionAnswerModal('${escapeHtml(post.id)}', '${escapeHtml(member)}')">크게 보기</button>
+        </div>
+
+        <div class="q-member-answer-text ${hasAnswer ? '' : 'is-empty'}">${hasAnswer ? escapeHtml(ansObj.text) : '아직 작성된 답변이 없습니다.'}</div>
+        ${window.renderAttachedFilesHtml?.(ansObj.files || [], post.id, '', true) || ''}
+
+        <div class="q-answer-toolbar">
+          <button type="button" class="btn sm yellow" style="padding:2px 7px; font-size:0.7rem;" onclick="openOcrModal('q_answer', '${escapeHtml(post.id)}', '${escapeHtml(member)}')">📷 OCR</button>
+          <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.7rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(post.id)}', memberName: '${escapeHtml(member)}' })">🎙️ 녹음</button>
+        </div>
+        <textarea id="${editorId}" rows="2" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;">${escapeHtml(ansObj.text)}</textarea>
+        <button type="button" class="btn sm green" onclick="saveMemberQuestionAnswer('${escapeHtml(post.id)}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
+
+        <div class="q-member-fb-box">
+          <strong style="font-size:0.74rem;">익명 피드백 (${fbs.length})</strong>
+          ${fbListHtml}
+          <form class="q-fb-form" onsubmit="handleAddMemberQuestionFeedback(event, '${escapeHtml(post.id)}', '${escapeHtml(member)}')">
+            <input type="text" id="${fbInputId}" placeholder="${escapeHtml(member)} 답변에 피드백..." style="flex:1 1 120px; padding:5px 7px; font-size:0.78rem;" required>
+            <label class="chk-label" style="font-size:0.72rem;"><input type="checkbox" id="${fbAnonId}" checked><span>익명</span></label>
+            <button type="submit" class="btn sm" style="padding:3px 7px; font-size:0.72rem;">등록</button>
+          </form>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <article class="post-card" data-post-card-id="${escapeHtml(post.id)}">
+      <div class="post-top">
+        <div class="row-actions" style="gap:5px;">
+          <span class="pill question">질문</span>
+          ${post.sessionRound ? `<span class="pill round">${escapeHtml(post.sessionRound)}</span>` : ''}
+          ${qDate ? `<button type="button" class="schedule-link-badge" onclick="window.selectCalendarDate('${escapeHtml(qDate)}')">📅 ${escapeHtml(qDate)}</button>` : '<span class="pill anon">일정 미지정</span>'}
+          <span style="font-size:0.74rem; font-weight:700; color:#555;">작성: ${escapeHtml(post.isAnonymous ? '익명' : (post.author || post.authorId || ''))} · ${escapeHtml(post.createdAt || '')}</span>
+        </div>
+        ${isOwnerOrAdmin ? `
+          <div class="row-actions" style="gap:4px;">
+            <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="window.editPostById('${escapeHtml(post.id)}')">질문/일정 수정</button>
+            <button type="button" class="btn sm red" style="padding:2px 8px; font-size:0.72rem;" onclick="window.deletePostById('${escapeHtml(post.id)}')">삭제</button>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="q-question-banner">
+        <span class="q-question-label">Q. ${escapeHtml(post.title || '면접 질문')}</span>
+        <div class="post-body">${escapeHtml(post.content || '')}</div>
+        ${window.renderAttachedFilesHtml?.(post.files || [], post.id, '', false) || ''}
+      </div>
+
+      <div class="q-members-wrap">
+        <div class="q-members-header">
+          <span>스터디원 4인 답변 및 개별 피드백</span>
+          <span style="font-size:0.73rem; color:#555;">현재 기준일: ${escapeHtml(getTodayKstDateStr())}</span>
+        </div>
+        <div class="q-members-grid">${memberCardsHtml}</div>
+      </div>
+    </article>
+  `;
+}
+
+function renderQuestionsOnly() {
+  const listEl = document.getElementById('questionsOnlyList');
+  if (!listEl) return;
+
+  const questions = (AppState.posts || []).filter(p => p.category === '질문');
+  const pastList = [];
+  const currentList = [];
+  const upcomingList = [];
+
+  questions.forEach(q => {
+    const bucket = classifyQuestionByDate(q);
+    if (bucket === 'past') pastList.push(q);
+    else if (bucket === 'upcoming') upcomingList.push(q);
+    else currentList.push(q);
+  });
+
+  const renderGroup = (title, badgeColor, items, emptyText) => `
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; border-bottom:2px solid var(--black); padding-bottom:6px;">
+        <div class="row-actions" style="gap:6px;">
+          <span class="pill" style="background:${badgeColor};">${escapeHtml(title)}</span>
+          <strong style="font-size:0.95rem;">${escapeHtml(title)} (${items.length}개)</strong>
+        </div>
+        <span style="font-size:0.73rem; font-weight:800; color:#555;">기준일: ${escapeHtml(getTodayKstDateStr())}</span>
+      </div>
+      ${items.length
+        ? items.map(buildQuestionCardHtml).join('')
+        : `<div class="post-card" style="color:#666; font-weight:700;">${escapeHtml(emptyText)}</div>`}
+    </div>
+  `;
+
+  listEl.innerHTML = [
+    renderGroup('답할 질문', 'var(--green)', currentList, '오늘 기준 답할 질문이 없습니다.'),
+    renderGroup('예정된 질문', 'var(--cyan)', upcomingList, '예정된 질문이 없습니다.'),
+    renderGroup('지난 질문', '#e9ecef', pastList, '지난 질문이 없습니다.')
+  ].join('');
+}
+
+async function saveMemberQuestionAnswer(postId, memberName) {
+  const editor = document.getElementById(`qAnsEditor_${CSS.escape(postId)}_${CSS.escape(memberName)}`);
+  const text = editor?.value.trim() || '';
+  if (!text) {
+    alert(`${memberName}님의 답변 내용을 입력해 주세요.`);
+    return;
+  }
+
+  try {
+    await window.callStudyApi('addComment', {
+      postId,
+      text: `[답변:${memberName}] ${text}`,
+      isAnonymous: false,
+      isSecret: false,
+      files: []
+    });
+    await window.refreshPostsOnly();
+    renderQuestionsOnly();
+    if (AppState.modalState.postId === postId) {
+      renderQuestionAnswerModal();
+    }
+  } catch (err) {
+    alert(err.message || '답변 저장에 실패했습니다.');
+  }
+}
+
+async function handleAddMemberQuestionFeedback(event, postId, memberName) {
+  event.preventDefault();
+  const inp = document.getElementById(`qFbInput_${CSS.escape(postId)}_${CSS.escape(memberName)}`);
+  const anonEl = document.getElementById(`qFbAnon_${CSS.escape(postId)}_${CSS.escape(memberName)}`);
+  const text = inp?.value.trim() || '';
+  if (!text) return;
+
+  const isAnonymous = anonEl ? Boolean(anonEl.checked) : true;
+  try {
+    await window.callStudyApi('addComment', {
+      postId,
+      text: `[피드백->${memberName}] ${text}`,
+      isAnonymous,
+      isSecret: false,
+      files: []
+    });
+    if (inp) inp.value = '';
+    await window.refreshPostsOnly();
+    renderQuestionsOnly();
+    window.renderMyFeedback?.();
+    if (AppState.modalState.postId === postId) {
+      renderQuestionAnswerModal();
+    }
+  } catch (err) {
+    alert(err.message || '피드백 등록에 실패했습니다.');
+  }
+}
+
+window.renderQuestionsOnly = renderQuestionsOnly;
+window.saveMemberQuestionAnswer = saveMemberQuestionAnswer;
+window.handleAddMemberQuestionFeedback = handleAddMemberQuestionFeedback;
+
+/* ==========================================================================
+   답변 크게 보기 팝업
+   ========================================================================== */
+
+function openQuestionAnswerModal(postId, memberName = null) {
+  const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
+  if (!post) return;
+
+  const myName = AppState.session?.name || AppState.session?.userId || '문태양';
+  AppState.modalState.postId = postId;
+  AppState.modalState.memberName = memberName || (STUDY_MEMBERS.includes(myName) ? myName : '문태양');
+
+  const modal = document.getElementById('questionAnswerModal');
+  if (modal) modal.style.display = 'flex';
+  renderQuestionAnswerModal();
+}
+
+function closeQuestionAnswerModal() {
+  const modal = document.getElementById('questionAnswerModal');
+  if (modal) modal.style.display = 'none';
+  AppState.modalState.postId = '';
+}
+
+function handleQuestionAnswerBackdropClick(event) {
+  if (event.target && event.target.id === 'questionAnswerModal') {
+    closeQuestionAnswerModal();
+  }
+}
+
+function setQuestionModalMemberTab(memberName) {
+  AppState.modalState.memberName = memberName;
+  renderQuestionAnswerModal();
+}
+
+function setQuestionModalFontSize(sizeKey) {
+  AppState.modalState.fontSize = sizeKey;
+  ['md', 'lg', 'xl'].forEach(k => {
+    const btn = document.getElementById(`qModalFont${k[0].toUpperCase() + k.slice(1)}Btn`);
+    if (btn) btn.classList.toggle('is-active', k === sizeKey);
+  });
+  renderQuestionAnswerModal();
+}
+
+function toggleQuestionModalPrompt() {
+  AppState.modalState.questionCollapsed = !AppState.modalState.questionCollapsed;
+  renderQuestionAnswerModal();
+}
+
+function setQuestionModalSideTab(tabKey) {
+  AppState.modalState.sideTab = tabKey;
+  ['all', 'fb', 'memo'].forEach(k => {
+    const btn = document.getElementById(`qSideTab${k[0].toUpperCase() + k.slice(1)}`);
+    if (btn) btn.classList.toggle('is-active', k === tabKey);
+  });
+  renderQuestionModalSidePanels();
+}
+
+function renderQuestionModalSidePanels() {
+  const sideTab = AppState.modalState.sideTab;
+  const fbPanel = document.getElementById('qModalSideFbPanel');
+  const memoPanel = document.getElementById('qModalSideMemoPanel');
+  const tempPanel = document.getElementById('qModalSideTempMemoPanel');
+
+  if (fbPanel) fbPanel.style.display = (sideTab === 'all' || sideTab === 'fb') ? 'flex' : 'none';
+  if (memoPanel) memoPanel.style.display = (sideTab === 'all' || sideTab === 'memo') ? 'flex' : 'none';
+  if (tempPanel) tempPanel.style.display = (sideTab === 'all' || sideTab === 'memo') ? 'flex' : 'none';
+
+  const mList = document.getElementById('qModalMemoList');
+  if (mList) {
+    mList.innerHTML = (AppState.memos || []).slice(0, 6).map(m => `
+      <div class="memo-item" style="padding:7px 9px; margin-bottom:6px;">
+        <strong style="font-size:0.78rem;">${escapeHtml(m.title)}</strong>
+        <div style="font-size:0.75rem; white-space:pre-line;">${escapeHtml(m.body)}</div>
+      </div>
+    `).join('') || '<span style="font-size:0.72rem; color:#666;">개인 메모 없음</span>';
+  }
+
+  const tList = document.getElementById('qModalTempMemoList');
+  if (tList) {
+    tList.innerHTML = (AppState.tempMemos || []).slice(0, 6).map(t => `
+      <div class="temp-memo-box" style="padding:6px 8px; margin-bottom:5px;">
+        <span style="font-size:0.75rem; white-space:pre-line;">${escapeHtml(t.text)}</span>
+      </div>
+    `).join('') || '<span style="font-size:0.72rem; color:#666;">임시 메모 없음</span>';
+  }
+}
+
+function renderQuestionAnswerModal() {
+  const post = (AppState.posts || []).find(p => String(p.id) === String(AppState.modalState.postId));
+  if (!post) return;
+
+  const activeMember = AppState.modalState.memberName || '문태양';
+  const { answersByMember, fbByMember } = parseQuestionAnswersAndFeedback(post);
+  const ansObj = answersByMember[activeMember] || { text: '', updatedAt: '', files: [] };
+  const fbs = fbByMember[activeMember] || [];
+
+  const titleEl = document.getElementById('qAnsModalTitle');
+  const metaEl = document.getElementById('qAnsModalMeta');
+  const tabsEl = document.getElementById('qAnsModalMemberTabs');
+  const qWrap = document.getElementById('qAnsModalQuestionWrap');
+  const qTextEl = document.getElementById('qAnsModalQuestionText');
+  const ansBodyEl = document.getElementById('qAnsModalAnswerBody');
+  const filesEl = document.getElementById('qAnsModalFiles');
+  const footerEl = document.getElementById('qAnsModalFooter');
+  const fbCountEl = document.getElementById('qAnsModalFbCount');
+  const fbListEl = document.getElementById('qAnsModalFeedbackList');
+  const attachActionsEl = document.getElementById('qAnsModalAttachActions');
+
+  if (titleEl) titleEl.textContent = `${post.title || '면접 질문'} · ${activeMember} 답변`;
+  if (metaEl) metaEl.textContent = `${post.sessionRound ? `${post.sessionRound} · ` : ''}${getEffectiveQuestionDate(post) || '일정 미지정'}`;
+
+  if (tabsEl) {
+    tabsEl.innerHTML = STUDY_MEMBERS.map(m => `
+      <button type="button" class="btn sm ${m === activeMember ? 'is-active' : ''}" onclick="setQuestionModalMemberTab('${escapeHtml(m)}')">${escapeHtml(m)}</button>
+    `).join('');
+  }
+
+  if (qWrap) qWrap.style.display = AppState.modalState.questionCollapsed ? 'none' : 'flex';
+  if (qTextEl) qTextEl.textContent = post.content || '';
+
+  if (attachActionsEl) {
+    attachActionsEl.innerHTML = `
+      <button type="button" class="btn sm yellow" onclick="openOcrModal('q_answer', '${escapeHtml(post.id)}', '${escapeHtml(activeMember)}')">📷 OCR 입력</button>
+      <button type="button" class="btn sm" style="background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(post.id)}', memberName: '${escapeHtml(activeMember)}' })">🎙️ 즉석 녹음</button>
+    `;
+  }
+
+  const sizeCls = `is-size-${AppState.modalState.fontSize || 'lg'}`;
+  const hasAns = Boolean(String(ansObj.text || '').trim());
+  if (ansBodyEl) {
+    ansBodyEl.className = `q-modal-answer-large ${sizeCls} ${hasAns ? '' : 'is-empty'}`;
+    ansBodyEl.textContent = hasAns ? ansObj.text : `${activeMember}님의 답변이 아직 등록되지 않았습니다.`;
+  }
+
+  if (filesEl) {
+    filesEl.innerHTML = window.renderAttachedFilesHtml?.(ansObj.files || [], post.id, '', true) || '';
+  }
+
+  if (footerEl) {
+    footerEl.textContent = ansObj.updatedAt ? `최종 업데이트: ${ansObj.updatedAt}` : '';
+  }
+
+  if (fbCountEl) fbCountEl.textContent = `피드백 (${fbs.length})`;
+  if (fbListEl) {
+    fbListEl.innerHTML = fbs.length
+      ? fbs.map(fb => `
+        <div class="q-fb-item">
+          <div style="display:flex; justify-content:space-between; font-size:0.72rem; color:#555; margin-bottom:2px;">
+            <strong>${escapeHtml(fb.author)}</strong>
+            <span>${escapeHtml(fb.createdAt)}</span>
+          </div>
+          <div>${escapeHtml(fb.text)}</div>
+        </div>
+      `).join('')
+      : '<div style="font-size:0.78rem; color:#666; font-weight:700;">등록된 피드백이 없습니다.</div>';
+  }
+
+  renderQuestionModalSidePanels();
+}
+
+async function handleAddQuestionFeedbackFromModal(event) {
+  event.preventDefault();
+  const postId = AppState.modalState.postId;
+  const memberName = AppState.modalState.memberName;
+  const inp = document.getElementById('qAnsModalFbInput');
+  const anonEl = document.getElementById('qAnsModalFbAnon');
+  const text = inp?.value.trim() || '';
+  if (!postId || !memberName || !text) return;
+
+  try {
+    await window.callStudyApi('addComment', {
+      postId,
+      text: `[피드백->${memberName}] ${text}`,
+      isAnonymous: anonEl ? Boolean(anonEl.checked) : true,
+      isSecret: false,
+      files: []
+    });
+    if (inp) inp.value = '';
+    await window.refreshPostsOnly();
+    renderQuestionsOnly();
+    window.renderMyFeedback?.();
+    renderQuestionAnswerModal();
+  } catch (err) {
+    alert(err.message || '피드백 등록에 실패했습니다.');
+  }
+}
+
+async function handleAddMemoFromModal(event) {
+  event.preventDefault();
+  const tEl = document.getElementById('qModalMemoTitle');
+  const bEl = document.getElementById('qModalMemoBody');
+  const title = tEl?.value.trim() || '';
+  const body = bEl?.value.trim() || '';
+  if (!title || !body) return;
+
+  AppState.memos.unshift({
+    id: `memo_${Date.now()}`,
+    title,
+    body,
+    createdAt: new Date().toLocaleString('ko-KR')
+  });
+  if (tEl) tEl.value = '';
+  if (bEl) bEl.value = '';
+  window.renderMemos?.();
+  renderQuestionModalSidePanels();
+  try {
+    await window.callStudyApi('saveUserData', {
+      dataKey: 'personal_memos_v1',
+      data: { memos: AppState.memos, tempMemos: AppState.tempMemos }
+    });
+  } catch (_) {}
+}
+
+async function handleAddTempMemoFromModal(event) {
+  event.preventDefault();
+  const inp = document.getElementById('qModalTempMemoInput');
+  const text = inp?.value.trim() || '';
+  if (!text) return;
+
+  AppState.tempMemos.unshift({
+    id: `tmemo_${Date.now()}`,
+    text,
+    createdAt: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+  });
+  if (inp) inp.value = '';
+  window.renderTempMemos?.();
+  renderQuestionModalSidePanels();
+  try {
+    await window.callStudyApi('saveUserData', {
+      dataKey: 'personal_memos_v1',
+      data: { memos: AppState.memos, tempMemos: AppState.tempMemos }
+    });
+  } catch (_) {}
+}
+
+window.openQuestionAnswerModal = openQuestionAnswerModal;
+window.closeQuestionAnswerModal = closeQuestionAnswerModal;
+window.handleQuestionAnswerBackdropClick = handleQuestionAnswerBackdropClick;
+window.setQuestionModalMemberTab = setQuestionModalMemberTab;
+window.setQuestionModalFontSize = setQuestionModalFontSize;
+window.toggleQuestionModalPrompt = toggleQuestionModalPrompt;
+window.setQuestionModalSideTab = setQuestionModalSideTab;
+window.renderQuestionModalSidePanels = renderQuestionModalSidePanels;
+window.handleAddQuestionFeedbackFromModal = handleAddQuestionFeedbackFromModal;
+window.handleAddMemoFromModal = handleAddMemoFromModal;
+window.handleAddTempMemoFromModal = handleAddTempMemoFromModal;
+
+/* ==========================================================================
+   내 피드백 모음 (받은 / 남긴 / @멘션)
+   ========================================================================== */
+
+function switchFeedbackTab(tabKey) {
+  AppState.feedbackTab = tabKey;
+  ['received', 'given', 'mentioned'].forEach(k => {
+    const btn = document.getElementById(`fbTab${k[0].toUpperCase() + k.slice(1)}`);
+    if (btn) btn.classList.toggle('is-active', k === tabKey);
+  });
+  renderMyFeedback();
+}
+
+function renderMyFeedback() {
+  const listEl = document.getElementById('myFeedbackList');
+  if (!listEl) return;
+
+  const myName = AppState.session?.name || AppState.session?.userId || '문태양';
+  const myId = AppState.session?.userId || '';
+  const tab = AppState.feedbackTab;
+  const items = [];
+
+  (AppState.posts || []).forEach(post => {
+    const { fbByMember } = parseQuestionAnswersAndFeedback(post);
+    if (tab === 'received') {
+      const myFbs = fbByMember[myName] || [];
+      myFbs.forEach(fb => {
+        items.push({
+          postId: post.id,
+          label: `질문 "${post.title || post.content.slice(0, 28)}" · ${fb.author}`,
+          text: fb.text,
+          createdAt: fb.createdAt
+        });
+      });
+    }
+
+    (post.comments || []).forEach(c => {
+      if (!c.canView) return;
+      const cleanText = String(c.text || '').replace(MEMBER_FB_PREFIX_RE, '').replace(ANSWER_PREFIX_RE, '');
+      const isMine = (myId && c.authorId === myId) || c.author === myName;
+      const mentionsMe = new RegExp(`@${myName}`).test(String(c.text || ''));
+
+      if (tab === 'given' && isMine && !ANSWER_PREFIX_RE.test(String(c.text || ''))) {
+        items.push({
+          postId: post.id,
+          label: `게시물 "${post.title || post.content.slice(0, 28)}"`,
+          text: cleanText,
+          createdAt: c.createdAt || ''
+        });
+      } else if (tab === 'mentioned' && mentionsMe) {
+        items.push({
+          postId: post.id,
+          label: `${c.isAnonymous ? '익명' : c.author} · "${post.title || post.content.slice(0, 28)}"`,
+          text: cleanText,
+          createdAt: c.createdAt || ''
+        });
+      }
+    });
+  });
+
+  if (!items.length) {
+    listEl.innerHTML = '<div class="fb-item" style="color:#666; font-weight:700;">표시할 피드백이 없습니다.</div>';
+    return;
+  }
+
+  listEl.innerHTML = items.map(it => `
+    <div class="fb-item">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="schedule-link-badge" onclick="window.jumpToPost('${escapeHtml(it.postId)}')">🔗 ${escapeHtml(it.label)}</button>
+        <span style="font-size:0.72rem; color:#666; font-weight:700;">${escapeHtml(it.createdAt)}</span>
+      </div>
+      <div style="font-size:0.84rem; font-weight:700;">${escapeHtml(it.text)}</div>
+    </div>
+  `).join('');
+}
+
+window.switchFeedbackTab = switchFeedbackTab;
+window.renderMyFeedback = renderMyFeedback;
+
+/* ==========================================================================
+   OCR 이미지 글자 인식 모달 (Tesseract.js 동적 로드)
+   ========================================================================== */
+
+function ensureTesseractLoaded() {
+  return new Promise((resolve, reject) => {
+    if (window.Tesseract) {
+      resolve(window.Tesseract);
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    script.onload = () => resolve(window.Tesseract);
+    script.onerror = () => reject(new Error('OCR 엔진(Tesseract.js)을 불러오지 못했습니다.'));
+    document.head.appendChild(script);
+  });
+}
+
+function openOcrModal(target = 'post', postId = '', memberName = '') {
+  AppState.ocrState.target = target;
+  AppState.ocrState.targetPostId = postId;
+  AppState.ocrState.targetMember = memberName;
+
+  const labelEl = document.getElementById('ocrTargetLabel');
+  if (labelEl) {
+    if (target === 'q_answer') labelEl.textContent = `적용 대상: ${memberName} 면접 답변`;
+    else if (target === 'comment') labelEl.textContent = '적용 대상: 댓글 입력칸';
+    else labelEl.textContent = '적용 대상: 스터디 피드 본문';
+  }
+
+  const modal = document.getElementById('ocrModal');
+  if (modal) modal.style.display = 'flex';
+}
+
+function closeOcrModal() {
+  const modal = document.getElementById('ocrModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function handleOcrBackdropClick(event) {
+  if (event.target && event.target.id === 'ocrModal') {
+    closeOcrModal();
+  }
+}
+
+function onOcrImageFileSelected(inputEl) {
+  const f = inputEl?.files?.[0];
+  if (!f) return;
+  loadImageFileForOcr(f);
+  inputEl.value = '';
+}
+
+function onOcrImageDrop(event) {
+  event.preventDefault();
+  const f = event.dataTransfer?.files?.[0];
+  if (f && f.type.startsWith('image/')) {
+    loadImageFileForOcr(f);
+  }
+}
+
+document.addEventListener('paste', event => {
+  const modal = document.getElementById('ocrModal');
+  if (!modal || modal.style.display !== 'flex') return;
+  const items = Array.from(event.clipboardData?.items || []);
+  const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
+  if (imgItem) {
+    const file = imgItem.getAsFile();
+    if (file) loadImageFileForOcr(file);
+  }
+});
+
+function loadImageFileForOcr(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const src = String(reader.result || '');
+    AppState.ocrState.imageSrc = src;
+    const box = document.getElementById('ocrImagePreviewBox');
+    if (box) {
+      box.innerHTML = `<img src="${src}" alt="OCR 대상 이미지">`;
+    }
+    runOcrOnImage(src);
+  };
+  reader.readAsDataURL(file);
+}
+
+function rerunOcrIfReady() {
+  if (AppState.ocrState.imageSrc) {
+    runOcrOnImage(AppState.ocrState.imageSrc);
+  }
+}
+
+async function runOcrOnImage(imageSrc) {
+  const statusEl = document.getElementById('ocrStatusText');
+  const pctEl = document.getElementById('ocrPercentText');
+  const fillEl = document.getElementById('ocrProgressBarFill');
+  const ta = document.getElementById('ocrResultTextarea');
+  const lang = document.getElementById('ocrLangSelect')?.value || 'kor+eng';
+
+  if (statusEl) statusEl.textContent = '글자 인식 엔진 준비 중...';
+  if (pctEl) pctEl.textContent = '0%';
+  if (fillEl) fillEl.style.width = '0%';
+
+  try {
+    const Tess = await ensureTesseractLoaded();
+    const result = await Tess.recognize(imageSrc, lang, {
+      logger: m => {
+        if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+          const pct = Math.round(m.progress * 100);
+          if (pctEl) pctEl.textContent = `${pct}%`;
+          if (fillEl) fillEl.style.width = `${pct}%`;
+          if (statusEl) statusEl.textContent = '이미지에서 글자를 인식하는 중...';
+        }
+      }
+    });
+
+    const text = String(result?.data?.text || '').trim();
+    AppState.ocrState.lastText = text;
+    if (ta) ta.value = text;
+    if (pctEl) pctEl.textContent = '100%';
+    if (fillEl) fillEl.style.width = '100%';
+    if (statusEl) statusEl.textContent = text ? '글자 인식 완료! 내용을 확인·편집 후 적용하세요.' : '인식된 글자가 없습니다.';
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message || 'OCR 인식 중 오류가 발생했습니다.';
+  }
+}
+
+function applyOcrText(mode = 'replace') {
+  const ta = document.getElementById('ocrResultTextarea');
+  const text = String(ta?.value || '').trim();
+  if (!text) {
+    alert('적용할 텍스트가 없습니다.');
+    return;
+  }
+
+  let targetEl = null;
+  if (AppState.ocrState.target === 'q_answer') {
+    const id = `qAnsEditor_${CSS.escape(AppState.ocrState.targetPostId)}_${CSS.escape(AppState.ocrState.targetMember)}`;
+    targetEl = document.getElementById(id);
+  } else if (AppState.ocrState.target === 'comment') {
+    targetEl = document.getElementById(`cmtInput_${CSS.escape(AppState.ocrState.targetPostId)}`);
+  } else {
+    targetEl = document.getElementById('postContent');
+  }
+
+  if (targetEl) {
+    if (mode === 'append' && targetEl.value.trim()) {
+      targetEl.value = `${targetEl.value.trim()}\n${text}`;
+    } else {
+      targetEl.value = text;
+    }
+    targetEl.focus();
+  }
+  closeOcrModal();
+}
+
+window.openOcrModal = openOcrModal;
+window.closeOcrModal = closeOcrModal;
+window.handleOcrBackdropClick = handleOcrBackdropClick;
+window.onOcrImageFileSelected = onOcrImageFileSelected;
+window.onOcrImageDrop = onOcrImageDrop;
+window.rerunOcrIfReady = rerunOcrIfReady;
+window.applyOcrText = applyOcrText;
+
+/* ==========================================================================
+   즉석 음성 녹음 모달
+   ========================================================================== */
+
+function openVoiceRecorderModal(opts = {}) {
+  resetVoiceRecorderState();
+  AppState.recState.targetType = opts.targetType || 'post';
+  AppState.recState.targetPostId = opts.postId || '';
+  AppState.recState.targetMember = opts.memberName || '';
+  AppState.recState.slot = opts.slot || '';
+
+  const labelEl = document.getElementById('recTargetLabel');
+  if (labelEl) {
+    if (opts.targetType === 'q_answer') {
+      labelEl.textContent = `첨부 대상: ${opts.memberName} 면접 답변`;
+    } else if (opts.targetType === 'comment') {
+      labelEl.textContent = '첨부 대상: 댓글 첨부파일';
+    } else if (opts.slot) {
+      labelEl.textContent = `첨부 대상: 멤버 구분 (${opts.slot})`;
+    } else if (opts.postId) {
+      labelEl.textContent = '첨부 대상: 기존 게시물 추가 첨부';
+    } else {
+      labelEl.textContent = '첨부 대상: 새 스터디 피드';
+    }
+  }
+
+  const modal = document.getElementById('voiceRecorderModal');
+  if (modal) modal.style.display = 'flex';
+}
+
+function closeVoiceRecorderModal() {
+  stopVoiceStreamAndTimers();
+  const modal = document.getElementById('voiceRecorderModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function handleVoiceRecorderBackdropClick(event) {
+  if (event.target && event.target.id === 'voiceRecorderModal') {
+    closeVoiceRecorderModal();
+  }
+}
+
+function stopVoiceStreamAndTimers() {
+  if (AppState.recState.timerId) {
+    clearInterval(AppState.recState.timerId);
+    AppState.recState.timerId = null;
+  }
+  if (AppState.recState.rafId) {
+    cancelAnimationFrame(AppState.recState.rafId);
+    AppState.recState.rafId = null;
+  }
+  if (AppState.recState.audioStream) {
+    AppState.recState.audioStream.getTracks().forEach(t => t.stop());
+    AppState.recState.audioStream = null;
+  }
+  if (AppState.recState.audioCtx) {
+    try { AppState.recState.audioCtx.close(); } catch (_) {}
+    AppState.recState.audioCtx = null;
+  }
+  const meter = document.getElementById('recMeterFill');
+  if (meter) meter.style.width = '0%';
+}
+
+function resetVoiceRecorderState() {
+  stopVoiceStreamAndTimers();
+  AppState.recState.mediaRecorder = null;
+  AppState.recState.chunks = [];
+  AppState.recState.elapsedSec = 0;
+  AppState.recState.paused = false;
+  AppState.recState.recordedBlob = null;
+
+  const timerEl = document.getElementById('recTimerDisplay');
+  const badgeEl = document.getElementById('recStateBadge');
+  const resSec = document.getElementById('recResultSection');
+  const startBtn = document.getElementById('recStartBtn');
+  const pauseBtn = document.getElementById('recPauseBtn');
+  const stopBtn = document.getElementById('recStopBtn');
+
+  if (timerEl) timerEl.textContent = '00:00';
+  if (badgeEl) badgeEl.textContent = '녹음 준비 완료';
+  if (resSec) resSec.style.display = 'none';
+  if (startBtn) startBtn.disabled = false;
+  if (pauseBtn) { pauseBtn.disabled = true; pauseBtn.textContent = '일시정지'; }
+  if (stopBtn) stopBtn.disabled = true;
+}
+
+function formatSecMmSs(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+async function startVoiceRecording() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    AppState.recState.audioStream = stream;
+    AppState.recState.chunks = [];
+    AppState.recState.elapsedSec = 0;
+    AppState.recState.paused = false;
+
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+    AppState.recState.recordedMime = mimeType || 'audio/webm';
+
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    AppState.recState.mediaRecorder = recorder;
+
+    recorder.ondataavailable = e => {
+      if (e.data && e.data.size > 0) AppState.recState.chunks.push(e.data);
+    };
+
+    recorder.onstop = () => {
+      stopVoiceStreamAndTimers();
+      const blob = new Blob(AppState.recState.chunks, { type: AppState.recState.recordedMime });
+      AppState.recState.recordedBlob = blob;
+
+      const resSec = document.getElementById('recResultSection');
+      const playerWrap = document.getElementById('recPreviewPlayerWrap');
+      const nameInp = document.getElementById('recFileNameInput');
+      const badgeEl = document.getElementById('recStateBadge');
+
+      if (badgeEl) badgeEl.textContent = '녹음 완료 · 미리듣기 가능';
+      if (resSec) resSec.style.display = 'flex';
+      if (playerWrap) {
+        const url = URL.createObjectURL(blob);
+        playerWrap.innerHTML = `<audio controls src="${url}" style="width:100%;"></audio>`;
+      }
+      if (nameInp) {
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        nameInp.value = `스터디_녹음_${stamp}.webm`;
+      }
+    };
+
+    recorder.start(250);
+
+    // 오디오 레벨 미터
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      AppState.recState.audioCtx = ctx;
+      AppState.recState.analyser = analyser;
+      const dataArr = new Uint8Array(analyser.frequencyBinCount);
+
+      const tickMeter = () => {
+        if (!AppState.recState.analyser || AppState.recState.paused) return;
+        analyser.getByteFrequencyData(dataArr);
+        const avg = dataArr.reduce((a, b) => a + b, 0) / dataArr.length;
+        const pct = Math.min(100, Math.round((avg / 140) * 100));
+        const meter = document.getElementById('recMeterFill');
+        if (meter) meter.style.width = `${pct}%`;
+        AppState.recState.rafId = requestAnimationFrame(tickMeter);
+      };
+      AppState.recState.rafId = requestAnimationFrame(tickMeter);
+    } catch (_) {}
+
+    AppState.recState.timerId = setInterval(() => {
+      if (!AppState.recState.paused) {
+        AppState.recState.elapsedSec += 1;
+        const el = document.getElementById('recTimerDisplay');
+        if (el) el.textContent = formatSecMmSs(AppState.recState.elapsedSec);
+      }
+    }, 1000);
+
+    document.getElementById('recStartBtn').disabled = true;
+    document.getElementById('recPauseBtn').disabled = false;
+    document.getElementById('recStopBtn').disabled = false;
+    document.getElementById('recStateBadge').textContent = '● 녹음 진행 중...';
+  } catch (err) {
+    alert('마이크 권한을 허용해 주세요: ' + (err.message || err));
+  }
+}
+
+function togglePauseVoiceRecording() {
+  const rec = AppState.recState.mediaRecorder;
+  const pauseBtn = document.getElementById('recPauseBtn');
+  const badgeEl = document.getElementById('recStateBadge');
+  if (!rec) return;
+
+  if (!AppState.recState.paused && rec.state === 'recording') {
+    rec.pause();
+    AppState.recState.paused = true;
+    if (pauseBtn) pauseBtn.textContent = '재개';
+    if (badgeEl) badgeEl.textContent = '일시정지됨';
+  } else if (AppState.recState.paused && rec.state === 'paused') {
+    rec.resume();
+    AppState.recState.paused = false;
+    if (pauseBtn) pauseBtn.textContent = '일시정지';
+    if (badgeEl) badgeEl.textContent = '● 녹음 진행 중...';
+  }
+}
+
+function stopVoiceRecording() {
+  const rec = AppState.recState.mediaRecorder;
+  if (rec && (rec.state === 'recording' || rec.state === 'paused')) {
+    rec.stop();
+  }
+  document.getElementById('recStartBtn').disabled = false;
+  document.getElementById('recPauseBtn').disabled = true;
+  document.getElementById('recStopBtn').disabled = true;
+}
+
+async function confirmAttachVoiceRecording() {
+  const blob = AppState.recState.recordedBlob;
+  if (!blob) return;
+
+  let fileName = document.getElementById('recFileNameInput')?.value.trim() || 'voice_recording.webm';
+  if (!/\.(webm|mp3|wav|m4a|ogg)$/i.test(fileName)) {
+    fileName += '.webm';
+  }
+
+  const fileObj = new File([blob], fileName, { type: blob.type || 'audio/webm' });
+  const { targetType, targetPostId, targetMember, slot } = AppState.recState;
+
+  try {
+    if (targetType === 'post' && !targetPostId) {
+      if (slot) {
+        if (!AppState.memberSplitFiles[slot]) AppState.memberSplitFiles[slot] = [];
+        AppState.memberSplitFiles[slot].push({ file: fileObj, customName: fileName, slot });
+        window.renderMemberSplitSlots?.();
+      } else {
+        AppState.stagedPostFiles.push({ file: fileObj, customName: fileName, slot: '' });
+        window.renderStagedPostFiles?.();
+      }
+      closeVoiceRecorderModal();
+      return;
+    }
+
+    if (targetType === 'post' && targetPostId) {
+      const uploaded = await window.uploadStagedItemsToMybox?.([{ file: fileObj, customName: fileName, slot: slot || '' }], '음성녹음', false) || [];
+      const post = (AppState.posts || []).find(p => String(p.id) === String(targetPostId));
+      const merged = [...(post?.files || []), ...uploaded];
+      await window.callStudyApi('updatePostFiles', { postId: targetPostId, commentId: '', files: merged });
+      await window.refreshPostsOnly();
+      window.renderFeed?.();
+      window.renderFeedOnly?.();
+      renderQuestionsOnly();
+      closeVoiceRecorderModal();
+      return;
+    }
+
+    if (targetType === 'comment' && targetPostId) {
+      if (!AppState.commentStagedFiles[targetPostId]) AppState.commentStagedFiles[targetPostId] = [];
+      AppState.commentStagedFiles[targetPostId].push({ file: fileObj, customName: fileName });
+      window.renderCommentStagedChip?.(targetPostId);
+      closeVoiceRecorderModal();
+      return;
+    }
+
+    if (targetType === 'q_answer' && targetPostId && targetMember) {
+      const uploaded = await window.uploadStagedItemsToMybox?.([{ file: fileObj, customName: fileName, slot: targetMember }], '면접답변녹음', false) || [];
+      const editor = document.getElementById(`qAnsEditor_${CSS.escape(targetPostId)}_${CSS.escape(targetMember)}`);
+      const currentText = editor?.value.trim() || `${targetMember} 음성 답변 첨부`;
+      await window.callStudyApi('addComment', {
+        postId: targetPostId,
+        text: `[답변:${targetMember}] ${currentText}`,
+        isAnonymous: false,
+        isSecret: false,
+        files: uploaded
+      });
+      await window.refreshPostsOnly();
+      renderQuestionsOnly();
+      if (AppState.modalState.postId === targetPostId) {
+        renderQuestionAnswerModal();
+      }
+      closeVoiceRecorderModal();
+    }
+  } catch (err) {
+    alert(err.message || '녹음 파일 첨부에 실패했습니다.');
+  }
+}
+
+window.openVoiceRecorderModal = openVoiceRecorderModal;
+window.closeVoiceRecorderModal = closeVoiceRecorderModal;
+window.handleVoiceRecorderBackdropClick = handleVoiceRecorderBackdropClick;
+window.resetVoiceRecorderState = resetVoiceRecorderState;
+window.startVoiceRecording = startVoiceRecording;
+window.togglePauseVoiceRecording = togglePauseVoiceRecording;
+window.stopVoiceRecording = stopVoiceRecording;
+window.confirmAttachVoiceRecording = confirmAttachVoiceRecording;
+
+/* ==========================================================================
+   타이머 & 스톱워치 & 큰 화면 모달
+   ========================================================================== */
+
+function renderClockDisplay() {
+  const sec = AppState.clockState.mode === 'timer'
+    ? AppState.clockState.remainingSec
+    : AppState.clockState.elapsedSec;
+  const formatted = formatSecMmSs(sec);
+  const modeText = AppState.clockState.mode === 'timer' ? 'TIMER MODE' : 'STOPWATCH MODE';
+  const btnText = AppState.clockState.running ? '일시정지' : '시작';
+
+  ['clockDisplay', 'modalClockDisplay'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = formatted;
+  });
+  ['clockModeLabel', 'modalClockModeLabel'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = modeText;
+  });
+  ['clockStartBtn', 'modalClockStartBtn'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = btnText;
+  });
+
+  const lapEl = document.getElementById('lapList');
+  if (lapEl) {
+    lapEl.innerHTML = (AppState.clockState.laps || []).map((l, i) =>
+      `<div>랩 #${i + 1}: ${escapeHtml(l)}</div>`
+    ).join('');
+  }
+}
+
+function setClockMode(mode) {
+  pauseClock();
+  AppState.clockState.mode = mode === 'stopwatch' ? 'stopwatch' : 'timer';
+  const isTimer = AppState.clockState.mode === 'timer';
+  ['modeTimerBtn', 'modalModeTimerBtn'].forEach(id => document.getElementById(id)?.classList.toggle('is-active', isTimer));
+  ['modeStopwatchBtn', 'modalModeStopwatchBtn'].forEach(id => document.getElementById(id)?.classList.toggle('is-active', !isTimer));
+  renderClockDisplay();
+}
+
+function setTimerMinutes(mins) {
+  pauseClock();
+  AppState.clockState.mode = 'timer';
+  AppState.clockState.remainingSec = Math.max(1, Math.round(Number(mins) * 60));
+  ['modeTimerBtn', 'modalModeTimerBtn'].forEach(id => document.getElementById(id)?.classList.add('is-active'));
+  ['modeStopwatchBtn', 'modalModeStopwatchBtn'].forEach(id => document.getElementById(id)?.classList.remove('is-active'));
+  renderClockDisplay();
+}
+
+function pauseClock() {
+  AppState.clockState.running = false;
+  if (AppState.clockState.intervalId) {
+    clearInterval(AppState.clockState.intervalId);
+    AppState.clockState.intervalId = null;
+  }
+  renderClockDisplay();
+}
+
+function toggleClockRun() {
+  if (AppState.clockState.running) {
+    pauseClock();
+    return;
+  }
+  AppState.clockState.running = true;
+  AppState.clockState.lastTickMs = Date.now();
+  AppState.clockState.intervalId = setInterval(() => {
+    const now = Date.now();
+    const delta = Math.max(1, Math.round((now - AppState.clockState.lastTickMs) / 1000));
+    AppState.clockState.lastTickMs = now;
+
+    if (AppState.clockState.mode === 'timer') {
+      AppState.clockState.remainingSec = Math.max(0, AppState.clockState.remainingSec - delta);
+      if (AppState.clockState.remainingSec <= 0) {
+        pauseClock();
+        alert('설정한 시간이 종료되었습니다!');
+      }
+    } else {
+      AppState.clockState.elapsedSec += delta;
+    }
+    renderClockDisplay();
+  }, 250);
+  renderClockDisplay();
+}
+
+function resetClock() {
+  pauseClock();
+  if (AppState.clockState.mode === 'timer') {
+    AppState.clockState.remainingSec = 150;
+  } else {
+    AppState.clockState.elapsedSec = 0;
+  }
+  AppState.clockState.laps = [];
+  renderClockDisplay();
+}
+
+function recordLap() {
+  const sec = AppState.clockState.mode === 'timer'
+    ? AppState.clockState.remainingSec
+    : AppState.clockState.elapsedSec;
+  AppState.clockState.laps.push(formatSecMmSs(sec));
+  renderClockDisplay();
+}
+
+function openBigClockModal() {
+  const m = document.getElementById('bigClockModal');
+  if (m) m.style.display = 'flex';
+  renderClockDisplay();
+}
+
+function closeBigClockModal() {
+  const m = document.getElementById('bigClockModal');
+  if (m) m.style.display = 'none';
+}
+
+window.renderClockDisplay = renderClockDisplay;
+window.setClockMode = setClockMode;
+window.setTimerMinutes = setTimerMinutes;
+window.toggleClockRun = toggleClockRun;
+window.resetClock = resetClock;
+window.recordLap = recordLap;
+window.openBigClockModal = openBigClockModal;
+window.closeBigClockModal = closeBigClockModal;
