@@ -7,8 +7,8 @@
   const MYBOX_FOLDER_PATH = '/study';
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
   const API_TIMEOUT_MS = 25000;
-  const GET_SAFE_URL_LEN = 1400;
-  const TEXT_CHUNK_SIZE = 280;
+  const GET_SAFE_URL_LEN = 1350;
+  const TEXT_CHUNK_SIZE = 220;
 
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
@@ -189,11 +189,11 @@
     return chunks;
   }
 
-  function findChunkableField(merged) {
-    if (typeof merged.text === 'string' && merged.text.length > TEXT_CHUNK_SIZE) {
+  function findLongestStringField(merged) {
+    const skipKeys = new Set(['action', 'token', 'callback', '__chunkBatchId', '__chunkIndex', '__chunkTotal', '__chunkField']);
+    if (typeof merged.text === 'string' && merged.text.length > 0) {
       return 'text';
     }
-    const skipKeys = new Set(['action', 'token', 'callback', '__chunkBatchId', '__chunkIndex', '__chunkTotal', '__chunkField']);
     let bestKey = '';
     let bestLen = 0;
     Object.keys(merged).forEach((k) => {
@@ -204,12 +204,42 @@
         bestLen = v.length;
       }
     });
-    return bestLen > TEXT_CHUNK_SIZE ? bestKey : '';
+    return bestKey;
   }
 
-  async function sendSingleGetJsonp(merged, options = {}) {
+  async function sendChunkedGetJsonp(merged, fieldToSplit, chunkSize, options = {}) {
+    const chunks = splitTextIntoChunks(merged[fieldToSplit], chunkSize);
+    const batchId = `chk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const baseMeta = Object.assign({}, merged);
+    delete baseMeta[fieldToSplit];
+
+    let lastRes = { ok: false, error: '청크 전송 실패' };
+    for (let idx = 0; idx < chunks.length; idx++) {
+      const chunkPayload = Object.assign({}, baseMeta, {
+        __chunkBatchId: batchId,
+        __chunkIndex: idx,
+        __chunkTotal: chunks.length,
+        __chunkField: fieldToSplit,
+        [fieldToSplit]: chunks[idx]
+      });
+      lastRes = await sendSingleGetJsonp(chunkPayload, { silent: true }, Math.max(120, Math.floor(chunkSize * 0.75)));
+      if (!lastRes || !lastRes.ok) {
+        const errText = (lastRes && lastRes.error) || `청크 전송 중 오류가 발생했습니다. (${idx + 1}/${chunks.length})`;
+        if (!options.silent) showNotice(errText, 'error');
+        return { ok: false, error: errText };
+      }
+    }
+    return lastRes;
+  }
+
+  async function sendSingleGetJsonp(merged, options = {}, currentChunkSize = TEXT_CHUNK_SIZE) {
     const queryString = buildGetQueryString(merged);
     if (queryString.length > GET_SAFE_URL_LEN) {
+      const fieldToSplit = findLongestStringField(merged);
+      if (fieldToSplit && typeof merged[fieldToSplit] === 'string' && merged[fieldToSplit].length > 1) {
+        const nextSize = Math.max(80, currentChunkSize);
+        return sendChunkedGetJsonp(merged, fieldToSplit, nextSize, options);
+      }
       const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${queryString.length}자)`;
       if (!options.silent) showNotice(msg, 'error');
       return { ok: false, error: msg };
@@ -234,33 +264,10 @@
     );
 
     const initialQuery = buildGetQueryString(merged);
-    const chunkField = method !== 'POST' ? findChunkableField(merged) : '';
-
-    if (method !== 'POST' && (initialQuery.length > GET_SAFE_URL_LEN || chunkField)) {
-      const fieldToSplit = chunkField || (typeof merged.text === 'string' ? 'text' : '');
+    if (method !== 'POST' && initialQuery.length > GET_SAFE_URL_LEN) {
+      const fieldToSplit = findLongestStringField(merged);
       if (fieldToSplit && typeof merged[fieldToSplit] === 'string') {
-        const chunks = splitTextIntoChunks(merged[fieldToSplit], TEXT_CHUNK_SIZE);
-        const batchId = `chk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const baseMeta = Object.assign({}, merged);
-        delete baseMeta[fieldToSplit];
-
-        let lastRes = { ok: false, error: '청크 전송 실패' };
-        for (let idx = 0; idx < chunks.length; idx++) {
-          const chunkPayload = Object.assign({}, baseMeta, {
-            __chunkBatchId: batchId,
-            __chunkIndex: idx,
-            __chunkTotal: chunks.length,
-            __chunkField: fieldToSplit,
-            [fieldToSplit]: chunks[idx]
-          });
-          lastRes = await sendSingleGetJsonp(chunkPayload, { silent: true });
-          if (!lastRes || !lastRes.ok) {
-            const errText = (lastRes && lastRes.error) || `청크 전송 중 오류가 발생했습니다. (${idx + 1}/${chunks.length})`;
-            if (!options.silent) showNotice(errText, 'error');
-            return { ok: false, error: errText };
-          }
-        }
-        return lastRes;
+        return sendChunkedGetJsonp(merged, fieldToSplit, TEXT_CHUNK_SIZE, options);
       }
     }
 
