@@ -187,9 +187,9 @@
     );
 
     const queryString = buildGetQueryString(merged);
-    const effectiveMethod = (method === 'POST' || queryString.length > GET_MAX_QUERY_LEN)
-      ? 'POST'
-      : 'GET';
+    const effectiveMethod = options.forceGet
+      ? 'GET'
+      : ((method === 'POST' || queryString.length > GET_MAX_QUERY_LEN) ? 'POST' : 'GET');
 
     if (effectiveMethod === 'GET') {
       const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
@@ -208,6 +208,7 @@
     try {
       const res = await fetch(GAS_WEBAPP_URL, {
         method: 'POST',
+        mode: 'cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(merged),
         redirect: 'follow',
@@ -222,7 +223,7 @@
       const isAbort = err && err.name === 'AbortError';
       const errMsg = isAbort
         ? '서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.'
-        : `네트워크 요청 실패: ${err && err.message ? err.message : String(err)}`;
+        : 'Apps Script POST 요청이 차단되었거나 네트워크 오류가 발생했습니다.';
       if (!options.silent) {
         showNotice(errMsg, 'error');
       }
@@ -380,7 +381,7 @@
 
   async function updateComment(commentUpdatePayload) {
     broadcastSync('posts');
-    return callGasApi('updateComment', commentUpdatePayload, 'GET');
+    return callGasApi('updateComment', commentUpdatePayload, 'GET', { forceGet: true });
   }
 
   async function deletePost(postId) {
