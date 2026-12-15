@@ -1,6 +1,6 @@
 /* ==========================================================================
    study-app-feed.js
-- 피드 및 피드 모아보기 렌더링, 게시물 작성/수정/삭제
+- 피드 및 피드 모아보기 렌더링, 게시물 작성/인라인 수정/삭제
 - 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
 - 댓글 및 @멘션, 작성자별 개인 메모 및 개인별 임시 메모
    ========================================================================== */
@@ -263,7 +263,7 @@ window.readFileAsBase64 = readFileAsBase64;
 window.uploadStagedItemsToMybox = uploadStagedItemsToMybox;
 
 /* ==========================================================================
-   게시물 작성 / 수정 / 삭제
+   게시물 작성 / 인라인 수정 / 삭제
    ========================================================================== */
 
 async function handleCreatePost(event) {
@@ -334,74 +334,105 @@ async function handleCreatePost(event) {
   }
 }
 
-async function editPostById(postId) {
+function rerenderActivePostViews() {
+  window.renderCalendar?.();
+  renderFeed();
+  renderFeedOnly();
+  window.renderQuestionsOnly?.();
+  window.renderMyFeedback?.();
+}
+
+function editPostById(postId) {
+  const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
+  if (!post) return;
+  AppState.editingPostId = String(post.id);
+  rerenderActivePostViews();
+}
+
+function cancelEditPostById() {
+  AppState.editingPostId = null;
+  rerenderActivePostViews();
+}
+
+async function submitInlinePostEdit(postId) {
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   if (!post) return;
 
-  const nextTitle = prompt('제목을 수정하세요:', post.title || '');
-  if (nextTitle === null) return;
-  const nextContent = prompt('내용을 수정하세요:', post.content || '');
-  if (nextContent === null) return;
+  const safeId = CSS.escape(String(post.id));
+  const titleEl = document.getElementById(`editPostTitle_${safeId}`);
+  const contentEl = document.getElementById(`editPostContent_${safeId}`);
+  const roundEl = document.getElementById(`editPostRound_${safeId}`);
+  const schSelEl = document.getElementById(`editPostSch_${safeId}`);
 
-  const nextRound = prompt(
-    `회차를 입력하세요 (현재: ${post.sessionRound || '없음'}, 예: 1회차, 2회차 또는 빈칸):`,
-    post.sessionRound || ''
-  );
-  if (nextRound === null) return;
+  const nextTitle = (titleEl?.value ?? post.title ?? '').trim() || post.title;
+  const nextContent = (contentEl?.value ?? post.content ?? '').trim() || post.content;
+  const nextRound = (roundEl?.value ?? post.sessionRound ?? '').trim();
 
-  const schOptions = window.getAllScheduleOptions?.() || [];
-  let nextScheduleId = post.scheduleId || '';
-  let nextScheduleDate = post.scheduleDate || '';
-
-  if (schOptions.length) {
-    const menuText = schOptions.map((o, idx) => `${idx + 1}. ${o.label}`).join('\n');
-    const pickedSch = prompt(
-      `연결할 스터디 일정 번호를 입력하세요 (연결 해제하려면 0, 현재 유지하려면 Enter):\n\n${menuText}`
-    );
-    if (pickedSch !== null && pickedSch.trim() !== '') {
-      const num = Number(pickedSch.trim());
-      if (num === 0) {
-        nextScheduleId = '';
-        nextScheduleDate = '';
-      } else if (num >= 1 && num <= schOptions.length) {
-        const chosen = schOptions[num - 1];
-        nextScheduleId = chosen.id;
-        nextScheduleDate = chosen.date;
-      }
-    }
+  const chosenSchId = schSelEl?.value || '';
+  let nextScheduleId = '';
+  let nextScheduleDate = '';
+  if (chosenSchId) {
+    const schObj = (AppState.schedules || []).find(s => String(s.id) === String(chosenSchId));
+    nextScheduleId = chosenSchId;
+    nextScheduleDate = schObj?.date || post.scheduleDate || '';
   }
 
   try {
     await window.callStudyApi('updatePost', {
       postId: post.id,
-      title: nextTitle.trim() || post.title,
-      content: nextContent.trim() || post.content,
-      sessionRound: nextRound.trim(),
+      title: nextTitle,
+      content: nextContent,
+      sessionRound: nextRound,
       scheduleId: nextScheduleId,
       scheduleDate: nextScheduleDate
     });
 
+    AppState.editingPostId = null;
     await window.refreshPostsOnly();
-    window.renderCalendar?.();
-    renderFeed();
-    renderFeedOnly();
-    window.renderQuestionsOnly?.();
-    window.renderMyFeedback?.();
+    rerenderActivePostViews();
   } catch (err) {
     alert(err.message || '게시물 수정에 실패했습니다.');
   }
+}
+
+function buildInlinePostEditorHtml(post) {
+  const safeId = CSS.escape(String(post.id));
+  const schOptions = window.getAllScheduleOptions?.() || [];
+  const schSelectHtml = `
+    <select id="editPostSch_${safeId}" style="font-size:0.78rem; padding:5px 8px;">
+      <option value="">연결 일정 없음</option>
+      ${schOptions.map(o => `
+        <option value="${escapeHtml(o.id)}" ${String(post.scheduleId || '') === String(o.id) ? 'selected' : ''}>${escapeHtml(o.label)}</option>
+      `).join('')}
+    </select>
+  `;
+
+  return `
+    <div style="margin-top:8px; padding:10px; background:#fff9db; border:2px solid var(--black); display:flex; flex-direction:column; gap:8px;">
+      <div style="font-size:0.78rem; font-weight:900;">게시물 인라인 수정</div>
+      <input type="text" id="editPostTitle_${safeId}" value="${escapeHtml(post.title || '')}" placeholder="제목 입력" style="font-size:0.84rem; padding:6px 8px;">
+      <textarea id="editPostContent_${safeId}" rows="4" placeholder="내용 입력" style="font-size:0.82rem; padding:6px 8px;">${escapeHtml(post.content || '')}</textarea>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input type="text" id="editPostRound_${safeId}" value="${escapeHtml(post.sessionRound || '')}" placeholder="회차 (예: 1회차)" style="width:130px; font-size:0.78rem; padding:5px 8px;">
+        ${schSelectHtml}
+      </div>
+      <div class="row-actions" style="gap:6px; justify-content:flex-end;">
+        <button type="button" class="btn sm green" style="padding:4px 10px; font-size:0.75rem;" onclick="submitInlinePostEdit('${escapeHtml(post.id)}')">수정 저장</button>
+        <button type="button" class="btn sm" style="padding:4px 10px; font-size:0.75rem;" onclick="cancelEditPostById()">취소</button>
+      </div>
+    </div>
+  `;
 }
 
 async function deletePostById(postId) {
   if (!confirm('이 게시물을 삭제하시겠습니까? 연결된 댓글도 함께 삭제됩니다.')) return;
   try {
     await window.callStudyApi('deletePost', { postId });
+    if (String(AppState.editingPostId) === String(postId)) {
+      AppState.editingPostId = null;
+    }
     await window.refreshPostsOnly();
-    window.renderCalendar?.();
-    renderFeed();
-    renderFeedOnly();
-    window.renderQuestionsOnly?.();
-    window.renderMyFeedback?.();
+    rerenderActivePostViews();
   } catch (err) {
     alert(err.message || '게시물 삭제에 실패했습니다.');
   }
@@ -409,6 +440,9 @@ async function deletePostById(postId) {
 
 window.handleCreatePost = handleCreatePost;
 window.editPostById = editPostById;
+window.cancelEditPostById = cancelEditPostById;
+window.submitInlinePostEdit = submitInlinePostEdit;
+window.buildInlinePostEditorHtml = buildInlinePostEditorHtml;
 window.deletePostById = deletePostById;
 
 /* ==========================================================================
@@ -775,6 +809,7 @@ function buildStandardPostCardHtml(post, options = {}) {
   const authorDisplay = post.isAnonymous ? '익명' : (post.author || post.authorId || '스터디원');
   const meId = AppState.session?.userId || '';
   const isOwnerOrAdmin = AppState.session?.role === 'admin' || (meId && post.authorId === meId);
+  const isEditingThisPost = String(AppState.editingPostId || '') === String(post.id);
 
   const catClass = category === '질문' ? 'question' : (category === '스터디' ? 'study' : '');
   const roundPill = post.sessionRound ? `<span class="pill round">${escapeHtml(post.sessionRound)}</span>` : '';
@@ -846,6 +881,13 @@ function buildStandardPostCardHtml(post, options = {}) {
     </div>
   ` : `<div class="comments-box">${commentsHtml || '<span style="font-size:0.76rem; color:#666; font-weight:700;">댓글 없음</span>'}</div>`;
 
+  const postBodyOrEditorHtml = isEditingThisPost
+    ? buildInlinePostEditorHtml(post)
+    : `
+      <div class="post-title">${escapeHtml(post.title || '')}</div>
+      <div class="post-body">${formatMentionTextHtml(post.content || '')}</div>
+    `;
+
   return `
     <article class="post-card" data-post-card-id="${escapeHtml(post.id)}">
       <div class="post-top">
@@ -865,8 +907,7 @@ function buildStandardPostCardHtml(post, options = {}) {
           </div>
         ` : ''}
       </div>
-      <div class="post-title">${escapeHtml(post.title || '')}</div>
-      <div class="post-body">${formatMentionTextHtml(post.content || '')}</div>
+      ${postBodyOrEditorHtml}
       ${renderAttachedFilesHtml(post.files || [], post.id, '', false)}
       ${memberFourBoxFallbackHtml}
       ${appendAndCommentHtml}
