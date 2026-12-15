@@ -4,6 +4,7 @@
   const AUTH_STORAGE_KEY = 'libteacher_study_session_v2';
   const MYBOX_INDEX_DATA_KEY = 'mybox_files_index';
   const LOCAL_CACHE_PREFIX = 'libteacher_cache_v2_';
+  const VIEW_STATE_STORAGE_KEY = 'libteacher_study_view_state_v2';
   const MYBOX_FOLDER_PATH = '/study';
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
   const API_TIMEOUT_MS = 25000;
@@ -16,6 +17,7 @@
 
   let activeLoadingToast = null;
   let lastSyncLabel = '대기 중';
+  let __scrollSaveTimer = null;
 
   function getSession() {
     try {
@@ -97,6 +99,85 @@
       localStorage.setItem(`${LOCAL_CACHE_PREFIX}${key}`, JSON.stringify(value));
     } catch (_) {}
   }
+
+  /* ==================== 화면 상태(분류 · 스크롤 위치) 저장/복원 ==================== */
+  function getCurrentPageKey() {
+    return (window.location.pathname || 'default').split('/').pop() || 'default';
+  }
+
+  function saveViewState(patch = {}) {
+    try {
+      const raw = localStorage.getItem(VIEW_STATE_STORAGE_KEY);
+      const allStates = raw ? JSON.parse(raw) : {};
+      const pageKey = getCurrentPageKey();
+      const prev = (allStates && typeof allStates === 'object' && allStates[pageKey]) ? allStates[pageKey] : {};
+      allStates[pageKey] = Object.assign({}, prev, patch, {
+        updatedAt: Date.now()
+      });
+      localStorage.setItem(VIEW_STATE_STORAGE_KEY, JSON.stringify(allStates));
+      return allStates[pageKey];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function getSavedViewState() {
+    try {
+      const raw = localStorage.getItem(VIEW_STATE_STORAGE_KEY);
+      if (!raw) return null;
+      const allStates = JSON.parse(raw);
+      const pageKey = getCurrentPageKey();
+      if (allStates && typeof allStates === 'object' && allStates[pageKey]) {
+        return allStates[pageKey];
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveCurrentScrollPosition() {
+    saveViewState({
+      scrollX: Math.round(window.scrollX || window.pageXOffset || 0),
+      scrollY: Math.round(window.scrollY || window.pageYOffset || 0)
+    });
+  }
+
+  function restoreSavedScrollPosition(maxAttempts = 15) {
+    const state = getSavedViewState();
+    if (!state) return;
+    const targetX = Number(state.scrollX || 0);
+    const targetY = Number(state.scrollY || 0);
+    if (targetX <= 0 && targetY <= 0) return;
+
+    let attempts = 0;
+    const tryScroll = () => {
+      attempts += 1;
+      window.scrollTo({ left: targetX, top: targetY, behavior: 'auto' });
+      const currentY = window.scrollY || window.pageYOffset || 0;
+      const maxScrollableY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const reachedOrClamped = Math.abs(currentY - targetY) < 24 || (maxScrollableY < targetY && Math.abs(currentY - maxScrollableY) < 24);
+      if (reachedOrClamped || attempts >= maxAttempts) return;
+      setTimeout(tryScroll, 120);
+    };
+
+    requestAnimationFrame(() => {
+      setTimeout(tryScroll, 100);
+    });
+  }
+
+  window.addEventListener('scroll', () => {
+    if (__scrollSaveTimer) clearTimeout(__scrollSaveTimer);
+    __scrollSaveTimer = setTimeout(saveCurrentScrollPosition, 120);
+  }, { passive: true });
+
+  window.addEventListener('beforeunload', () => {
+    saveCurrentScrollPosition();
+  });
+
+  window.addEventListener('DOMContentLoaded', () => {
+    restoreSavedScrollPosition();
+  });
 
   async function parseResponseJson(res) {
     const rawText = await res.text();
@@ -207,19 +288,6 @@
     return bestKey;
   }
 
-  function shouldRetryWithChunks(res, queryLen) {
-    if (!res || !res.ok) {
-      const err = String((res && res.error) || '');
-      if (
-        queryLen > GET_SAFE_URL_LEN ||
-        /한도|길이|초과|청크|chunk|만료|누락/i.test(err)
-      ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   async function sendChunkedGetJsonp(merged, options = {}, chunkSize = TEXT_CHUNK_SIZE) {
     const fieldToSplit = findLongestStringField(merged);
     if (!fieldToSplit || typeof merged[fieldToSplit] !== 'string' || merged[fieldToSplit].length <= 1) {
@@ -262,21 +330,21 @@
     return lastRes;
   }
 
-async function sendSingleGetJsonp(merged, options = {}) {
+  async function sendSingleGetJsonp(merged, options = {}) {
     const queryString = buildGetQueryString(merged);
     const hasChunkMeta = Boolean(merged && merged.__chunkBatchId);
     const longField = !hasChunkMeta ? findLongestStringField(merged) : '';
-    const longFieldLen = longField ? String(merged[longField] || '').length : 0;
 
-    // 1. 길이가 안전 한도 이내이고, 긴 문자열 필드가 없으면 기본 GET(JSONP) 1회 전송
-    if (queryString.length <= GET_SAFE_URL_LEN && longFieldLen <= TEXT_CHUNK_SIZE) {
+    // 1. 기본 방식: 길이가 한도 이내면 먼저 통째로 1회 전송
+    if (queryString.length <= GET_SAFE_URL_LEN) {
       const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
       const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
       if (jsonpRes && jsonpRes.ok) {
         return jsonpRes;
       }
-      if (!hasChunkMeta && longField && longFieldLen > 1) {
-        return sendChunkedGetJsonp(merged, { silent: true }, TEXT_CHUNK_SIZE);
+      // 통째 전송 실패 시 길이가 길거나 특정 에러일 때만 청크 분할 재시도
+      if (!hasChunkMeta && longField && String(merged[longField] || '').length > TEXT_CHUNK_SIZE) {
+        return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
       }
       if (!options.silent) {
         showNotice((jsonpRes && jsonpRes.error) || '요청 처리에 실패했습니다.', 'error');
@@ -284,18 +352,16 @@ async function sendSingleGetJsonp(merged, options = {}) {
       return jsonpRes;
     }
 
-    // 2. 긴 문자열이 있거나 URL 길이가 길면 청크로 분할 전송
-    if (!hasChunkMeta && longField && longFieldLen > 1) {
+    // 2. 길이가 한도를 초과할 때만 청크 분할 전송
+    if (!hasChunkMeta && longField && String(merged[longField] || '').length > 1) {
       return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
     }
 
-    const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
-    const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
-    if ((!jsonpRes || !jsonpRes.ok) && !options.silent) {
-      showNotice((jsonpRes && jsonpRes.error) || '요청 처리에 실패했습니다.', 'error');
-    }
-    return jsonpRes;
+    const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${queryString.length}자)`;
+    if (!options.silent) showNotice(msg, 'error');
+    return { ok: false, error: msg };
   }
+
   async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
     if (!isGasConfigured()) {
       return { ok: false, error: 'common.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
@@ -329,17 +395,11 @@ async function sendSingleGetJsonp(merged, options = {}) {
       if (parsed && parsed.ok) {
         return parsed;
       }
-      if (findLongestStringField(merged)) {
-        return sendChunkedGetJsonp(merged, { silent: true }, TEXT_CHUNK_SIZE);
-      }
       if (!options.silent) {
         showNotice((parsed && parsed.error) || '요청 처리에 실패했습니다.', 'error');
       }
       return parsed;
     } catch (err) {
-      if (findLongestStringField(merged)) {
-        return sendChunkedGetJsonp(merged, { silent: true }, TEXT_CHUNK_SIZE);
-      }
       const isAbort = err && err.name === 'AbortError';
       const errMsg = isAbort
         ? '서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.'
@@ -458,8 +518,10 @@ async function sendSingleGetJsonp(merged, options = {}) {
     if (res && res.ok) {
       const list = Array.isArray(res.posts) ? res.posts : (Array.isArray(res.items) ? res.items : []);
       writeCache(cacheKey, list);
+      restoreSavedScrollPosition();
       return Object.assign({}, res, { posts: list });
     }
+    restoreSavedScrollPosition();
     return { ok: true, posts: Array.isArray(cachedPosts) ? cachedPosts : [], fromCache: true };
   }
 
@@ -557,6 +619,7 @@ async function sendSingleGetJsonp(merged, options = {}) {
       ]);
       hidePageLoadingOverlay();
     }
+    restoreSavedScrollPosition();
     broadcastSync('all');
     showNotice('동기화가 완료되었습니다.', 'success');
   }
@@ -862,6 +925,10 @@ async function sendSingleGetJsonp(merged, options = {}) {
     changeMyPassword,
     loadUserDataKey,
     saveUserDataKey,
+    saveViewState,
+    getSavedViewState,
+    saveCurrentScrollPosition,
+    restoreSavedScrollPosition,
     listPosts,
     createPost,
     updatePostFiles,
