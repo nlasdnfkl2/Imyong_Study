@@ -154,6 +154,9 @@ function getEffectiveQuestionDate(post) {
 }
 
 /* 현재 날짜(getTodayKstDateStr()) 기준 질문 분류 */
+/* 현재 날짜(getTodayKstDateStr()) 기준 질문 분류
+   - qDate < today: 지난 질문 (past)
+   - qDate >= today 또는 일정 미지정: 답할 질문 (current) */
 function classifyQuestionByDate(post) {
   const today = getTodayKstDateStr();
   const qDate = getEffectiveQuestionDate(post);
@@ -163,8 +166,7 @@ function classifyQuestionByDate(post) {
   }
   const cmp = compareIsoDate(qDate, today);
   if (cmp < 0) return 'past';
-  if (cmp === 0) return 'current';
-  return 'upcoming';
+  return 'current';
 }
 
 function getUnansweredQuestions(mode = 'mine') {
