@@ -6,6 +6,7 @@
    ========================================================================== */
 
 const MYBOX_FOLDER_DEFAULT = '/study';
+const PERSONAL_MEMOS_DATA_KEY = 'personal_memos_v1';
 
 function syncValueAfterPaste(event, targetEl, onSynced) {
   if (!targetEl) return;
@@ -862,11 +863,13 @@ function buildStandardPostCardHtml(post, options = {}) {
       <div class="q-members-header"><span>스터디원 4인 답변</span></div>
       <div class="q-members-grid">
         ${STUDY_MEMBERS.map(member => {
-          const editorId = `qAnsEditor_${CSS.escape(String(post.id))}_${CSS.escape(member)}`;
+          const editorId = typeof window.getQuestionEditorId === 'function'
+            ? window.getQuestionEditorId(post.id, member)
+            : `qAnsEditor_${CSS.escape(String(post.id))}_${CSS.escape(member)}`;
           return `
             <div class="q-member-card">
               <div class="q-member-head"><span class="pill">${escapeHtml(member)}</span></div>
-              <textarea id="${editorId}" rows="2" onpaste="syncValueAfterPaste(event, this)" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;"></textarea>
+              <textarea id="${escapeHtml(editorId)}" data-q-post-id="${escapeHtml(String(post.id))}" data-q-member="${escapeHtml(member)}" rows="2" onpaste="syncValueAfterPaste(event, this)" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;"></textarea>
               <button type="button" class="btn sm green" onclick="window.saveMemberQuestionAnswer?.('${escapeHtml(String(post.id))}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
             </div>
           `;
@@ -990,14 +993,18 @@ function getActiveMemoOwnerId() {
   return String(s.userId || s.name || '').trim();
 }
 
-function writeScopedMemoCache(ownerId) {
+function getScopedMemoCacheKey(ownerId) {
+  if (typeof window.getScopedCacheKeys === 'function') {
+    return window.getScopedCacheKeys().memosKey;
+  }
+  return `personal_memos_v1__${ownerId}`;
+}
+
+function writeScopedMemoCache(ownerId, bundle) {
   if (!ownerId) return;
+  const cacheKey = getScopedMemoCacheKey(ownerId);
   try {
-    localStorage.setItem(`personal_memos_v1__${ownerId}`, JSON.stringify({
-      ownerId,
-      memos: AppState.memos || [],
-      tempMemos: AppState.tempMemos || []
-    }));
+    localStorage.setItem(cacheKey, JSON.stringify(bundle));
   } catch (_) {}
 }
 
@@ -1030,18 +1037,27 @@ async function persistPersonalMemos() {
   AppState.memos = ownedMemos;
   AppState.tempMemos = ownedTempMemos;
 
-  writeScopedMemoCache(ownerId);
+  const bundle = {
+    ownerId,
+    memos: ownedMemos,
+    tempMemos: ownedTempMemos
+  };
+  writeScopedMemoCache(ownerId, bundle);
+
+  const hub = window.ImyongHub;
+  if (hub && typeof hub.saveUserDataKey === 'function') {
+    await hub.saveUserDataKey(PERSONAL_MEMOS_DATA_KEY, bundle);
+    return;
+  }
 
   await window.callStudyApi('saveUserData', {
-    dataKey: 'personal_memos_v1',
+    dataKey: PERSONAL_MEMOS_DATA_KEY,
     ownerUserId: ownerId,
-    data: {
-      ownerId,
-      memos: ownedMemos,
-      tempMemos: ownedTempMemos
-    }
+    data: bundle
   });
 }
+
+window.persistPersonalMemos = persistPersonalMemos;
 
 async function handleAddMemo(event) {
   event.preventDefault();
@@ -1083,6 +1099,9 @@ async function deleteMemo(memoId) {
   if (!ownerId) return;
 
   AppState.memos = getOwnedMemosOnly().filter(m => m.id !== memoId);
+  if (AppState.editingMemoState?.kind === 'memo' && String(AppState.editingMemoState.idOrIndex) === String(memoId)) {
+    AppState.editingMemoState = { kind: null, idOrIndex: null };
+  }
   renderMemos();
   window.renderQuestionModalSidePanels?.();
   try {
@@ -1100,16 +1119,20 @@ function renderMemos() {
     listEl.innerHTML = '<div style="font-size:0.78rem; font-weight:700; color:#666;">저장된 개인 메모가 없습니다.</div>';
     return;
   }
-  listEl.innerHTML = list.map(m => `
-    <div class="memo-item">
+  listEl.innerHTML = list.map((m, idx) => `
+    <div class="memo-item" data-memo-id="${escapeHtml(m.id)}" data-memo-index="${idx}">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
         <strong style="font-size:0.86rem;">${escapeHtml(m.title)}</strong>
-        <button type="button" class="btn sm red" style="padding:2px 6px; font-size:0.7rem;" onclick="deleteMemo('${escapeHtml(m.id)}')">삭제</button>
+        <div class="row-actions" style="gap:4px;">
+          <button type="button" class="btn sm js-edit-memo-btn" data-edit-memo-id="${escapeHtml(m.id)}" data-memo-index="${idx}" style="padding:2px 6px; font-size:0.7rem;" onclick="window.startEditMemo?.('memo', '${escapeHtml(m.id)}')">수정</button>
+          <button type="button" class="btn sm red" style="padding:2px 6px; font-size:0.7rem;" onclick="deleteMemo('${escapeHtml(m.id)}')">삭제</button>
+        </div>
       </div>
       <div style="font-size:0.8rem; font-weight:600; white-space:pre-line;">${escapeHtml(m.body)}</div>
       <span style="font-size:0.7rem; color:#666; font-weight:700;">${escapeHtml(m.createdAt || '')}</span>
     </div>
   `).join('');
+  window.renderMemoEditEditors?.();
 }
 
 async function handleAddTempMemo(event) {
@@ -1147,6 +1170,9 @@ async function deleteTempMemo(id) {
   if (!ownerId) return;
 
   AppState.tempMemos = getOwnedTempMemosOnly().filter(t => t.id !== id);
+  if (AppState.editingMemoState?.kind === 'temp' && String(AppState.editingMemoState.idOrIndex) === String(id)) {
+    AppState.editingMemoState = { kind: null, idOrIndex: null };
+  }
   renderTempMemos();
   window.renderQuestionModalSidePanels?.();
   try {
@@ -1162,6 +1188,9 @@ async function clearAllTempMemos() {
   if (!owned.length) return;
   if (!confirm('임시 메모를 모두 비우시겠습니까?')) return;
   AppState.tempMemos = [];
+  if (AppState.editingMemoState?.kind === 'temp') {
+    AppState.editingMemoState = { kind: null, idOrIndex: null };
+  }
   renderTempMemos();
   window.renderQuestionModalSidePanels?.();
   try {
@@ -1177,15 +1206,19 @@ function renderTempMemos() {
     listEl.innerHTML = '<div style="font-size:0.76rem; font-weight:700; color:#666;">임시 메모가 비어 있습니다.</div>';
     return;
   }
-  listEl.innerHTML = list.map(t => `
-    <div class="temp-memo-box">
+  listEl.innerHTML = list.map((t, idx) => `
+    <div class="temp-memo-box" data-memo-id="${escapeHtml(t.id)}" data-memo-index="${idx}">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
         <span style="font-size:0.8rem; font-weight:700; white-space:pre-line;">${escapeHtml(t.text)}</span>
-        <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.68rem;" onclick="deleteTempMemo('${escapeHtml(t.id)}')">×</button>
+        <div class="row-actions" style="gap:4px;">
+          <button type="button" class="btn sm js-edit-temp-memo-btn" data-edit-temp-memo-id="${escapeHtml(t.id)}" data-memo-index="${idx}" style="padding:1px 6px; font-size:0.68rem;" onclick="window.startEditMemo?.('temp', '${escapeHtml(t.id)}')">수정</button>
+          <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.68rem;" onclick="deleteTempMemo('${escapeHtml(t.id)}')">×</button>
+        </div>
       </div>
       <span style="font-size:0.69rem; color:#666; font-weight:700;">${escapeHtml(t.createdAt || '')}</span>
     </div>
   `).join('');
+  window.renderMemoEditEditors?.();
 }
 
 window.handleAddMemo = handleAddMemo;
