@@ -2,9 +2,9 @@
    study-app-core.js
 - 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
 - 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 질문-일정 하위 연결 관리
-- 질문 상태 분류 (답할 질문 / 지난 질문 / 예정된 질문)
+- 질문 상태 분류 (답할 질문 / 예정된 질문 / 지난 질문)
 - 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분)
-- 타이머 버튼 스크롤 추종 & 세로로 긴 화면 상단 얇은 바(타이머 / 메모)
+- 우측 메모 동행 '바로 사용 가능한 미니 타이머' & 세로 화면 상단 얇은 바(타이머 / 메모)
 - 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
    ========================================================================== */
 
@@ -266,7 +266,7 @@ function autoExpandTextarea(el) {
   const minRows = Math.max(2, Number(el.dataset.minRows || el.rows || 3));
   const minHeight = Math.round(minRows * lineHeight + chromeHeight);
 
-  // 여백 1줄 + 조금 더 남는 여유 공간(0.35줄)
+  // 마지막 줄 + 여백 1줄 + 조금 더 남는 여유 공간(0.35줄)
   const extraBuffer = Math.round(lineHeight * 1.35);
 
   el.style.height = 'auto';
@@ -575,10 +575,10 @@ function syncScheduleDateFromSelect() {
 }
 
 /* ==========================================================================
-   질문 상태 분류 유틸 (답할 질문 / 지난 질문 / 예정된 질문)
-   - 답할 질문 ('answerable'): 기간 전날까지 (today < targetDate)
-   - 지난 질문 ('past'): 기간 당일~ (today >= targetDate)
-   - 예정된 질문 ('scheduled'): 미배정되었거나, 연결된 스터디와 현재 사이에 스터디가 하나 이상 있음
+   질문 상태 분류 유틸
+   - 답할 질문 ('answerable'): 연결된 스터디 날짜 전날까지 (todayStr < targetDate)
+   - 예정된 질문 ('scheduled'): 연결된 스터디와 현재 사이에 스터디가 하나 이상 껴있거나 일정 연결 안 됨
+   - 지난 질문 ('past'): 스터디 날짜 당일 포함 날짜 이후 (todayStr >= targetDate)
    ========================================================================== */
 
 function getLinkedScheduleIdForQuestion(question) {
@@ -598,17 +598,21 @@ function getLinkedScheduleIdForQuestion(question) {
 }
 
 function resolveQuestionTargetDate(question) {
+  const schId = getLinkedScheduleIdForQuestion(question);
+  if (schId) {
+    const sch = (AppState.schedules || []).find(s => String(s.id) === schId);
+    const schDate = String(sch?.date || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(schDate)) {
+      return schDate;
+    }
+  }
+
   const directDate = String(question?.scheduleDate || '').trim().slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(directDate)) {
     return directDate;
   }
 
-  const schId = getLinkedScheduleIdForQuestion(question);
-  if (!schId) return '';
-
-  const sch = (AppState.schedules || []).find(s => String(s.id) === schId);
-  const schDate = String(sch?.date || '').trim().slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(schDate) ? schDate : '';
+  return '';
 }
 
 function hasStudyBetweenDates(startExclusiveIso, endExclusiveIso) {
@@ -632,6 +636,7 @@ function classifyQuestionStatus(question, todayOverride = '') {
   const linkedSchId = getLinkedScheduleIdForQuestion(question);
   const targetDate = resolveQuestionTargetDate(question);
 
+  // 일정 연결이 안 되었거나 날짜가 없는 경우 -> 예정된 질문
   if (!linkedSchId && !targetDate) {
     return 'scheduled';
   }
@@ -639,14 +644,17 @@ function classifyQuestionStatus(question, todayOverride = '') {
     return 'scheduled';
   }
 
-  if (compareIsoDate(todayStr, targetDate) < 0 && hasStudyBetweenDates(todayStr, targetDate)) {
-    return 'scheduled';
-  }
-
+  // 스터디 날짜 당일 포함 그 이후 -> 지난 질문
   if (compareIsoDate(todayStr, targetDate) >= 0) {
     return 'past';
   }
 
+  // 연결된 스터디 날짜와 현재 사이에 다른 스터디가 하나 이상 껴있는 경우 -> 예정된 질문
+  if (hasStudyBetweenDates(todayStr, targetDate)) {
+    return 'scheduled';
+  }
+
+  // 연결된 스터디 날짜 전날까지 -> 답할 질문
   return 'answerable';
 }
 
@@ -1130,46 +1138,171 @@ window.syncScheduleDateFromSelect = syncScheduleDateFromSelect;
 window.refreshRoundDropdowns = refreshRoundDropdowns;
 
 /* ==========================================================================
-   뷰 전환 & 점프 내비게이션 & 우측 메모/타이머 스크롤 추종 & 세로 상단 바
+   바로 사용 가능한 미니 타이머 (우측 메모 동행 + 세로 화면 상단 얇은 바)
+   ========================================================================== */
+
+let floatingTimerTickId = null;
+let floatingTimerLastMs = 0;
+
+function formatClockSec(sec) {
+  const total = Math.max(0, Math.floor(Number(sec || 0)));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function syncMiniTimerUi() {
+  const cs = AppState.clockState;
+  const displaySec = cs.mode === 'stopwatch' ? cs.elapsedSec : cs.remainingSec;
+  const formatted = formatClockSec(displaySec);
+
+  const timeEl = document.getElementById('miniTimerDisplay');
+  if (timeEl) timeEl.textContent = formatted;
+
+  const modeBadge = document.getElementById('miniTimerModeBtn');
+  if (modeBadge) {
+    modeBadge.textContent = cs.mode === 'stopwatch' ? '스톱워치' : '타이머';
+  }
+
+  const toggleBtn = document.getElementById('miniTimerToggleBtn');
+  if (toggleBtn) {
+    toggleBtn.textContent = cs.running ? '일시정지' : '시작';
+  }
+
+  const topBarTimerBtn = document.getElementById('portraitBarTimerBtn');
+  if (topBarTimerBtn) {
+    topBarTimerBtn.textContent = cs.running ? `타이머 ${formatted}` : `타이머 (${formatted})`;
+    topBarTimerBtn.classList.toggle('is-active', AppState.activeView === 'timer' || cs.running);
+  }
+}
+
+function stepFloatingClock() {
+  const cs = AppState.clockState;
+  const now = Date.now();
+  if (!cs.running) {
+    floatingTimerLastMs = now;
+    return;
+  }
+  if (!floatingTimerLastMs) {
+    floatingTimerLastMs = now;
+  }
+  const deltaSec = Math.floor((now - floatingTimerLastMs) / 1000);
+  if (deltaSec >= 1) {
+    floatingTimerLastMs += deltaSec * 1000;
+    if (cs.mode === 'stopwatch') {
+      cs.elapsedSec += deltaSec;
+    } else {
+      cs.remainingSec = Math.max(0, cs.remainingSec - deltaSec);
+      if (cs.remainingSec === 0) {
+        cs.running = false;
+      }
+    }
+    syncMiniTimerUi();
+    window.renderClockDisplay?.();
+  }
+}
+
+function ensureFloatingClockLoop() {
+  if (floatingTimerTickId) return;
+  floatingTimerLastMs = Date.now();
+  floatingTimerTickId = window.setInterval(stepFloatingClock, 250);
+}
+
+function toggleMiniTimerRunning() {
+  const cs = AppState.clockState;
+  if (!cs.running && cs.mode === 'timer' && cs.remainingSec <= 0) {
+    cs.remainingSec = 150;
+  }
+  cs.running = !cs.running;
+  floatingTimerLastMs = Date.now();
+  ensureFloatingClockLoop();
+  syncMiniTimerUi();
+  window.renderClockDisplay?.();
+}
+
+function resetMiniTimer() {
+  const cs = AppState.clockState;
+  cs.running = false;
+  if (cs.mode === 'stopwatch') {
+    cs.elapsedSec = 0;
+    cs.laps = [];
+  } else {
+    cs.remainingSec = 150;
+  }
+  floatingTimerLastMs = Date.now();
+  syncMiniTimerUi();
+  window.renderClockDisplay?.();
+}
+
+function toggleMiniTimerMode() {
+  const cs = AppState.clockState;
+  cs.running = false;
+  cs.mode = cs.mode === 'timer' ? 'stopwatch' : 'timer';
+  if (cs.mode === 'timer' && cs.remainingSec <= 0) {
+    cs.remainingSec = 150;
+  }
+  syncMiniTimerUi();
+  window.renderClockDisplay?.();
+}
+
+function setMiniTimerPreset(sec) {
+  const cs = AppState.clockState;
+  cs.mode = 'timer';
+  cs.remainingSec = Math.max(10, Number(sec || 150));
+  floatingTimerLastMs = Date.now();
+  syncMiniTimerUi();
+  window.renderClockDisplay?.();
+}
+
+window.toggleMiniTimerRunning = toggleMiniTimerRunning;
+window.resetMiniTimer = resetMiniTimer;
+window.toggleMiniTimerMode = toggleMiniTimerMode;
+window.setMiniTimerPreset = setMiniTimerPreset;
+window.syncMiniTimerUi = syncMiniTimerUi;
+
+function ensureFloatingMiniTimerInMemoCol() {
+  const col = document.getElementById('memoFloatingCol');
+  if (!col || document.getElementById('floatingMiniTimerWidget')) return;
+
+  const widget = document.createElement('div');
+  widget.id = 'floatingMiniTimerWidget';
+  widget.style.cssText = [
+    'margin-top:12px',
+    'padding:10px 12px',
+    'background:#fff',
+    'border:2px solid var(--black, #111)',
+    'box-shadow:3px 3px 0 var(--black, #111)',
+    'display:flex',
+    'flex-direction:column',
+    'gap:8px'
+  ].join(';');
+
+  widget.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+      <button type="button" id="miniTimerModeBtn" class="btn sm" style="padding:2px 7px; font-size:0.72rem; font-weight:800;" onclick="toggleMiniTimerMode()">타이머</button>
+      <span id="miniTimerDisplay" style="font-size:1.15rem; font-weight:900; letter-spacing:0.04em; font-variant-numeric:tabular-nums;">02:30</span>
+    </div>
+    <div style="display:flex; gap:4px; flex-wrap:wrap;">
+      <button type="button" id="miniTimerToggleBtn" class="btn sm green" style="flex:1; padding:3px 6px; font-size:0.74rem; font-weight:800;" onclick="toggleMiniTimerRunning()">시작</button>
+      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.74rem; font-weight:800;" onclick="resetMiniTimer()">초기화</button>
+      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800;" onclick="setMiniTimerPreset(150)">2:30</button>
+      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800;" onclick="setMiniTimerPreset(300)">5:00</button>
+    </div>
+  `;
+
+  col.appendChild(widget);
+  ensureFloatingClockLoop();
+  syncMiniTimerUi();
+}
+
+/* ==========================================================================
+   뷰 전환 & 점프 내비게이션 & 우측 메모 스크롤 추종 & 세로 상단 바
    ========================================================================== */
 
 const VIEW_IDS = ['view-feed', 'view-feedonly', 'view-questions', 'view-myfeedback', 'view-timer'];
 
 function isPortraitLongScreen() {
   return window.innerHeight > window.innerWidth * 1.15 || window.innerWidth <= 768;
-}
-
-function getTimerFollowButtons() {
-  const selectors = [
-    '.nav-card-btn[data-view="timer"]',
-    '[data-action="open-timer"]',
-    '[data-open-timer]',
-    '#timerFloatingBtn',
-    '#floatingTimerBtn',
-    '#openTimerBtn',
-    '.timer-floating-btn',
-    '.floating-timer-btn',
-    '.timer-fab'
-  ];
-  const found = new Set();
-  selectors.forEach(sel => {
-    document.querySelectorAll(sel).forEach(el => {
-      if (!el.closest('#portraitTopUtilityBar')) {
-        found.add(el);
-      }
-    });
-  });
-
-  document.querySelectorAll('button, a').forEach(el => {
-    if (el.closest('#portraitTopUtilityBar') || el.closest('#memoFloatingCol')) return;
-    const txt = (el.textContent || '').trim();
-    const idOrCls = `${el.id || ''} ${el.className || ''}`.toLowerCase();
-    if ((txt === '타이머' || txt.includes('타이머')) && (idOrCls.includes('float') || idOrCls.includes('fab') || idOrCls.includes('sticky') || idOrCls.includes('quick'))) {
-      found.add(el);
-    }
-  });
-
-  return Array.from(found);
 }
 
 function focusMemoSection() {
@@ -1198,13 +1331,13 @@ function ensurePortraitTopUtilityBar() {
       'top:0',
       'left:0',
       'right:0',
-      'height:40px',
+      'height:38px',
       'z-index:950',
       'display:none',
       'align-items:center',
       'justify-content:center',
       'gap:8px',
-      'padding:4px 10px',
+      'padding:3px 10px',
       'background:rgba(255,255,255,0.96)',
       'backdrop-filter:blur(8px)',
       'border-bottom:2px solid var(--black, #111)',
@@ -1212,20 +1345,19 @@ function ensurePortraitTopUtilityBar() {
     ].join(';');
 
     bar.innerHTML = `
-      <button type="button" id="portraitBarTimerBtn" class="btn sm" style="height:30px; padding:0 12px; font-size:0.78rem; font-weight:900; display:inline-flex; align-items:center; gap:5px;">
-        <span>타이머</span>
+      <button type="button" id="portraitBarTimerBtn" class="btn sm" style="height:28px; padding:0 12px; font-size:0.76rem; font-weight:900; display:inline-flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums;">
+        타이머
       </button>
       <span style="width:1px; height:16px; background:rgba(0,0,0,0.2);"></span>
-      <button type="button" id="portraitBarMemoBtn" class="btn sm" style="height:30px; padding:0 12px; font-size:0.78rem; font-weight:900; display:inline-flex; align-items:center; gap:5px;">
-        <span>메모</span>
+      <button type="button" id="portraitBarMemoBtn" class="btn sm" style="height:28px; padding:0 12px; font-size:0.76rem; font-weight:900; display:inline-flex; align-items:center; gap:5px;">
+        메모
       </button>
     `;
 
     document.body.prepend(bar);
 
     bar.querySelector('#portraitBarTimerBtn')?.addEventListener('click', () => {
-      const navBtn = document.querySelector('.nav-card-btn[data-view="timer"]');
-      switchView('timer', navBtn);
+      toggleMiniTimerRunning();
     });
 
     bar.querySelector('#portraitBarMemoBtn')?.addEventListener('click', () => {
@@ -1236,12 +1368,8 @@ function ensurePortraitTopUtilityBar() {
   const showBar = isPortraitLongScreen();
   bar.style.display = showBar ? 'flex' : 'none';
   document.body.classList.toggle('has-portrait-top-bar', showBar);
-  document.body.style.paddingTop = showBar ? '44px' : '';
-
-  const timerBtn = bar.querySelector('#portraitBarTimerBtn');
-  if (timerBtn) {
-    timerBtn.classList.toggle('is-active', AppState.activeView === 'timer');
-  }
+  document.body.style.paddingTop = showBar ? '42px' : '';
+  syncMiniTimerUi();
 }
 
 function switchView(viewName, triggerBtn = null) {
@@ -1264,11 +1392,6 @@ function switchView(viewName, triggerBtn = null) {
     triggerBtn.classList.add('is-active');
   }
 
-  const portraitTimerBtn = document.getElementById('portraitBarTimerBtn');
-  if (portraitTimerBtn) {
-    portraitTimerBtn.classList.toggle('is-active', viewName === 'timer');
-  }
-
   if (viewName === 'feed') {
     window.renderFeed?.();
   } else if (viewName === 'feedonly') {
@@ -1281,6 +1404,7 @@ function switchView(viewName, triggerBtn = null) {
     window.renderClockDisplay?.();
   }
 
+  syncMiniTimerUi();
   requestAnimationFrame(expandAllAnswerTextareas);
 }
 
@@ -1313,12 +1437,13 @@ function jumpToPost(postId, preferredView = null) {
 function initFloatingMemoColumn() {
   const col = document.getElementById('memoFloatingCol');
   const grid = document.getElementById('workspaceGrid');
+  ensureFloatingMiniTimerInMemoCol();
   ensurePortraitTopUtilityBar();
 
   const updateFollow = () => {
+    ensureFloatingMiniTimerInMemoCol();
     ensurePortraitTopUtilityBar();
 
-    const timerBtns = getTimerFollowButtons();
     const topBarOffset = isPortraitLongScreen() ? 46 : 18;
 
     if (!col || !grid || window.innerWidth <= 980) {
@@ -1326,12 +1451,6 @@ function initFloatingMemoColumn() {
         col.style.transform = 'none';
         col.classList.remove('is-following');
       }
-      timerBtns.forEach(btn => {
-        if (!btn.closest('#memoFloatingCol')) {
-          btn.style.transform = 'none';
-          btn.classList.remove('is-following');
-        }
-      });
       return;
     }
 
@@ -1348,18 +1467,6 @@ function initFloatingMemoColumn() {
 
     col.style.transform = `translateY(${clamped}px)`;
     col.classList.toggle('is-following', clamped > 4);
-
-    timerBtns.forEach(btn => {
-      if (btn.closest('#memoFloatingCol')) return;
-      const btnRect = btn.getBoundingClientRect();
-      const parentContainer = btn.offsetParent || grid;
-      const parentRect = parentContainer.getBoundingClientRect();
-      const maxBtnShift = Math.max(0, parentRect.height - btnRect.height);
-      const rawBtnShift = Math.max(0, -parentRect.top + topBarOffset);
-      const btnClamped = Math.min(rawBtnShift, maxBtnShift);
-      btn.style.transform = `translateY(${btnClamped}px)`;
-      btn.classList.toggle('is-following', btnClamped > 4);
-    });
   };
 
   window.addEventListener('scroll', updateFollow, { passive: true });
@@ -1693,6 +1800,7 @@ window.addEventListener('DOMContentLoaded', async function () {
     ]);
   } finally {
     setLoadingOverlay(false);
+    syncMiniTimerUi();
     requestAnimationFrame(expandAllAnswerTextareas);
   }
 });
