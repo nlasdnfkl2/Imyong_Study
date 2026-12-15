@@ -307,7 +307,10 @@
     broadcastSync('posts');
     return callGasApi('addComment', commentPayload, 'POST');
   }
-
+  async function updateComment(commentUpdatePayload) {
+    broadcastSync('posts');
+    return callGasApi('updateComment', commentUpdatePayload, 'POST');
+  }
   async function deletePost(postId) {
     const allCached = readCache('posts_ALL', []);
     if (Array.isArray(allCached)) {
@@ -670,6 +673,7 @@
     createPost,
     updatePostFiles,
     addComment,
+    updateComment,
     deletePost,
     listSchedules,
     saveSchedule,
