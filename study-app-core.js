@@ -592,12 +592,14 @@ function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
   if (!linking || String(linking.scheduleId) !== String(sch.id)) return '';
 
   const currentLinkedIds = new Set(getLinkedQuestionsForSchedule(sch).map(q => String(q.id)));
-  const candidates = (AppState.posts || []).filter(p => String(p?.category || '').trim() === '질문');
+  const candidates = (AppState.posts || []).filter(p =>
+    String(p?.category || '').trim() === '질문' && !currentLinkedIds.has(String(p.id))
+  );
 
   if (!candidates.length) {
     return `
       <div class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#f8f9fa; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
-        <div style="font-size:0.76rem; font-weight:800; color:#555;">연결할 수 있는 질문 게시물이 없습니다. 먼저 질문을 등록해 주세요.</div>
+        <div style="font-size:0.76rem; font-weight:800; color:#555;">추가로 연결할 수 있는 질문이 없습니다. (이미 연결된 질문은 목록에서 제외됩니다.)</div>
         <div class="row-actions" style="gap:4px;">
           <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">닫기</button>
         </div>
@@ -607,12 +609,11 @@ function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
 
   const checkIdPrefix = `linkQ_${sch.id}`;
   const itemsHtml = candidates.map((q, idx) => {
-    const checked = currentLinkedIds.has(String(q.id)) ? 'checked' : '';
     const dateInfo = q.scheduleDate ? ` (${q.scheduleDate})` : '';
     const titleText = q.title || q.content.slice(0, 40);
     return `
       <label style="display:flex; align-items:center; gap:6px; font-size:0.76rem; font-weight:700; padding:3px 4px; background:#fff; border:1px solid #ddd; cursor:pointer;">
-        <input type="checkbox" class="js-linker-q-cb" value="${escapeHtml(q.id)}" id="${escapeHtml(`${checkIdPrefix}_${idx}`)}" ${checked}>
+        <input type="checkbox" class="js-linker-q-cb" value="${escapeHtml(q.id)}" id="${escapeHtml(`${checkIdPrefix}_${idx}`)}">
         <span style="overflow-wrap:anywhere;">Q. ${escapeHtml(titleText)}${escapeHtml(dateInfo)}</span>
       </label>
     `;
@@ -848,11 +849,13 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
   const sch = (AppState.schedules || []).find(s => String(s.id) === String(scheduleId));
   if (!sch) return;
 
+  const existingLinkedIds = getLinkedQuestionsForSchedule(sch).map(q => String(q.id));
   const box = document.getElementById(`inlineLinkerBox_${CSS.escape(String(scheduleId))}`);
   const checkedBoxes = box
     ? Array.from(box.querySelectorAll('input.js-linker-q-cb:checked'))
     : [];
-  const chosenIds = checkedBoxes.map(cb => String(cb.value));
+  const newlyPickedIds = checkedBoxes.map(cb => String(cb.value));
+  const chosenIds = Array.from(new Set([...existingLinkedIds, ...newlyPickedIds]));
 
   try {
     const res = await callStudyApi('linkQuestionsToSchedule', {
