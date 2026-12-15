@@ -7,6 +7,20 @@
 
 const MYBOX_FOLDER_DEFAULT = '/study';
 
+function syncValueAfterPaste(event, targetEl, onSynced) {
+  if (!targetEl) return;
+  const pasted = event?.clipboardData?.getData?.('text/plain') ?? '';
+  setTimeout(() => {
+    const curVal = String(targetEl.value ?? '');
+    if (!curVal.trim() && pasted.trim()) {
+      targetEl.value = pasted;
+    }
+    if (typeof onSynced === 'function') {
+      onSynced(String(targetEl.value ?? ''));
+    }
+  }, 0);
+}
+
 function onPostCategoryChange() {
   const cat = document.getElementById('postCategory')?.value || '면접';
   const hint = document.getElementById('questionComposerHint');
@@ -268,10 +282,12 @@ window.uploadStagedItemsToMybox = uploadStagedItemsToMybox;
 
 async function handleCreatePost(event) {
   event.preventDefault();
+  const titleInput = document.getElementById('postTitle');
+  const contentInput = document.getElementById('postContent');
   const category = document.getElementById('postCategory')?.value || '면접';
   const sessionRound = document.getElementById('postRound')?.value || '';
-  const title = document.getElementById('postTitle')?.value.trim() || '';
-  const content = document.getElementById('postContent')?.value.trim() || '';
+  const title = String(titleInput?.value ?? '').trim();
+  const content = String(contentInput?.value ?? '').trim();
   const scheduleId = document.getElementById('postScheduleSelect')?.value || '';
   const scheduleDate = document.getElementById('postScheduleDate')?.value || '';
   const memberSplit = Boolean(document.getElementById('postMemberSplit')?.checked);
@@ -311,22 +327,22 @@ async function handleCreatePost(event) {
       files: uploadedFiles
     });
 
-    document.getElementById('postTitle').value = '';
-    document.getElementById('postContent').value = '';
-    document.getElementById('postScheduleSelect').value = '';
-    document.getElementById('postScheduleDate').value = '';
-    document.getElementById('postAnon').checked = false;
-    document.getElementById('postMemberSplit').checked = false;
+    if (titleInput) titleInput.value = '';
+    if (contentInput) contentInput.value = '';
+    const schSel = document.getElementById('postScheduleSelect');
+    const schDate = document.getElementById('postScheduleDate');
+    const anonEl = document.getElementById('postAnon');
+    const splitEl = document.getElementById('postMemberSplit');
+    if (schSel) schSel.value = '';
+    if (schDate) schDate.value = '';
+    if (anonEl) anonEl.checked = false;
+    if (splitEl) splitEl.checked = false;
     onTogglePostMemberSplit(false);
     clearStagedPostFiles();
     clearAllMemberSplitFiles();
 
     await window.refreshPostsOnly();
-    window.renderCalendar?.();
-    renderFeed();
-    renderFeedOnly();
-    window.renderQuestionsOnly?.();
-    window.renderMyFeedback?.();
+    rerenderActivePostViews();
   } catch (err) {
     alert(err.message || '게시물 등록에 실패했습니다.');
   } finally {
@@ -364,9 +380,9 @@ async function submitInlinePostEdit(postId) {
   const roundEl = document.getElementById(`editPostRound_${safeId}`);
   const schSelEl = document.getElementById(`editPostSch_${safeId}`);
 
-  const nextTitle = (titleEl?.value ?? post.title ?? '').trim() || post.title;
-  const nextContent = (contentEl?.value ?? post.content ?? '').trim() || post.content;
-  const nextRound = (roundEl?.value ?? post.sessionRound ?? '').trim();
+  const nextTitle = String(titleEl?.value ?? post.title ?? '').trim() || post.title;
+  const nextContent = String(contentEl?.value ?? post.content ?? '').trim() || post.content;
+  const nextRound = String(roundEl?.value ?? post.sessionRound ?? '').trim();
 
   const chosenSchId = schSelEl?.value || '';
   let nextScheduleId = '';
@@ -411,7 +427,7 @@ function buildInlinePostEditorHtml(post) {
     <div style="margin-top:8px; padding:10px; background:#fff9db; border:2px solid var(--black); display:flex; flex-direction:column; gap:8px;">
       <div style="font-size:0.78rem; font-weight:900;">게시물 인라인 수정</div>
       <input type="text" id="editPostTitle_${safeId}" value="${escapeHtml(post.title || '')}" placeholder="제목 입력" style="font-size:0.84rem; padding:6px 8px;">
-      <textarea id="editPostContent_${safeId}" rows="4" placeholder="내용 입력" style="font-size:0.82rem; padding:6px 8px;">${escapeHtml(post.content || '')}</textarea>
+      <textarea id="editPostContent_${safeId}" rows="4" onpaste="syncValueAfterPaste(event, this)" placeholder="내용 입력" style="font-size:0.82rem; padding:6px 8px;">${escapeHtml(post.content || '')}</textarea>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         <input type="text" id="editPostRound_${safeId}" value="${escapeHtml(post.sessionRound || '')}" placeholder="회차 (예: 1회차)" style="width:130px; font-size:0.78rem; padding:5px 8px;">
         ${schSelectHtml}
@@ -444,6 +460,7 @@ window.cancelEditPostById = cancelEditPostById;
 window.submitInlinePostEdit = submitInlinePostEdit;
 window.buildInlinePostEditorHtml = buildInlinePostEditorHtml;
 window.deletePostById = deletePostById;
+window.syncValueAfterPaste = syncValueAfterPaste;
 
 /* ==========================================================================
    첨부파일 렌더링 · 미리보기 · 이름변경 · 삭제 · 추가첨부
@@ -696,8 +713,8 @@ function formatMentionTextHtml(rawText) {
 
 function onCommentInputMention(inputEl, postId) {
   const bar = document.getElementById(`mentionBar_${CSS.escape(postId)}`);
-  if (!bar) return;
-  const val = inputEl.value || '';
+  if (!bar || !inputEl) return;
+  const val = String(inputEl.value ?? '');
   const atIdx = val.lastIndexOf('@');
   if (atIdx >= 0 && (atIdx === 0 || /\s/.test(val[atIdx - 1]))) {
     const query = val.slice(atIdx + 1).trim();
@@ -716,7 +733,7 @@ function applyMentionToComment(postId, memberName) {
   const inp = document.getElementById(`cmtInput_${CSS.escape(postId)}`);
   const bar = document.getElementById(`mentionBar_${CSS.escape(postId)}`);
   if (!inp) return;
-  const val = inp.value || '';
+  const val = String(inp.value ?? '');
   const atIdx = val.lastIndexOf('@');
   if (atIdx >= 0) {
     inp.value = `${val.slice(0, atIdx)}@${memberName} `;
@@ -763,7 +780,7 @@ async function handleAddComment(event, postId) {
   const inp = document.getElementById(`cmtInput_${CSS.escape(postId)}`);
   const anonEl = document.getElementById(`cmtAnon_${CSS.escape(postId)}`);
   const secretEl = document.getElementById(`cmtSecret_${CSS.escape(postId)}`);
-  const text = inp?.value.trim() || '';
+  const text = String(inp?.value ?? '').trim();
   if (!text) return;
 
   const isAnonymous = Boolean(anonEl?.checked);
@@ -849,7 +866,7 @@ function buildStandardPostCardHtml(post, options = {}) {
           return `
             <div class="q-member-card">
               <div class="q-member-head"><span class="pill">${escapeHtml(member)}</span></div>
-              <textarea id="${editorId}" rows="2" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;"></textarea>
+              <textarea id="${editorId}" rows="2" onpaste="syncValueAfterPaste(event, this)" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;"></textarea>
               <button type="button" class="btn sm green" onclick="window.saveMemberQuestionAnswer?.('${escapeHtml(String(post.id))}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
             </div>
           `;
@@ -866,7 +883,7 @@ function buildStandardPostCardHtml(post, options = {}) {
     <div class="comments-box">
       ${commentsHtml || '<span style="font-size:0.76rem; color:#666; font-weight:700;">아직 댓글이 없습니다.</span>'}
       <form class="comment-form" onsubmit="handleAddComment(event, '${escapeHtml(post.id)}')">
-        <input type="text" id="cmtInput_${escapeHtml(post.id)}" placeholder="@이름 멘션 및 댓글 입력..." oninput="onCommentInputMention(this, '${escapeHtml(post.id)}')" required>
+        <input type="text" id="cmtInput_${escapeHtml(post.id)}" placeholder="@이름 멘션 및 댓글 입력..." oninput="onCommentInputMention(this, '${escapeHtml(post.id)}')" onpaste="syncValueAfterPaste(event, this, () => onCommentInputMention(this, '${escapeHtml(post.id)}'))" required>
         <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="cmtAnon_${escapeHtml(post.id)}"><span>익명</span></label>
         <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="cmtSecret_${escapeHtml(post.id)}"><span>비밀</span></label>
         <button type="submit" class="btn sm cyan">등록</button>
@@ -1036,8 +1053,8 @@ async function handleAddMemo(event) {
 
   const titleEl = document.getElementById('memoTitle');
   const bodyEl = document.getElementById('memoBody');
-  const title = titleEl?.value.trim() || '';
-  const body = bodyEl?.value.trim() || '';
+  const title = String(titleEl?.value ?? '').trim();
+  const body = String(bodyEl?.value ?? '').trim();
   if (!title || !body) return;
 
   AppState.memos = getOwnedMemosOnly();
@@ -1104,7 +1121,7 @@ async function handleAddTempMemo(event) {
   }
 
   const inp = document.getElementById('tempMemoInput');
-  const text = inp?.value.trim() || '';
+  const text = String(inp?.value ?? '').trim();
   if (!text) return;
 
   AppState.tempMemos = getOwnedTempMemosOnly();
