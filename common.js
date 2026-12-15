@@ -8,7 +8,7 @@
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
   const API_TIMEOUT_MS = 25000;
   const GET_SAFE_URL_LEN = 1500;
-  const TEXT_CHUNK_SIZE = 750;
+  const TEXT_CHUNK_SIZE = 320;
 
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
@@ -216,7 +216,12 @@
     );
 
     const initialQuery = buildGetQueryString(merged);
-    if (method !== 'POST' && initialQuery.length > GET_SAFE_URL_LEN && typeof merged.text === 'string' && merged.text.length > TEXT_CHUNK_SIZE) {
+    const shouldChunkText =
+      method !== 'POST' &&
+      typeof merged.text === 'string' &&
+      (initialQuery.length > GET_SAFE_URL_LEN || merged.text.length > TEXT_CHUNK_SIZE);
+
+    if (shouldChunkText) {
       const chunks = splitTextIntoChunks(merged.text, TEXT_CHUNK_SIZE);
       const batchId = `chk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const baseMeta = Object.assign({}, merged);
