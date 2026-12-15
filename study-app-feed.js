@@ -1,4 +1,3 @@
-
 /* ==========================================================================
    study-app-feed.js
    - 피드 및 피드 모아보기 렌더링, 게시물 작성/수정/삭제
@@ -345,7 +344,6 @@ async function editPostById(postId) {
   const nextContent = prompt('내용을 수정하세요:', post.content || '');
   if (nextContent === null) return;
 
-  const roundChoices = ['', '1회차', '2회차', '3회차', '4회차', '5회차', '6회차', '7회차', '8회차'];
   const nextRound = prompt(
     `회차를 입력하세요 (현재: ${post.sessionRound || '없음'}, 예: 1회차, 2회차 또는 빈칸):`,
     post.sessionRound || ''
@@ -769,12 +767,17 @@ async function handleAddComment(event, postId) {
 }
 
 function buildStandardPostCardHtml(post, options = {}) {
+  const category = String(post?.category || '').trim();
+  if (category === '질문' && typeof window.buildQuestionCardHtml === 'function') {
+    return window.buildQuestionCardHtml(post);
+  }
+
   const showComposerTools = options.showComposerTools !== false;
   const authorDisplay = post.isAnonymous ? '익명' : (post.author || post.authorId || '스터디원');
   const meId = AppState.session?.userId || '';
   const isOwnerOrAdmin = AppState.session?.role === 'admin' || (meId && post.authorId === meId);
 
-  const catClass = post.category === '질문' ? 'question' : (post.category === '스터디' ? 'study' : '');
+  const catClass = category === '질문' ? 'question' : (category === '스터디' ? 'study' : '');
   const roundPill = post.sessionRound ? `<span class="pill round">${escapeHtml(post.sessionRound)}</span>` : '';
   const splitPill = post.memberSplit ? `<span class="pill split">멤버구분</span>` : '';
   const anonPill = post.isAnonymous ? `<span class="pill anon">익명</span>` : '';
@@ -803,6 +806,24 @@ function buildStandardPostCardHtml(post, options = {}) {
     `;
   }).join('');
 
+  const memberFourBoxFallbackHtml = category === '질문' ? `
+    <div class="q-members-wrap">
+      <div class="q-members-header"><span>스터디원 4인 답변</span></div>
+      <div class="q-members-grid">
+        ${STUDY_MEMBERS.map(member => {
+          const editorId = `qAnsEditor_${CSS.escape(String(post.id))}_${CSS.escape(member)}`;
+          return `
+            <div class="q-member-card">
+              <div class="q-member-head"><span class="pill">${escapeHtml(member)}</span></div>
+              <textarea id="${editorId}" rows="2" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;"></textarea>
+              <button type="button" class="btn sm green" onclick="window.saveMemberQuestionAnswer?.('${escapeHtml(String(post.id))}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  ` : '';
+
   const appendAndCommentHtml = showComposerTools ? `
     <div class="post-append-box">
       <button type="button" class="btn sm" onclick="triggerAppendPostFiles('${escapeHtml(post.id)}', '')">+ 파일 추가</button>
@@ -830,7 +851,7 @@ function buildStandardPostCardHtml(post, options = {}) {
     <article class="post-card" data-post-card-id="${escapeHtml(post.id)}">
       <div class="post-top">
         <div class="row-actions" style="gap:5px;">
-          <span class="pill ${catClass}">${escapeHtml(post.category || '면접')}</span>
+          <span class="pill ${catClass}">${escapeHtml(category || '면접')}</span>
           ${roundPill}
           ${splitPill}
           ${anonPill}
@@ -848,6 +869,7 @@ function buildStandardPostCardHtml(post, options = {}) {
       <div class="post-title">${escapeHtml(post.title || '')}</div>
       <div class="post-body">${formatMentionTextHtml(post.content || '')}</div>
       ${renderAttachedFilesHtml(post.files || [], post.id, '', false)}
+      ${memberFourBoxFallbackHtml}
       ${appendAndCommentHtml}
     </article>
   `;
@@ -863,8 +885,8 @@ function filterFeed(cat, btnEl) {
 function renderFeed() {
   const listEl = document.getElementById('feedList');
   if (!listEl) return;
-  const cat = AppState.feedCategory;
-  const filtered = (AppState.posts || []).filter(p => cat === 'ALL' || p.category === cat);
+  const cat = String(AppState.feedCategory || 'ALL').trim();
+  const filtered = (AppState.posts || []).filter(p => cat === 'ALL' || String(p?.category || '').trim() === cat);
   if (!filtered.length) {
     listEl.innerHTML = '<div class="post-card">표시할 게시물이 없습니다.</div>';
     return;
@@ -882,8 +904,8 @@ function filterFeedOnly(cat, btnEl) {
 function renderFeedOnly() {
   const listEl = document.getElementById('feedOnlyList');
   if (!listEl) return;
-  const cat = AppState.feedOnlyCategory;
-  const filtered = (AppState.posts || []).filter(p => (cat === 'ALL' || p.category === cat));
+  const cat = String(AppState.feedOnlyCategory || 'ALL').trim();
+  const filtered = (AppState.posts || []).filter(p => cat === 'ALL' || String(p?.category || '').trim() === cat);
   if (!filtered.length) {
     listEl.innerHTML = '<div class="post-card">피드 게시글이 없습니다.</div>';
     return;
