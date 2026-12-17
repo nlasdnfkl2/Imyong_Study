@@ -88,6 +88,79 @@ const AppState = {
 window.AppState = AppState;
 
 let loadingOverlayRefCount = 0;
+let isRedirectingToLogin = false;
+
+const AUTH_EXPIRED_CODE_RE = /^(UNAUTHORIZED|UNAUTHENTICATED|SESSION_EXPIRED|INVALID_SESSION|EXPIRED_SESSION|TOKEN_EXPIRED|INVALID_TOKEN|EXPIRED_TOKEN|INVALID_AUTH|TOKEN_REQUIRED|SESSION_REQUIRED|NEED_LOGIN|AUTH_REQUIRED)$/i;
+const AUTH_EXPIRED_MSG_RE = /(세션.{0,12}(만료|종료|없|유효|오류|불일치)|토큰.{0,12}(만료|종료|없|유효|오류|불일치)|(유효하지\s*않은|만료된|잘못된)\s*(세션|토큰|인증)|인증.{0,8}(만료|필요)|로그인.{0,6}만료|로그인.{0,3}필요|다시\s*로그인|session\s*(expired|invalid|missing|not\s*found)|token\s*(expired|invalid|missing|not\s*found)|unauthorized|unauthenticated)/i;
+
+function isAnyRedirectingToLogin() {
+  return isRedirectingToLogin || Boolean(window.ImyongHub?.isRedirecting?.());
+}
+
+function isLoginPage() {
+  const page = (window.location.pathname || '').split('/').pop() || 'index.html';
+  return page === 'index.html' || page === '';
+}
+
+function isAuthExpiredResponse(target) {
+  if (typeof window.ImyongHub?.isAuthExpiredResponse === 'function') {
+    return window.ImyongHub.isAuthExpiredResponse(target);
+  }
+  if (!target) return false;
+  if (typeof target === 'string') {
+    return AUTH_EXPIRED_MSG_RE.test(target);
+  }
+  if (
+    target.expired === true ||
+    target.needLogin === true ||
+    target.authError === true ||
+    target.valid === false
+  ) {
+    return true;
+  }
+  const httpStatus = Number(target.httpStatus ?? target.status ?? target.statusCode ?? 0);
+  if (httpStatus === 401) {
+    return true;
+  }
+  const code = String(target.code ?? target.errorCode ?? '').trim();
+  if (code && AUTH_EXPIRED_CODE_RE.test(code)) {
+    return true;
+  }
+  const msg = String(target.error ?? target.message ?? '').trim();
+  return msg ? AUTH_EXPIRED_MSG_RE.test(msg) : false;
+}
+
+function forceRedirectToLogin() {
+  if (isAnyRedirectingToLogin()) return;
+
+  AppState.session = null;
+  const hub = window.ImyongHub;
+  if (typeof hub?.forceRedirectToLogin === 'function') {
+    hub.forceRedirectToLogin();
+    if (hub.isRedirecting?.() || !isLoginPage()) {
+      isRedirectingToLogin = true;
+    }
+    return;
+  }
+
+  try {
+    if (typeof hub?.clearSession === 'function') {
+      hub.clearSession();
+    } else if (typeof hub?.removeSession === 'function') {
+      hub.removeSession();
+    } else {
+      localStorage.removeItem('libteacher_study_session_v2');
+    }
+  } catch (_) {}
+
+  if (isLoginPage()) {
+    return;
+  }
+  isRedirectingToLogin = true;
+  window.location.replace('index.html?needLogin=1');
+}
+
+window.forceRedirectToLogin = forceRedirectToLogin;
 
 function readJsonStorage(key, fallback = null) {
   try {
@@ -197,12 +270,44 @@ function setLoadingOverlay(show, labelText) {
 window.setLoadingOverlay = setLoadingOverlay;
 
 async function callStudyApi(action, extraPayload = {}) {
+  if (isAnyRedirectingToLogin()) {
+    return new Promise(() => {});
+  }
+
   const hub = window.ImyongHub;
+  const token = extraPayload?.token || AppState.session?.token || hub?.getSession?.()?.token || '';
+  if (!token) {
+    forceRedirectToLogin();
+    return new Promise(() => {});
+  }
+
   if (hub && typeof hub.callGasApi === 'function') {
-    const data = await hub.callGasApi(action, extraPayload, 'POST', {
-      fallbackToGetOnError: true
-    });
-    if (!data || data.ok === false) {
+    let data;
+    try {
+      data = await hub.callGasApi(action, extraPayload, 'POST', {
+        fallbackToGetOnError: true,
+        silent: action === 'verifySession'
+      });
+    } catch (err) {
+      if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
+        forceRedirectToLogin();
+        return new Promise(() => {});
+      }
+      throw err;
+    }
+
+    if (isAnyRedirectingToLogin()) {
+      return new Promise(() => {});
+    }
+
+    if (!data || data.ok === false || data.valid === false) {
+      if (
+        (action === 'verifySession' && !data?.networkError && !data?.parseError) ||
+        isAuthExpiredResponse(data)
+      ) {
+        forceRedirectToLogin();
+        return new Promise(() => {});
+      }
       throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`);
     }
     return data;
@@ -213,7 +318,6 @@ async function callStudyApi(action, extraPayload = {}) {
     throw new Error('GAS 웹 앱 URL이 설정되지 않았습니다. common.js를 확인해 주세요.');
   }
 
-  const token = AppState.session?.token || hub?.getSession?.()?.token || '';
   const body = Object.assign({ action, token }, extraPayload);
 
   const res = await fetch(url, {
@@ -223,12 +327,21 @@ async function callStudyApi(action, extraPayload = {}) {
     redirect: 'follow'
   });
 
+  if (res.status === 401) {
+    forceRedirectToLogin();
+    return new Promise(() => {});
+  }
+
   if (!res.ok) {
     throw new Error(`서버 응답 오류 (HTTP ${res.status})`);
   }
 
   const data = await res.json();
-  if (!data || data.ok === false) {
+  if (!data || data.ok === false || data.valid === false) {
+    if (action === 'verifySession' || isAuthExpiredResponse(data)) {
+      forceRedirectToLogin();
+      return new Promise(() => {});
+    }
     throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`);
   }
   return data;
@@ -353,21 +466,33 @@ window.expandAllAnswerTextareas = expandAllAnswerTextareas;
 async function verifySessionInBackground(cachedSession) {
   const hub = window.ImyongHub;
   const token = cachedSession?.token || hub?.getSession?.()?.token || '';
-  if (!token) return;
+  if (!token) {
+    forceRedirectToLogin();
+    return;
+  }
 
   try {
     const verified = await callStudyApi('verifySession', { token });
-    if (verified && verified.user) {
-      AppState.session = Object.assign({}, cachedSession, verified.user, { token });
-      if (typeof hub?.saveSession === 'function') {
-        hub.saveSession(AppState.session);
-      }
-      renderSessionHeader();
-      if (verified.mustChangePassword) {
-        openPasswordModal(true);
-      }
+    if (isAnyRedirectingToLogin()) return;
+
+    if (!verified || verified.valid === false || !verified.user) {
+      forceRedirectToLogin();
+      return;
+    }
+
+    AppState.session = Object.assign({}, cachedSession, verified.user, { token });
+    if (typeof hub?.saveSession === 'function') {
+      hub.saveSession(AppState.session);
+    }
+    renderSessionHeader();
+    if (verified.mustChangePassword) {
+      openPasswordModal(true);
     }
   } catch (err) {
+    if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
+      forceRedirectToLogin();
+      return;
+    }
     console.warn('세션 검증 경고:', err);
   }
 }
@@ -1826,14 +1951,24 @@ async function fetchInitialBundle() {
         itemsMap: (boot.items && typeof boot.items === 'object') ? boot.items : {}
       };
     }
-  } catch (_) {
+  } catch (err) {
+    if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
+      forceRedirectToLogin();
+      return new Promise(() => {});
+    }
     // GAS에 initStudyBootstrap 미구현 시 개별 API 병렬 호출로 폴백
   }
 
   const [postsRes, schRes, memoRes] = await Promise.all([
     callStudyApi('listPosts', { category: 'ALL' }),
     callStudyApi('listSchedules'),
-    callStudyApi('loadUserData', { dataKey: 'personal_memos_v1', ownerUserId: ownerKey }).catch(() => ({}))
+    callStudyApi('loadUserData', { dataKey: 'personal_memos_v1', ownerUserId: ownerKey }).catch(err => {
+      if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
+        forceRedirectToLogin();
+        return new Promise(() => {});
+      }
+      return {};
+    })
   ]);
 
   return {
@@ -1909,6 +2044,10 @@ async function refreshPersonalMemos() {
       });
     }
   } catch (err) {
+    if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
+      forceRedirectToLogin();
+      return;
+    }
     console.warn('개인 메모 로드 실패:', err);
   }
 }
@@ -1916,6 +2055,7 @@ async function refreshPersonalMemos() {
 let activeRefreshAllPromise = null;
 
 async function refreshAllData(showOverlay = false) {
+  if (isAnyRedirectingToLogin()) return;
   if (activeRefreshAllPromise) {
     return activeRefreshAllPromise;
   }
@@ -1929,6 +2069,7 @@ async function refreshAllData(showOverlay = false) {
     try {
       const { ownerKey, postsKey, schedulesKey, memosKey } = getScopedCacheKeys();
       const bundle = await fetchInitialBundle();
+      if (isAnyRedirectingToLogin()) return;
 
       AppState.posts = bundle.posts;
       AppState.schedules = bundle.schedules;
@@ -1985,12 +2126,16 @@ async function refreshAllData(showOverlay = false) {
         renderMemoEditEditors();
       });
     } catch (err) {
+      if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
+        forceRedirectToLogin();
+        return;
+      }
       console.error('데이터 로딩 오류:', err);
       if (!hasCachedUi) {
         alert(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
       }
     } finally {
-      if (showOverlay) setLoadingOverlay(false);
+      if (showOverlay && !isAnyRedirectingToLogin()) setLoadingOverlay(false);
       activeRefreshAllPromise = null;
     }
   })();
@@ -2005,18 +2150,18 @@ window.switchView = switchView;
 window.jumpToPost = jumpToPost;
 
 window.addEventListener('DOMContentLoaded', async function () {
+  const hub = window.ImyongHub;
+  const cachedSession = hub?.getSession?.() || null;
+  if (!cachedSession || !cachedSession.token) {
+    forceRedirectToLogin();
+    return;
+  }
+
   window.initMemberSplitSlots?.();
   window.initPostDropzone?.();
   initFloatingMemoColumn();
   initAutoExpandTextareas();
   initMemoEditDelegation();
-
-  const hub = window.ImyongHub;
-  const cachedSession = hub?.getSession?.() || null;
-  if (!cachedSession || (!cachedSession.token && !cachedSession.userId)) {
-    window.location.replace('index.html?needLogin=1');
-    return;
-  }
 
   AppState.session = cachedSession;
   renderSessionHeader();
@@ -2032,6 +2177,7 @@ window.addEventListener('DOMContentLoaded', async function () {
       refreshAllData(false)
     ]);
   } finally {
+    if (isAnyRedirectingToLogin()) return;
     setLoadingOverlay(false);
     applySavedViewFromStorage();
     window.ImyongHub?.restoreSavedScrollPosition?.();
