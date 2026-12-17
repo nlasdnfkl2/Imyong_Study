@@ -11,6 +11,9 @@
   const GET_SAFE_URL_LEN = 1400;
   const TEXT_CHUNK_SIZE = 240;
 
+  const AUTH_EXPIRED_CODE_RE = /^(UNAUTHORIZED|UNAUTHENTICATED|SESSION_EXPIRED|INVALID_SESSION|EXPIRED_SESSION|TOKEN_EXPIRED|INVALID_TOKEN|EXPIRED_TOKEN|INVALID_AUTH|TOKEN_REQUIRED|SESSION_REQUIRED|NEED_LOGIN|AUTH_REQUIRED)$/i;
+  const AUTH_EXPIRED_MSG_RE = /(세션.{0,12}(만료|종료|없|유효|오류|불일치)|토큰.{0,12}(만료|종료|없|유효|오류|불일치)|(유효하지\s*않은|만료된|잘못된)\s*(세션|토큰|인증)|인증.{0,8}(만료|필요)|로그인.{0,6}만료|로그인.{0,3}필요|다시\s*로그인|session\s*(expired|invalid|missing|not\s*found)|token\s*(expired|invalid|missing|not\s*found)|unauthorized|unauthenticated)/i;
+
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
     : null;
@@ -18,6 +21,59 @@
   let activeLoadingToast = null;
   let lastSyncLabel = '대기 중';
   let __scrollSaveTimer = null;
+  let isRedirectingToLogin = false;
+
+  function isAuthExpiredResponse(target) {
+    if (!target) return false;
+    if (typeof target === 'string') {
+      return AUTH_EXPIRED_MSG_RE.test(target);
+    }
+    if (
+      target.expired === true ||
+      target.needLogin === true ||
+      target.authError === true ||
+      target.valid === false
+    ) {
+      return true;
+    }
+    const httpStatus = Number(target.httpStatus ?? target.status ?? target.statusCode ?? 0);
+    if (httpStatus === 401) {
+      return true;
+    }
+    const code = String(target.code ?? target.errorCode ?? '').trim();
+    if (code && AUTH_EXPIRED_CODE_RE.test(code)) {
+      return true;
+    }
+    const msg = String(target.error ?? target.message ?? '').trim();
+    return msg ? AUTH_EXPIRED_MSG_RE.test(msg) : false;
+  }
+
+  function isLoginPage() {
+    const page = (window.location.pathname || '').split('/').pop() || 'index.html';
+    return page === 'index.html' || page === '';
+  }
+
+  function forceRedirectToLogin() {
+    if (isRedirectingToLogin) return;
+    hideLoadingNotice();
+    clearSession();
+    if (isLoginPage()) {
+      return;
+    }
+    isRedirectingToLogin = true;
+    window.location.replace('index.html?needLogin=1');
+  }
+
+  function handleAuthExpiredAndAbort(res) {
+    forceRedirectToLogin();
+    if (isRedirectingToLogin) {
+      return new Promise(() => {});
+    }
+    return Promise.resolve(Object.assign(
+      { ok: false, expired: true, needLogin: true },
+      res && typeof res === 'object' ? res : { error: '세션이 만료되었습니다.' }
+    ));
+  }
 
   function getSession() {
     try {
@@ -45,7 +101,7 @@
   function requireSessionOrRedirect() {
     const s = getSession();
     if (!s || !s.token || !s.name) {
-      window.location.replace('index.html?needLogin=1');
+      forceRedirectToLogin();
       return null;
     }
     return s;
@@ -53,8 +109,8 @@
 
   function requireSession() {
     const s = getSession();
-    if (!s || (!s.token && !s.userId)) {
-      window.location.replace('index.html?needLogin=1');
+    if (!s || !s.token) {
+      forceRedirectToLogin();
       return null;
     }
     return s;
@@ -191,13 +247,20 @@
   async function parseResponseJson(res) {
     const rawText = await res.text();
     if (!rawText) {
-      return { ok: false, error: `빈 응답이 반환되었습니다. (HTTP ${res.status})` };
+      return {
+        ok: false,
+        httpStatus: res.status,
+        networkError: true,
+        error: `빈 응답이 반환되었습니다. (HTTP ${res.status})`
+      };
     }
     try {
       return JSON.parse(rawText);
     } catch (_) {
       return {
         ok: false,
+        httpStatus: res.status,
+        parseError: true,
         error: `서버 응답(JSON) 파싱에 실패했습니다. (HTTP ${res.status})`
       };
     }
@@ -248,16 +311,17 @@
       };
 
       const timer = setTimeout(() => {
-        finish({ ok: false, error: '서버 응답 시간이 초과되었습니다.' });
+        finish({ ok: false, networkError: true, error: '서버 응답 시간이 초과되었습니다.' });
       }, timeoutMs);
 
       window[cbName] = (data) => {
-        finish(data && typeof data === 'object' ? data : { ok: false, error: '잘못된 서버 응답 형식입니다.' });
+        finish(data && typeof data === 'object' ? data : { ok: false, parseError: true, error: '잘못된 서버 응답 형식입니다.' });
       };
 
       script.onerror = () => {
         finish({
           ok: false,
+          networkError: true,
           error: 'Apps Script 응답이 차단되었거나(ERR_BLOCKED_BY_ORB) 연결에 실패했습니다.'
         });
       };
@@ -298,6 +362,11 @@
   }
 
   async function sendChunkedGetJsonp(merged, options = {}, chunkSize = TEXT_CHUNK_SIZE) {
+    if (isRedirectingToLogin) {
+      return new Promise(() => {});
+    }
+
+    const isAuthAction = merged.action === 'login' || merged.action === 'logout';
     const fieldToSplit = findLongestStringField(merged);
     if (!fieldToSplit || typeof merged[fieldToSplit] !== 'string' || merged[fieldToSplit].length <= 1) {
       const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${buildGetQueryString(merged).length}자)`;
@@ -330,7 +399,13 @@
       }
       const fullUrl = `${GAS_WEBAPP_URL}?${qs}`;
       lastRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
-      if (!lastRes || !lastRes.ok) {
+      if (!lastRes || !lastRes.ok || lastRes.valid === false) {
+        if (!isAuthAction && (
+          (merged.action === 'verifySession' && !lastRes?.networkError && !lastRes?.parseError) ||
+          isAuthExpiredResponse(lastRes)
+        )) {
+          return handleAuthExpiredAndAbort(lastRes);
+        }
         const errText = (lastRes && lastRes.error) || `청크 전송 중 오류가 발생했습니다. (${idx + 1}/${chunks.length})`;
         if (!options.silent) showNotice(errText, 'error');
         return { ok: false, error: errText };
@@ -340,6 +415,11 @@
   }
 
   async function sendSingleGetJsonp(merged, options = {}) {
+    if (isRedirectingToLogin) {
+      return new Promise(() => {});
+    }
+
+    const isAuthAction = merged.action === 'login' || merged.action === 'logout';
     const queryString = buildGetQueryString(merged);
     const hasChunkMeta = Boolean(merged && merged.__chunkBatchId);
     const longField = !hasChunkMeta ? findLongestStringField(merged) : '';
@@ -347,8 +427,14 @@
     if (queryString.length <= GET_SAFE_URL_LEN) {
       const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
       const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
-      if (jsonpRes && jsonpRes.ok) {
+      if (jsonpRes && jsonpRes.ok && jsonpRes.valid !== false) {
         return jsonpRes;
+      }
+      if (!isAuthAction && (
+        (merged.action === 'verifySession' && !jsonpRes?.networkError && !jsonpRes?.parseError) ||
+        isAuthExpiredResponse(jsonpRes)
+      )) {
+        return handleAuthExpiredAndAbort(jsonpRes);
       }
       if (!hasChunkMeta && longField && String(merged[longField] || '').length > TEXT_CHUNK_SIZE) {
         return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
@@ -373,9 +459,19 @@
       return { ok: false, error: 'common_2.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
     }
 
+    const isAuthAction = action === 'login' || action === 'logout';
+    if (!isAuthAction && isRedirectingToLogin) {
+      return new Promise(() => {});
+    }
+
     const s = getSession();
+    const token = (payload && payload.token) || (s && s.token) || '';
+    if (!isAuthAction && !token) {
+      return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
+    }
+
     const merged = Object.assign(
-      { action, token: (payload && payload.token) || (s && s.token) || '' },
+      { action, token },
       payload || {}
     );
 
@@ -397,15 +493,27 @@
         redirect: 'follow',
         signal: controller ? controller.signal : undefined
       });
+      if (!isAuthAction && res.status === 401) {
+        return handleAuthExpiredAndAbort({ httpStatus: 401, error: '세션이 만료되었습니다.' });
+      }
       const parsed = await parseResponseJson(res);
-      if (parsed && parsed.ok) {
+      if (parsed && parsed.ok && parsed.valid !== false) {
         return parsed;
+      }
+      if (!isAuthAction && (
+        (action === 'verifySession' && !parsed?.networkError && !parsed?.parseError) ||
+        isAuthExpiredResponse(parsed)
+      )) {
+        return handleAuthExpiredAndAbort(Object.assign({}, parsed, { httpStatus: res.status }));
       }
       if (!options.silent) {
         showNotice((parsed && parsed.error) || '요청 처리에 실패했습니다.', 'error');
       }
       return parsed;
     } catch (err) {
+      if (isRedirectingToLogin) {
+        return new Promise(() => {});
+      }
       if (options.fallbackToGetOnError) {
         return sendSingleGetJsonp(merged, options);
       }
@@ -418,6 +526,7 @@
       }
       return {
         ok: false,
+        networkError: true,
         error: errMsg
       };
     } finally {
@@ -479,10 +588,14 @@
 
   async function verifySessionWithServer() {
     const s = getSession();
-    if (!s || !s.token) return { ok: false };
+    if (!s || !s.token) {
+      return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
+    }
     const res = await callGasApi('verifySession', { token: s.token }, 'GET', { silent: true });
-    if (!res || !res.ok) {
-      clearSession();
+    if (!res || !res.ok || res.valid === false || !res.user) {
+      if (!res || (!res.networkError && !res.parseError)) {
+        return handleAuthExpiredAndAbort(res);
+      }
       return { ok: false, error: res && res.error };
     }
     const userInfo = res.user || {};
@@ -561,8 +674,12 @@
   }
 
   async function createPost(postPayload) {
-    const nowStr = formatNow();
     const s = getSession() || {};
+    if (!s.token) {
+      return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
+    }
+
+    const nowStr = formatNow();
     const tempId = `local_post_${Date.now()}`;
     const localPost = Object.assign({
       id: tempId,
@@ -657,6 +774,11 @@
   }
 
   async function saveSchedule(schedulePayload) {
+    const s = getSession() || {};
+    if (!s.token) {
+      return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
+    }
+
     const id = schedulePayload.id || `sch_${Date.now()}`;
     const item = Object.assign({}, schedulePayload, { id });
     const cached = readCache('schedules_ALL', []);
@@ -743,6 +865,10 @@
     }
 
     const s = getSession();
+    if (!s || !s.token) {
+      return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
+    }
+
     const folderPath = meta.folderPath || MYBOX_FOLDER_PATH;
     showLoadingNotice(`${folderPath} 폴더로 "${file.name}" 업로드 중...`);
 
@@ -797,6 +923,9 @@
       showNotice(`"${file.name}" 업로드 완료 (${folderPath})`, 'success');
       return fileRecord;
     } catch (err) {
+      if (isRedirectingToLogin) {
+        return new Promise(() => {});
+      }
       hideLoadingNotice();
       showNotice(`업로드 실패: ${err && err.message ? err.message : String(err)}`, 'error');
       throw err;
@@ -1028,6 +1157,9 @@
     clearSession,
     requireSessionOrRedirect,
     requireSession,
+    forceRedirectToLogin,
+    isAuthExpiredResponse,
+    isRedirecting: () => isRedirectingToLogin,
     isGasConfigured,
     callGasApi,
     loginStudyUser,
