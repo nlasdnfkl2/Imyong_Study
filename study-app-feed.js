@@ -1,13 +1,20 @@
 /* ==========================================================================
    study-app-feed.js
 - 피드 및 피드 모아보기 렌더링, 게시물 작성/인라인 수정/삭제
-- 연결 일정 기준 자동 회차·반복 발생일 실시간 반영
+- 연결 일정 기준 자동 회차·반복 발생일 실시간 반영 (linkedQuestionIds 포함)
 - 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
-- 댓글 및 @멘션, 작성자별 개인 메모 및 개인별 임시 메모
+- 뷰별 고유 ID·데이터 속성 분리 (인라인 수정 / 댓글 / @멘션 / OCR 연동)
+- 작성자별 개인 메모 및 개인별 임시 메모
    ========================================================================== */
 
 const MYBOX_FOLDER_DEFAULT = '/study';
 const PERSONAL_MEMOS_DATA_KEY = 'personal_memos_v1';
+
+function isElementVisibleInFeedView(el) {
+  if (!el || !el.isConnected) return false;
+  if (el.closest('.hidden-view')) return false;
+  return el.offsetParent !== null || el.getClientRects().length > 0;
+}
 
 function syncValueAfterPaste(event, targetEl, onSynced) {
   if (!targetEl) return;
@@ -47,9 +54,21 @@ function openQuestionComposer() {
 }
 
 function resolvePostScheduleDisplay(post) {
-  const linkedSch = post?.scheduleId
-    ? (AppState.schedules || []).find(s => String(s?.id || '') === String(post.scheduleId))
+  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
+  const linkedSchId = window.getLinkedScheduleIdForQuestion?.(post) || String(post?.scheduleId || '').trim();
+  let linkedSch = linkedSchId
+    ? (schedules.find(s => String(s?.id || '') === String(linkedSchId)) || null)
     : null;
+
+  if (!linkedSch) {
+    const postIdStr = String(post?.id || '').trim();
+    if (postIdStr) {
+      linkedSch = schedules.find(s =>
+        Array.isArray(s?.linkedQuestionIds) && s.linkedQuestionIds.map(String).includes(postIdStr)
+      ) || null;
+    }
+  }
+
   const savedDate = String(post?.scheduleDate || '').trim().slice(0, 10);
   const savedRound = String(post?.sessionRound || '').trim();
 
@@ -313,9 +332,11 @@ window.onStagedPostFilesChange = onStagedPostFilesChange;
 window.clearStagedPostFiles = clearStagedPostFiles;
 window.renameStagedPostFile = renameStagedPostFile;
 window.removeStagedPostFile = removeStagedPostFile;
+window.renderStagedPostFiles = renderStagedPostFiles;
 window.initPostDropzone = initPostDropzone;
 window.onTogglePostMemberSplit = onTogglePostMemberSplit;
 window.initMemberSplitSlots = initMemberSplitSlots;
+window.renderMemberSplitSlots = renderMemberSplitSlots;
 window.onMemberSplitFilesSelected = onMemberSplitFilesSelected;
 window.onMemberSplitDrop = onMemberSplitDrop;
 window.renameMemberSplitFile = renameMemberSplitFile;
@@ -427,6 +448,8 @@ function rerenderActivePostViews() {
   renderFeedOnly();
   window.renderQuestionsOnly?.();
   window.renderMyFeedback?.();
+  window.updateUnansweredBadge?.();
+  requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
 }
 
 function editPostById(postId) {
@@ -441,15 +464,29 @@ function cancelEditPostById() {
   rerenderActivePostViews();
 }
 
-async function submitInlinePostEdit(postId) {
+function findInlineEditorContainer(postId, triggerEl = null) {
+  const domId = String(postId);
+  if (triggerEl && typeof triggerEl.closest === 'function') {
+    const localBox = triggerEl.closest('[data-inline-post-editor]');
+    if (localBox) return localBox;
+  }
+  const allBoxes = Array.from(document.querySelectorAll(`[data-inline-post-editor="${CSS.escape(domId)}"]`));
+  if (allBoxes.length) {
+    return allBoxes.find(isElementVisibleInFeedView) || allBoxes[0];
+  }
+  return null;
+}
+
+async function submitInlinePostEdit(postId, triggerEl = null) {
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   if (!post) return;
 
   const domId = String(post.id);
-  const titleEl = document.getElementById(`editPostTitle_${domId}`);
-  const contentEl = document.getElementById(`editPostContent_${domId}`);
-  const roundEl = document.getElementById(`editPostRound_${domId}`);
-  const schSelEl = document.getElementById(`editPostSch_${domId}`);
+  const editorBox = findInlineEditorContainer(domId, triggerEl);
+  const titleEl = editorBox?.querySelector('[data-edit-field="title"]') || document.getElementById(`editPostTitle_${domId}`);
+  const contentEl = editorBox?.querySelector('[data-edit-field="content"]') || document.getElementById(`editPostContent_${domId}`);
+  const roundEl = editorBox?.querySelector('[data-edit-field="round"]') || document.getElementById(`editPostRound_${domId}`);
+  const schSelEl = editorBox?.querySelector('[data-edit-field="schedule"]') || document.getElementById(`editPostSch_${domId}`);
 
   const nextTitle = String(titleEl?.value ?? post.title ?? '').trim() || post.title;
   const nextContent = String(contentEl?.value ?? post.content ?? '').trim() || post.content;
@@ -466,6 +503,8 @@ async function submitInlinePostEdit(postId) {
     }
   }
 
+  const { linkedSch: prevLinkedSch } = resolvePostScheduleDisplay(post);
+  const prevSchId = prevLinkedSch ? String(prevLinkedSch.id || '') : String(post.scheduleId || '');
   const chosenSchId = schSelEl?.value || '';
   let nextScheduleId = '';
   let nextScheduleDate = '';
@@ -476,7 +515,7 @@ async function submitInlinePostEdit(postId) {
       const savedDate = String(post.scheduleDate || '').trim().slice(0, 10);
       const repeatDays = window.getNormalizedRepeatDays?.(schObj.repeatDays) || [];
       const keepSavedOcc = Boolean(
-        String(post.scheduleId || '') === String(chosenSchId) &&
+        String(prevSchId) === String(chosenSchId) &&
         repeatDays.length &&
         savedDate &&
         (window.getOccurrencesForScheduleOnDate?.(schObj, savedDate) || []).length > 0
@@ -507,30 +546,33 @@ async function submitInlinePostEdit(postId) {
   }
 }
 
-function buildInlinePostEditorHtml(post) {
+function buildInlinePostEditorHtml(post, viewContext = '') {
   const domId = escapeHtml(String(post.id));
+  const ctxPrefix = viewContext && viewContext !== 'feed' ? `${escapeHtml(String(viewContext))}__` : '';
+  const { linkedSch } = resolvePostScheduleDisplay(post);
+  const effectiveSchId = linkedSch ? String(linkedSch.id || '') : String(post.scheduleId || '');
   const schOptions = window.getAllScheduleOptions?.() || [];
   const schSelectHtml = `
-    <select id="editPostSch_${domId}" style="font-size:0.78rem; padding:5px 8px;">
+    <select id="editPostSch_${ctxPrefix}${domId}" data-edit-field="schedule" style="font-size:0.78rem; padding:5px 8px;">
       <option value="">연결 일정 없음</option>
       ${schOptions.map(o => `
-        <option value="${escapeHtml(o.id)}" ${String(post.scheduleId || '') === String(o.id) ? 'selected' : ''}>${escapeHtml(o.label)}</option>
+        <option value="${escapeHtml(o.id)}" ${effectiveSchId === String(o.id) ? 'selected' : ''}>${escapeHtml(o.label)}</option>
       `).join('')}
     </select>
   `;
 
   return `
-    <div style="margin-top:8px; padding:10px; background:#fff9db; border:2px solid var(--black); display:flex; flex-direction:column; gap:8px;">
+    <div data-inline-post-editor="${domId}" style="margin-top:8px; padding:10px; background:#fff9db; border:2px solid var(--black); display:flex; flex-direction:column; gap:8px;">
       <div style="font-size:0.78rem; font-weight:900;">게시물 인라인 수정</div>
-      <input type="text" id="editPostTitle_${domId}" value="${escapeHtml(post.title || '')}" placeholder="제목 입력" style="font-size:0.84rem; padding:6px 8px;">
-      <textarea id="editPostContent_${domId}" rows="4" onpaste="syncValueAfterPaste(event, this)" placeholder="내용 입력" style="font-size:0.82rem; padding:6px 8px;">${escapeHtml(post.content || '')}</textarea>
+      <input type="text" id="editPostTitle_${ctxPrefix}${domId}" data-edit-field="title" value="${escapeHtml(post.title || '')}" placeholder="제목 입력" style="font-size:0.84rem; padding:6px 8px;">
+      <textarea id="editPostContent_${ctxPrefix}${domId}" data-edit-field="content" rows="4" onpaste="syncValueAfterPaste(event, this)" placeholder="내용 입력" style="font-size:0.82rem; padding:6px 8px;">${escapeHtml(post.content || '')}</textarea>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <input type="text" id="editPostRound_${domId}" value="${escapeHtml(post.sessionRound || '')}" placeholder="회차 (예: 1회차)" style="width:130px; font-size:0.78rem; padding:5px 8px;">
+        <input type="text" id="editPostRound_${ctxPrefix}${domId}" data-edit-field="round" value="${escapeHtml(post.sessionRound || '')}" placeholder="회차 (예: 1회차)" style="width:130px; font-size:0.78rem; padding:5px 8px;">
         ${schSelectHtml}
       </div>
       <div style="font-size:0.72rem; color:#555; font-weight:700;">※ 스터디 일정이 연결된 게시물은 화면의 회차 배지가 연결 일정의 자동 계산 회차에 맞춰 표시됩니다.</div>
       <div class="row-actions" style="gap:6px; justify-content:flex-end;">
-        <button type="button" class="btn sm green" style="padding:4px 10px; font-size:0.75rem;" onclick="submitInlinePostEdit('${escapeHtml(post.id)}')">수정 저장</button>
+        <button type="button" class="btn sm green" style="padding:4px 10px; font-size:0.75rem;" onclick="submitInlinePostEdit('${escapeHtml(post.id)}', this)">수정 저장</button>
         <button type="button" class="btn sm" style="padding:4px 10px; font-size:0.75rem;" onclick="cancelEditPostById()">취소</button>
       </div>
     </div>
@@ -714,7 +756,14 @@ function getTargetFilesArray(postId, commentId = '') {
   const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
   if (!post) return [];
   if (commentId) {
-    const cmt = (post.comments || []).find(c => String(c.id) === String(commentId));
+    let comments = Array.isArray(post.comments) ? post.comments : [];
+    if (!comments.length && typeof post.comments === 'string' && post.comments.trim()) {
+      try {
+        const parsed = JSON.parse(post.comments);
+        if (Array.isArray(parsed)) comments = parsed;
+      } catch (_) {}
+    }
+    const cmt = comments.find(c => String(c.id) === String(commentId));
     return Array.isArray(cmt?.files) ? [...cmt.files] : [];
   }
   return Array.isArray(post.files) ? [...post.files] : [];
@@ -739,6 +788,8 @@ async function renameAttachedFile(postId, commentId, fileIdx) {
     renderFeed();
     renderFeedOnly();
     window.renderQuestionsOnly?.();
+    window.updateUnansweredBadge?.();
+    requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
   } catch (err) {
     alert(err.message || '파일 이름 변경에 실패했습니다.');
   }
@@ -761,6 +812,8 @@ async function removeAttachedFile(postId, commentId, fileIdx) {
     renderFeed();
     renderFeedOnly();
     window.renderQuestionsOnly?.();
+    window.updateUnansweredBadge?.();
+    requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
   } catch (err) {
     alert(err.message || '파일 삭제에 실패했습니다.');
   }
@@ -783,6 +836,8 @@ function triggerAppendPostFiles(postId, slot = '') {
       renderFeed();
       renderFeedOnly();
       window.renderQuestionsOnly?.();
+      window.updateUnansweredBadge?.();
+      requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
     } catch (err) {
       alert(err.message || '파일 추가 업로드에 실패했습니다.');
     }
@@ -809,7 +864,9 @@ function formatMentionTextHtml(rawText) {
 }
 
 function onCommentInputMention(inputEl, postId) {
-  const bar = document.getElementById(`mentionBar_${String(postId)}`);
+  const cmtBox = inputEl?.closest?.('.comments-box');
+  const bar = cmtBox?.querySelector(`[data-mention-bar="${CSS.escape(String(postId))}"]`)
+    || document.getElementById(`mentionBar_${String(postId)}`);
   if (!bar || !inputEl) return;
   const val = String(inputEl.value ?? '');
   const atIdx = val.lastIndexOf('@');
@@ -818,7 +875,7 @@ function onCommentInputMention(inputEl, postId) {
     const matches = STUDY_MEMBERS.filter(m => !query || m.includes(query));
     if (matches.length) {
       bar.innerHTML = `<span style="font-size:0.72rem; font-weight:800;">멘션:</span>` +
-        matches.map(m => `<button type="button" class="mention-pick-btn" onclick="applyMentionToComment('${escapeHtml(postId)}', '${escapeHtml(m)}')">@${escapeHtml(m)}</button>`).join('');
+        matches.map(m => `<button type="button" class="mention-pick-btn" onclick="applyMentionToComment('${escapeHtml(postId)}', '${escapeHtml(m)}', this)">@${escapeHtml(m)}</button>`).join('');
       bar.classList.add('is-show');
       return;
     }
@@ -826,9 +883,18 @@ function onCommentInputMention(inputEl, postId) {
   bar.classList.remove('is-show');
 }
 
-function applyMentionToComment(postId, memberName) {
-  const inp = document.getElementById(`cmtInput_${String(postId)}`);
-  const bar = document.getElementById(`mentionBar_${String(postId)}`);
+function applyMentionToComment(postId, memberName, btnEl = null) {
+  const key = String(postId);
+  const cmtBox = btnEl?.closest?.('.comments-box');
+  let inp = cmtBox?.querySelector(`input[data-cmt-post-id="${CSS.escape(key)}"]`) || null;
+  if (!inp) {
+    const allInputs = Array.from(document.querySelectorAll(`input[data-cmt-post-id="${CSS.escape(key)}"]`));
+    inp = allInputs.find(isElementVisibleInFeedView)
+      || allInputs[0]
+      || document.getElementById(`cmtInput_${key}`);
+  }
+  const bar = cmtBox?.querySelector(`[data-mention-bar="${CSS.escape(key)}"]`)
+    || document.getElementById(`mentionBar_${key}`);
   if (!inp) return;
   const val = String(inp.value ?? '');
   const atIdx = val.lastIndexOf('@');
@@ -851,19 +917,23 @@ function onCommentFileSelected(inputEl, postId) {
 }
 
 function renderCommentStagedChip(postId) {
-  const wrap = document.getElementById(`cmtStaged_${String(postId)}`);
-  if (!wrap) return;
-  const list = AppState.commentStagedFiles[postId] || [];
-  if (!list.length) {
-    wrap.innerHTML = '';
-    return;
+  const key = String(postId);
+  const wraps = Array.from(document.querySelectorAll(`[data-cmt-staged="${CSS.escape(key)}"]`));
+  if (!wraps.length) {
+    const fallback = document.getElementById(`cmtStaged_${key}`);
+    if (fallback) wraps.push(fallback);
   }
-  wrap.innerHTML = list.map((it, idx) => `
-    <span class="staged-file-pill" style="padding:2px 6px; font-size:0.71rem;">
-      <span>${escapeHtml(it.customName)}</span>
-      <button type="button" class="staged-file-remove" onclick="removeCommentStagedFile('${escapeHtml(postId)}', ${idx})">×</button>
-    </span>
-  `).join('');
+  if (!wraps.length) return;
+  const list = AppState.commentStagedFiles[postId] || [];
+  const html = list.length
+    ? list.map((it, idx) => `
+      <span class="staged-file-pill" style="padding:2px 6px; font-size:0.71rem;">
+        <span>${escapeHtml(it.customName)}</span>
+        <button type="button" class="staged-file-remove" onclick="removeCommentStagedFile('${escapeHtml(postId)}', ${idx})">×</button>
+      </span>
+    `).join('')
+    : '';
+  wraps.forEach(wrap => { wrap.innerHTML = html; });
 }
 
 function removeCommentStagedFile(postId, idx) {
@@ -875,9 +945,14 @@ function removeCommentStagedFile(postId, idx) {
 async function handleAddComment(event, postId) {
   event.preventDefault();
   const key = String(postId);
-  const inp = document.getElementById(`cmtInput_${key}`);
-  const anonEl = document.getElementById(`cmtAnon_${key}`);
-  const secretEl = document.getElementById(`cmtSecret_${key}`);
+  const formEl = event.target;
+  const inp = formEl?.querySelector(`input[data-cmt-post-id="${CSS.escape(key)}"]`)
+    || formEl?.querySelector('input[type="text"]')
+    || document.getElementById(`cmtInput_${key}`);
+  const anonEl = formEl?.querySelector('input[data-cmt-role="anon"]')
+    || document.getElementById(`cmtAnon_${key}`);
+  const secretEl = formEl?.querySelector('input[data-cmt-role="secret"]')
+    || document.getElementById(`cmtSecret_${key}`);
   const text = String(inp?.value ?? '').trim();
   if (!text) return;
 
@@ -909,6 +984,8 @@ async function handleAddComment(event, postId) {
     renderFeedOnly();
     window.renderQuestionsOnly?.();
     window.renderMyFeedback?.();
+    window.updateUnansweredBadge?.();
+    requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
   } catch (err) {
     alert(err.message || '댓글 등록에 실패했습니다.');
   }
@@ -916,10 +993,14 @@ async function handleAddComment(event, postId) {
 
 function buildStandardPostCardHtml(post, options = {}) {
   const category = String(post?.category || '').trim();
+  const viewContext = String(options.viewContext || 'feed').trim();
   if (category === '질문' && typeof window.buildQuestionCardHtml === 'function') {
-    return window.buildQuestionCardHtml(post);
+    return window.buildQuestionCardHtml(post, viewContext);
   }
 
+  const cmtDomKey = viewContext === 'feed'
+    ? String(post.id)
+    : `${viewContext}__${String(post.id)}`;
   const showComposerTools = options.showComposerTools !== false;
   const authorDisplay = post.isAnonymous ? '익명' : (post.author || post.authorId || '스터디원');
   const meId = AppState.session?.userId || '';
@@ -964,13 +1045,13 @@ function buildStandardPostCardHtml(post, options = {}) {
       <div class="q-members-grid">
         ${STUDY_MEMBERS.map(member => {
           const editorId = typeof window.getQuestionEditorId === 'function'
-            ? window.getQuestionEditorId(post.id, member)
-            : `qAnsEditor_${CSS.escape(String(post.id))}_${CSS.escape(member)}`;
+            ? window.getQuestionEditorId(post.id, member, viewContext)
+            : `qAnsEditor_${CSS.escape(cmtDomKey)}_${CSS.escape(member)}`;
           return `
             <div class="q-member-card">
               <div class="q-member-head"><span class="pill">${escapeHtml(member)}</span></div>
               <textarea id="${escapeHtml(editorId)}" data-q-post-id="${escapeHtml(String(post.id))}" data-q-member="${escapeHtml(member)}" rows="2" onpaste="syncValueAfterPaste(event, this)" placeholder="${escapeHtml(member)} 답변 작성·수정..." style="font-size:0.8rem; padding:6px 8px;"></textarea>
-              <button type="button" class="btn sm green" onclick="window.saveMemberQuestionAnswer?.('${escapeHtml(String(post.id))}', '${escapeHtml(member)}')">${escapeHtml(member)} 답변 저장</button>
+              <button type="button" class="btn sm green" onclick="window.saveMemberQuestionAnswer?.('${escapeHtml(String(post.id))}', '${escapeHtml(member)}', event, this)">${escapeHtml(member)} 답변 저장</button>
             </div>
           `;
         }).join('')}
@@ -986,30 +1067,30 @@ function buildStandardPostCardHtml(post, options = {}) {
     <div class="comments-box">
       ${commentsHtml || '<span style="font-size:0.76rem; color:#666; font-weight:700;">아직 댓글이 없습니다.</span>'}
       <form class="comment-form" onsubmit="handleAddComment(event, '${escapeHtml(post.id)}')">
-        <input type="text" id="cmtInput_${escapeHtml(post.id)}" placeholder="@이름 멘션 및 댓글 입력..." oninput="onCommentInputMention(this, '${escapeHtml(post.id)}')" onpaste="syncValueAfterPaste(event, this, () => onCommentInputMention(this, '${escapeHtml(post.id)}'))" required>
-        <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="cmtAnon_${escapeHtml(post.id)}"><span>익명</span></label>
-        <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="cmtSecret_${escapeHtml(post.id)}"><span>비밀</span></label>
+        <input type="text" id="cmtInput_${escapeHtml(cmtDomKey)}" data-cmt-post-id="${escapeHtml(post.id)}" placeholder="@이름 멘션 및 댓글 입력..." oninput="onCommentInputMention(this, '${escapeHtml(post.id)}')" onpaste="syncValueAfterPaste(event, this, () => onCommentInputMention(this, '${escapeHtml(post.id)}'))" required>
+        <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="cmtAnon_${escapeHtml(cmtDomKey)}" data-cmt-role="anon"><span>익명</span></label>
+        <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="cmtSecret_${escapeHtml(cmtDomKey)}" data-cmt-role="secret"><span>비밀</span></label>
         <button type="submit" class="btn sm cyan">등록</button>
         <div class="comment-file-row">
-          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="document.getElementById('cmtFileInp_${escapeHtml(post.id)}').click()">+ 파일</button>
+          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="this.closest('form')?.querySelector('input[type=file]')?.click()">+ 파일</button>
           <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'comment', postId: '${escapeHtml(post.id)}' })">🎙️ 녹음</button>
-          <input type="file" id="cmtFileInp_${escapeHtml(post.id)}" class="sr-file-input" multiple onchange="onCommentFileSelected(this, '${escapeHtml(post.id)}')">
-          <span id="cmtStaged_${escapeHtml(post.id)}" style="display:inline-flex; flex-wrap:wrap; gap:4px;"></span>
+          <input type="file" id="cmtFileInp_${escapeHtml(cmtDomKey)}" class="sr-file-input" multiple onchange="onCommentFileSelected(this, '${escapeHtml(post.id)}')">
+          <span id="cmtStaged_${escapeHtml(cmtDomKey)}" data-cmt-staged="${escapeHtml(post.id)}" style="display:inline-flex; flex-wrap:wrap; gap:4px;"></span>
         </div>
       </form>
-      <div class="mention-suggest-bar" id="mentionBar_${escapeHtml(post.id)}"></div>
+      <div class="mention-suggest-bar" id="mentionBar_${escapeHtml(cmtDomKey)}" data-mention-bar="${escapeHtml(post.id)}"></div>
     </div>
   ` : `<div class="comments-box">${commentsHtml || '<span style="font-size:0.76rem; color:#666; font-weight:700;">댓글 없음</span>'}</div>`;
 
   const postBodyOrEditorHtml = isEditingThisPost
-    ? buildInlinePostEditorHtml(post)
+    ? buildInlinePostEditorHtml(post, viewContext)
     : `
       <div class="post-title">${escapeHtml(post.title || '')}</div>
       <div class="post-body">${formatMentionTextHtml(post.content || '')}</div>
     `;
 
   return `
-    <article class="post-card" data-post-card-id="${escapeHtml(post.id)}">
+    <article class="post-card" data-post-card-id="${escapeHtml(post.id)}" data-card-context="${escapeHtml(viewContext)}">
       <div class="post-top">
         <div class="row-actions" style="gap:5px;">
           <span class="pill ${catClass}">${escapeHtml(category || '면접')}</span>
@@ -1051,7 +1132,7 @@ function renderFeed() {
     listEl.innerHTML = '<div class="post-card">표시할 게시물이 없습니다.</div>';
     return;
   }
-  listEl.innerHTML = filtered.map(p => buildStandardPostCardHtml(p, { showComposerTools: true })).join('');
+  listEl.innerHTML = filtered.map(p => buildStandardPostCardHtml(p, { showComposerTools: true, viewContext: 'feed' })).join('');
 }
 
 function filterFeedOnly(cat, btnEl) {
@@ -1070,7 +1151,7 @@ function renderFeedOnly() {
     listEl.innerHTML = '<div class="post-card">피드 게시글이 없습니다.</div>';
     return;
   }
-  listEl.innerHTML = filtered.map(p => buildStandardPostCardHtml(p, { showComposerTools: true })).join('');
+  listEl.innerHTML = filtered.map(p => buildStandardPostCardHtml(p, { showComposerTools: true, viewContext: 'feedOnly' })).join('');
 }
 
 window.filterFeed = filterFeed;
@@ -1081,6 +1162,7 @@ window.handleAddComment = handleAddComment;
 window.onCommentInputMention = onCommentInputMention;
 window.applyMentionToComment = applyMentionToComment;
 window.onCommentFileSelected = onCommentFileSelected;
+window.renderCommentStagedChip = renderCommentStagedChip;
 window.removeCommentStagedFile = removeCommentStagedFile;
 window.buildStandardPostCardHtml = buildStandardPostCardHtml;
 
@@ -1309,7 +1391,7 @@ function renderTempMemos() {
   listEl.innerHTML = list.map((t, idx) => `
     <div class="temp-memo-box" data-memo-id="${escapeHtml(t.id)}" data-memo-index="${idx}">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
-        <span style="font-size:0.8rem; font-weight:700; white-space:pre-line;">${escapeHtml(t.text)}</span>
+        <span style="font-size:0.8rem; font-weight:700; white-space:pre-line;">${escapeHtml(t.text ?? t.content ?? '')}</span>
         <div class="row-actions" style="gap:4px;">
           <button type="button" class="btn sm js-edit-temp-memo-btn" data-edit-temp-memo-id="${escapeHtml(t.id)}" data-memo-index="${idx}" style="padding:1px 6px; font-size:0.68rem;" onclick="window.startEditMemo?.('temp', '${escapeHtml(t.id)}')">수정</button>
           <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.68rem;" onclick="deleteTempMemo('${escapeHtml(t.id)}')">×</button>
