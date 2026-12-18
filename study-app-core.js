@@ -4,11 +4,11 @@
 - 공용 중첩 안전 로딩 오버레이 (window.__screenLoadingCount / withScreenLoading)
 - 스터디 일정(단일·반복) 전역 날짜·시간순 회차 자동 계산 (이전 일정 추가/삭제 시 자동 갱신)
 - 피드 게시물 회차 중복 등록 방지
-- 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 1:N 질문-일정 하위 연결 관리
+- 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 스터디 1 : 질문 N 연결 관리 (질문당 최대 1개 일정)
 - 질문 상태 분류 (답할 질문 / 예정된 질문 / 지난 질문)
 - 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분)
-- 개인 메모 수정 기능 & 우측 메모 동행 '바로 사용 가능한 미니 타이머'
-- 세로로 긴 화면에서 페이지 내릴 때 상단 기능 바(타이머 / 메모) 동기화
+- 개인 메모 수정 기능 & 우측 메모 동행 미니 타이머
+- 세로로 긴 화면에서 스크롤 시 상단 기능 바(타이머 / 메모) 동기화
 - 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
    ========================================================================== */
 
@@ -776,8 +776,8 @@ function renderSessionHeader() {
   const u = AppState.session || {};
   const name = u.name || u.userId || '스터디원';
   const roleLabel = u.role === 'admin' ? '관리자' : '스터디원';
-  const bdayBadge = u.isBirthdayToday ? ' · 🎂 오늘 생일 축하합니다!' : '';
-  el.textContent = `${name} (${roleLabel}) · 오늘(${getTodayKstDateStr()})${bdayBadge}`;
+  const bdayBadge = u.isBirthdayToday ? ' · 🎂 생일 축하합니다!' : '';
+  el.textContent = `${name} (${roleLabel}) · ${getTodayKstDateStr()}${bdayBadge}`;
 }
 
 function openPasswordModal(forceMode = false) {
@@ -795,7 +795,7 @@ function closePasswordModal() {
   const modal = document.getElementById('passwordModal');
   if (!modal) return;
   if (modal.dataset.force === '1') {
-    alert('초기 비밀번호(생일) 상태에서는 새 비밀번호를 먼저 변경해 주세요.');
+    alert('초기 비밀번호를 먼저 변경해 주세요.');
     return;
   }
   modal.style.display = 'none';
@@ -1376,17 +1376,17 @@ function refreshRoundDropdowns() {
     );
 
     if (!isStudy) {
-      schRoundSel.innerHTML = '<option value="">회차 없음 (비스터디)</option>';
+      schRoundSel.innerHTML = '<option value="">회차 없음</option>';
       schRoundSel.value = '';
     } else {
       const preview = previewAutoRoundForCandidate(candidate, AppState.editingScheduleId || '');
       let autoLabel = '자동 계산';
       if (preview.hasOccurrence && preview.roundLabel) {
         autoLabel = preview.isRepeat
-          ? `자동 계산 (예상: ${preview.roundLabel}~ · 일정 변경 시 자동 갱신)`
-          : `자동 계산 (예상: ${preview.roundLabel} · 일정 변경 시 자동 갱신)`;
+          ? `자동 (${preview.roundLabel}~)`
+          : `자동 (${preview.roundLabel})`;
       } else if (preview.isRepeat && !preview.hasOccurrence) {
-        autoLabel = '자동 계산 (선택 기간 내 해당 요일 없음)';
+        autoLabel = '자동 (해당 요일 없음)';
       }
 
       const optsHtml = [`<option value="">${escapeHtml(autoLabel)}</option>`];
@@ -1441,7 +1441,7 @@ function refreshPostScheduleDropdown(selectedSchId = '') {
   if (!sel) return;
   const current = String(selectedSchId || sel.value || '').trim();
   const opts = getAllScheduleOptions();
-  sel.innerHTML = '<option value="">연결할 스터디 일정 선택 (선택)</option>' + opts.map(o =>
+  sel.innerHTML = '<option value="">스터디 일정 선택</option>' + opts.map(o =>
     `<option value="${escapeHtml(o.id)}" data-date="${escapeHtml(o.date)}" data-round="${escapeHtml(o.roundLabel)}">${escapeHtml(o.label)}</option>`
   ).join('');
   if (current && opts.some(o => String(o.id) === current)) {
@@ -1497,7 +1497,7 @@ window.getAllScheduleOptions = getAllScheduleOptions;
 window.refreshPostScheduleDropdown = refreshPostScheduleDropdown;
 
 /* ==========================================================================
-   질문-일정 1:N 연결 조회 및 질문 상태 분류 유틸
+   질문-일정 연결 조회 (스터디 1 : 질문 N, 질문당 최대 1개 일정) 및 질문 상태 분류
    ========================================================================== */
 
 function parseLinkedQuestionIds(rawIds) {
@@ -1519,7 +1519,8 @@ function parseLinkedQuestionIds(rawIds) {
   return [];
 }
 
-function getLinkedSchedulesForQuestion(question) {
+// 레거시 중복 데이터까지 포함해 실제 존재하는 모든 연결 일정 조회
+function getLinkedSchedulesForQuestionRaw(question) {
   const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
   const qId = String(question?.id || '').trim();
   const seen = new Set();
@@ -1533,7 +1534,7 @@ function getLinkedSchedulesForQuestion(question) {
     matched.push(sch);
   };
 
-  // post.scheduleId (단일 또는 쉼표 구분 문자열 모두 수용)
+  // post.scheduleId (레거시 쉼표 구분 문자열 포함 안전 조회)
   const directRaw = String(question?.scheduleId || '').trim();
   if (directRaw) {
     directRaw.split(',').map(s => s.trim()).filter(Boolean).forEach(dirId => {
@@ -1541,7 +1542,7 @@ function getLinkedSchedulesForQuestion(question) {
     });
   }
 
-  // 모든 일정의 linkedQuestionIds 전수 검사 (1 질문 : 다 일정)
+  // 모든 일정의 linkedQuestionIds 전수 검사
   if (qId) {
     schedules.forEach(s => {
       if (parseLinkedQuestionIds(s?.linkedQuestionIds).includes(qId)) {
@@ -1551,6 +1552,17 @@ function getLinkedSchedulesForQuestion(question) {
   }
 
   return matched;
+}
+
+// 질문 1개당 최대 1개의 스터디 일정만 반환 (스터디 1 : 질문 N)
+function getLinkedSchedulesForQuestion(question) {
+  const allMatched = getLinkedSchedulesForQuestionRaw(question);
+  return allMatched.length <= 1 ? allMatched : [allMatched[0]];
+}
+
+// 이미 어떤 스터디 일정에라도 연결되어 있는지 여부 (삭제된 일정 ID는 자동 제외)
+function isQuestionLinkedToAnySchedule(question) {
+  return getLinkedSchedulesForQuestionRaw(question).length > 0;
 }
 
 function getLinkedScheduleIdsForQuestion(question) {
@@ -1707,7 +1719,9 @@ function syncQuestionClassificationMetadata() {
 }
 
 window.parseLinkedQuestionIds = parseLinkedQuestionIds;
+window.getLinkedSchedulesForQuestionRaw = getLinkedSchedulesForQuestionRaw;
 window.getLinkedSchedulesForQuestion = getLinkedSchedulesForQuestion;
+window.isQuestionLinkedToAnySchedule = isQuestionLinkedToAnySchedule;
 window.getLinkedScheduleIdsForQuestion = getLinkedScheduleIdsForQuestion;
 window.getLinkedScheduleIdForQuestion = getLinkedScheduleIdForQuestion;
 window.resolveQuestionTargetDate = resolveQuestionTargetDate;
@@ -1944,9 +1958,10 @@ window.saveEditedMemo = saveEditedMemo;
 window.renderMemoEditEditors = renderMemoEditEditors;
 
 /* ==========================================================================
-   캘린더 & 일정 CRUD + 인라인 질문 연결 패널 (1 질문 : 다 일정 허용)
+   캘린더 & 일정 CRUD + 인라인 질문 연결 패널 (스터디 1 : 질문 N, 질문당 최대 1개 일정)
    ========================================================================== */
 
+// 과거 중복 연결된 질문도 달력에서 확인하고 직접 해제할 수 있도록 양방향 조회 유지
 function getLinkedQuestionsForSchedule(sch) {
   const schId = String(sch?.id || '').trim();
   const explicitIds = parseLinkedQuestionIds(sch?.linkedQuestionIds);
@@ -2085,17 +2100,16 @@ function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
   const linking = AppState.linkingSchedule;
   if (!linking || String(linking.scheduleId) !== String(sch.id)) return '';
 
-  // 현재 일정에 이미 연결된 질문만 제외하고, 다른 일정에 연결된 질문도 선택 가능(1:N)
-  const alreadyLinkedIds = new Set(getLinkedQuestionsForSchedule(sch).map(q => String(q.id)));
+  // 이미 어떤 스터디 일정에라도 연결된 질문은 전부 제외 (질문 1개 : 스터디 1개)
   const candidates = (AppState.posts || []).filter(p => {
     if (String(p?.category || '').trim() !== '질문') return false;
-    return !alreadyLinkedIds.has(String(p.id));
+    return !isQuestionLinkedToAnySchedule(p);
   });
 
   if (!candidates.length) {
     return `
       <div class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#f8f9fa; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
-        <div style="font-size:0.76rem; font-weight:800; color:#555;">이 일정에 추가로 연결할 수 있는 질문이 없습니다. (모든 질문이 이미 이 일정에 연결되어 있습니다.)</div>
+        <div style="font-size:0.76rem; font-weight:800; color:#555;">연결 가능한 미연결 질문이 없습니다.</div>
         <div class="row-actions" style="gap:4px;">
           <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">닫기</button>
         </div>
@@ -2105,29 +2119,19 @@ function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
 
   const checkIdPrefix = `linkQ_${sch.id}`;
   const itemsHtml = candidates.map((q, idx) => {
-    const otherSchedules = getLinkedSchedulesForQuestion(q).filter(s => String(s?.id || '') !== String(sch.id));
-    const otherInfo = otherSchedules.length
-      ? (() => {
-          const labels = otherSchedules.map(os => {
-            const d = resolveDateForQuestionSchedule(q, os);
-            return d || String(os.title || '다른 일정');
-          });
-          return ` [다른 일정 연결됨 ${otherSchedules.length}개: ${labels.join(', ')}]`;
-        })()
-      : '';
-    const dateInfo = !otherInfo && q.scheduleDate ? ` (${q.scheduleDate})` : '';
+    const dateInfo = q.scheduleDate ? ` (${q.scheduleDate})` : '';
     const titleText = q.title || String(q.content || '').slice(0, 40);
     return `
       <label style="display:flex; align-items:flex-start; gap:6px; font-size:0.76rem; font-weight:700; padding:4px 6px; background:#fff; border:1px solid #ddd; cursor:pointer;">
         <input type="checkbox" class="js-linker-q-cb" value="${escapeHtml(q.id)}" id="${escapeHtml(`${checkIdPrefix}_${idx}`)}" style="margin-top:2px;">
-        <span style="overflow-wrap:anywhere;">Q. ${escapeHtml(titleText)}${escapeHtml(dateInfo)}${otherInfo ? `<span style="color:#0b5394; font-weight:800;">${escapeHtml(otherInfo)}</span>` : ''}</span>
+        <span style="overflow-wrap:anywhere;">Q. ${escapeHtml(titleText)}${escapeHtml(dateInfo)}</span>
       </label>
     `;
   }).join('');
 
   return `
     <div id="inlineLinkerBox_${escapeHtml(sch.id)}" class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#eef6ff; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
-      <div style="font-size:0.76rem; font-weight:900; color:#0b5394;">하위 연결할 면접 질문 선택 (다른 일정에 연결된 질문도 중복 선택 가능)</div>
+      <div style="font-size:0.76rem; font-weight:900; color:#0b5394;">연결할 질문 선택 (미연결 · 복수 선택)</div>
       <div style="display:flex; flex-direction:column; gap:4px; max-height:170px; overflow-y:auto;">
         ${itemsHtml}
       </div>
@@ -2147,7 +2151,7 @@ function renderDayScheduleList() {
   const occs = getSchedulesForDate(targetDate);
 
   if (!occs.length) {
-    listEl.innerHTML = `<div style="font-size:0.78rem; font-weight:700; color:#555; background:#fff; border:1.5px dashed var(--black); padding:8px 10px;">${escapeHtml(targetDate)}에 등록된 일정이 없습니다.</div>`;
+    listEl.innerHTML = `<div style="font-size:0.78rem; font-weight:700; color:#555; background:#fff; border:1.5px dashed var(--black); padding:8px 10px;">등록된 일정이 없습니다.</div>`;
     return;
   }
 
@@ -2155,7 +2159,7 @@ function renderDayScheduleList() {
     const sch = occ.schedule;
     const isEditing = String(AppState.editingScheduleId || '') === String(sch.id);
     const formattedRound = String(occ.computedRound || '').trim();
-    const roundTitleAttr = isAutoRoundSchedule(sch) ? ' title="이전·이후 스터디 일정에 따라 자동 계산됨"' : '';
+    const roundTitleAttr = isAutoRoundSchedule(sch) ? ' title="일정 순서 기준 자동 계산"' : '';
     const roundBadge = formattedRound
       ? `<span class="pill round"${roundTitleAttr}>${escapeHtml(formattedRound)}</span>`
       : '';
@@ -2174,7 +2178,7 @@ function renderDayScheduleList() {
     const linkedHtml = `
       <div class="sch-linked-questions-box">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-          <strong style="font-size:0.75rem; color:#0b5394;">연결된 면접 질문 (${linkedQuestions.length}개)</strong>
+          <strong style="font-size:0.75rem; color:#0b5394;">연결된 질문 (${linkedQuestions.length})</strong>
           <button type="button" class="btn sm cyan" style="padding:2px 6px; font-size:0.68rem;" onclick="openScheduleQuestionLinker('${escapeHtml(sch.id)}', '${escapeHtml(occ.occurrenceDate)}', '${escapeHtml(formattedRound)}')">+ 질문 연결</button>
         </div>
         ${linkedQuestions.length ? linkedQuestions.map(q => `
@@ -2182,7 +2186,7 @@ function renderDayScheduleList() {
             <button type="button" class="sch-linked-q-link" onclick="jumpToPost('${escapeHtml(q.id)}', 'questions')">Q. ${escapeHtml(q.title || String(q.content || '').slice(0, 40))}</button>
             <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.66rem;" onclick="unlinkQuestionFromSchedule('${escapeHtml(sch.id)}', '${escapeHtml(q.id)}')">해제</button>
           </div>
-        `).join('') : '<span style="font-size:0.72rem; font-weight:700; color:#666;">이 일정에 연결된 질문이 아직 없습니다.</span>'}
+        `).join('') : '<span style="font-size:0.72rem; font-weight:700; color:#666;">연결된 질문이 없습니다.</span>'}
         ${inlineLinkerHtml}
       </div>
     `;
@@ -2260,7 +2264,7 @@ function editScheduleById(schId) {
   if (titleEl) titleEl.value = sch.title || '';
   if (endEl) endEl.value = normalizeIso10(sch.repeatEndDate);
   if (memoEl) memoEl.value = sch.memo || '';
-  if (saveBtn) saveBtn.textContent = '일정 수정 저장';
+  if (saveBtn) saveBtn.textContent = '수정 저장';
 
   const repeatSet = new Set(getNormalizedRepeatDays(sch.repeatDays));
   document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach(cb => {
@@ -2289,7 +2293,7 @@ async function handleSaveSchedule(event) {
     .sort((a, b) => a - b);
 
   if (!title || !date) {
-    alert('일정 제목과 날짜를 입력해 주세요.');
+    alert('제목과 날짜를 입력해 주세요.');
     return;
   }
 
@@ -2307,7 +2311,7 @@ async function handleSaveSchedule(event) {
   const existingSch = id
     ? (AppState.schedules || []).find(s => String(s?.id || '') === String(id))
     : null;
-  const actionLabel = id ? '스터디 일정 수정 중...' : '스터디 일정 등록 중...';
+  const actionLabel = id ? '일정 수정 중...' : '일정 등록 중...';
 
   const btn = document.getElementById('schSaveBtn');
   if (btn) btn.disabled = true;
@@ -2381,20 +2385,33 @@ async function handleSaveSchedule(event) {
 }
 
 async function deleteScheduleById(schId) {
-  if (!confirm('이 일정을 삭제하시겠습니까?')) return;
+  if (!confirm('일정을 삭제하시겠습니까?')) return;
   try {
-    await window.withScreenLoading('스터디 일정 삭제 중...', async () => {
+    await window.withScreenLoading('일정 삭제 중...', async () => {
       await callStudyApi('deleteSchedule', { id: schId });
-      AppState.schedules = (AppState.schedules || []).filter(s => String(s.id) !== String(schId));
+      const delIdStr = String(schId || '').trim();
+      AppState.schedules = (AppState.schedules || []).filter(s => String(s.id) !== delIdStr);
+
+      // 로컬 게시물의 scheduleId에서도 삭제된 일정 ID 제거
+      (AppState.posts || []).forEach(p => {
+        if (!p || !p.scheduleId) return;
+        const remainingIds = String(p.scheduleId)
+          .split(',')
+          .map(s => s.trim())
+          .filter(id => id && id !== delIdStr);
+        p.scheduleId = remainingIds.join(',');
+      });
+
       syncScheduleAutoRoundMetadata();
 
-      const { schedulesKey } = getScopedCacheKeys();
+      const { schedulesKey, postsKey } = getScopedCacheKeys();
       writeJsonStorage(schedulesKey, AppState.schedules);
+      writeJsonStorage(postsKey, AppState.posts);
 
-      if (String(AppState.editingScheduleId || '') === String(schId)) {
+      if (String(AppState.editingScheduleId || '') === delIdStr) {
         startNewSchedule();
       }
-      if (AppState.linkingSchedule && String(AppState.linkingSchedule.scheduleId) === String(schId)) {
+      if (AppState.linkingSchedule && String(AppState.linkingSchedule.scheduleId) === delIdStr) {
         AppState.linkingSchedule = null;
       }
 
@@ -2416,65 +2433,6 @@ async function deleteScheduleById(schId) {
     });
   } catch (err) {
     alert(err.message || '일정 삭제에 실패했습니다.');
-  }
-}
-
-// 기존에 post.scheduleId에만 연결되어 있던 질문을 새 일정에 추가 연결할 때, 기존 일정의 linkedQuestionIds에도 이관 보존
-async function preserveLegacyScheduleLinksBeforeAdding(targetScheduleId, newlyPickedIds) {
-  const targetIdStr = String(targetScheduleId || '').trim();
-  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
-  const posts = Array.isArray(AppState.posts) ? AppState.posts : [];
-  const updatesByScheduleId = new Map();
-
-  newlyPickedIds.forEach(qId => {
-    const post = posts.find(p => String(p?.id || '').trim() === String(qId));
-    if (!post) return;
-    const legacySchIds = String(post.scheduleId || '')
-      .split(',')
-      .map(s => s.trim())
-      .filter(s => s && s !== targetIdStr);
-
-    legacySchIds.forEach(oldSchId => {
-      const oldSch = schedules.find(s => String(s?.id || '').trim() === oldSchId);
-      if (!oldSch) return;
-      const curIds = parseLinkedQuestionIds(oldSch.linkedQuestionIds);
-      if (!curIds.includes(String(qId))) {
-        const merged = updatesByScheduleId.get(oldSchId) || new Set(curIds);
-        merged.add(String(qId));
-        updatesByScheduleId.set(oldSchId, merged);
-      }
-    });
-  });
-
-  for (const [oldSchId, idSet] of updatesByScheduleId.entries()) {
-    const oldSch = schedules.find(s => String(s?.id || '').trim() === oldSchId);
-    if (!oldSch) continue;
-    const nextIds = Array.from(idSet);
-    const repeatDays = getNormalizedRepeatDays(oldSch.repeatDays);
-    const isStudy = isStudyScheduleItem(oldSch);
-    const keepCustomRound = isStudy && repeatDays.length === 0 && isCustomNonNumericRound(oldSch.roundLabel);
-    const roundLabelToSave = keepCustomRound ? String(oldSch.roundLabel).trim() : '';
-
-    try {
-      await callStudyApi('saveSchedule', {
-        id: oldSch.id,
-        date: normalizeIso10(oldSch.date),
-        time: oldSch.time || '',
-        category: oldSch.category || '스터디',
-        roundLabel: roundLabelToSave,
-        title: oldSch.title || '',
-        repeatDays,
-        repeatEndDate: normalizeIso10(oldSch.repeatEndDate),
-        memo: oldSch.memo || '',
-        linkedQuestionIds: nextIds
-      });
-      oldSch.linkedQuestionIds = nextIds;
-    } catch (err) {
-      if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
-        throw err;
-      }
-      console.warn('기존 일정 연결 보존 경고:', oldSchId, err);
-    }
   }
 }
 
@@ -2515,6 +2473,22 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
     return;
   }
 
+  // 저장 직전 중복 연결 방지 (질문 1개 : 스터디 1개)
+  const alreadyLinkedElsewhere = newlyPickedIds.filter(qId => {
+    const post = (AppState.posts || []).find(p => String(p?.id || '').trim() === qId);
+    if (!post) return false;
+    return getLinkedSchedulesForQuestionRaw(post).some(s => String(s?.id || '').trim() !== String(scheduleId));
+  });
+  if (alreadyLinkedElsewhere.length) {
+    const titles = alreadyLinkedElsewhere.map(qId => {
+      const post = (AppState.posts || []).find(p => String(p?.id || '').trim() === qId);
+      return `"${post?.title || qId}"`;
+    }).join(', ');
+    alert(`이미 다른 일정에 연결된 질문입니다: ${titles}\n질문당 1개 일정만 연결할 수 있습니다.`);
+    renderDayScheduleList();
+    return;
+  }
+
   const existingLinkedIds = getLinkedQuestionsForSchedule(sch).map(q => String(q.id));
   const chosenIds = Array.from(new Set([...existingLinkedIds, ...newlyPickedIds]));
   const targetDate = normalizeIso10(occurrenceDate) || getFirstOccurrenceDateForSchedule(sch) || normalizeIso10(sch.date);
@@ -2523,9 +2497,7 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
   panelButtons.forEach(b => { b.disabled = true; });
 
   try {
-    await window.withScreenLoading('스터디 일정에 질문 연결 중...', async () => {
-      await preserveLegacyScheduleLinksBeforeAdding(scheduleId, newlyPickedIds);
-
+    await window.withScreenLoading('질문 연결 중...', async () => {
       const res = await callStudyApi('linkQuestionsToSchedule', {
         scheduleId,
         questionIds: chosenIds,
@@ -2538,8 +2510,18 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
         ? parseLinkedQuestionIds(res.linkedQuestionIds)
         : chosenIds;
 
-      const { schedulesKey } = getScopedCacheKeys();
+      // 로컬 게시물 상태도 단일 일정 ID·날짜로 즉시 반영
+      newlyPickedIds.forEach(qId => {
+        const post = (AppState.posts || []).find(p => String(p?.id || '').trim() === qId);
+        if (post) {
+          post.scheduleId = String(scheduleId);
+          if (targetDate) post.scheduleDate = targetDate;
+        }
+      });
+
+      const { schedulesKey, postsKey } = getScopedCacheKeys();
       writeJsonStorage(schedulesKey, AppState.schedules);
+      writeJsonStorage(postsKey, AppState.posts);
       AppState.linkingSchedule = null;
 
       window.updateScreenLoadingText?.('목록 새로고침 중...');
@@ -2565,12 +2547,12 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
 
 async function unlinkQuestionFromSchedule(scheduleId, questionId) {
   const post = (AppState.posts || []).find(p => String(p?.id || '') === String(questionId));
-  const otherCount = post
-    ? getLinkedScheduleIdsForQuestion(post).filter(id => id !== String(scheduleId)).length
-    : 0;
-  const confirmMsg = otherCount > 0
-    ? `이 일정에서 해당 질문 연결을 해제하시겠습니까?\n(다른 ${otherCount}개 일정의 연결은 유지됩니다.)`
-    : '이 일정에서 해당 질문 연결을 해제하시겠습니까?';
+  const otherSchedules = post
+    ? getLinkedSchedulesForQuestionRaw(post).filter(s => String(s?.id || '').trim() !== String(scheduleId))
+    : [];
+  const confirmMsg = otherSchedules.length > 0
+    ? `질문 연결을 해제하시겠습니까?\n(중복 연결된 다른 일정 ${otherSchedules.length}개는 별도로 해제해 주세요.)`
+    : '질문 연결을 해제하시겠습니까?';
 
   if (!confirm(confirmMsg)) return;
   try {
@@ -2588,8 +2570,19 @@ async function unlinkQuestionFromSchedule(scheduleId, questionId) {
           : parseLinkedQuestionIds(sch.linkedQuestionIds).filter(id => String(id) !== String(questionId));
       }
 
-      const { schedulesKey } = getScopedCacheKeys();
+      // 로컬 게시물의 scheduleId에서도 해제된 일정 ID 제거
+      const targetPost = (AppState.posts || []).find(p => String(p?.id || '') === String(questionId));
+      if (targetPost) {
+        const remainingIds = String(targetPost.scheduleId || '')
+          .split(',')
+          .map(s => s.trim())
+          .filter(id => id && id !== String(scheduleId));
+        targetPost.scheduleId = remainingIds.join(',');
+      }
+
+      const { schedulesKey, postsKey } = getScopedCacheKeys();
       writeJsonStorage(schedulesKey, AppState.schedules);
+      writeJsonStorage(postsKey, AppState.posts);
 
       window.updateScreenLoadingText?.('목록 새로고침 중...');
       try {
@@ -2626,7 +2619,7 @@ window.syncScheduleDateFromSelect = syncScheduleDateFromSelect;
 window.refreshRoundDropdowns = refreshRoundDropdowns;
 
 /* ==========================================================================
-   바로 사용 가능한 미니 타이머 (우측 메모 동행 + 세로 화면 스크롤 상단 바)
+   미니 타이머 (우측 메모 동행 + 세로 화면 스크롤 상단 바)
    ========================================================================== */
 
 let floatingTimerTickId = null;
@@ -2659,7 +2652,7 @@ function syncMiniTimerUi() {
 
   const topBarTimerBtn = document.getElementById('portraitBarTimerBtn');
   if (topBarTimerBtn) {
-    topBarTimerBtn.textContent = cs.running ? `타이머 ${formatted}` : `타이머 (${formatted})`;
+    topBarTimerBtn.textContent = `타이머 ${formatted}`;
     topBarTimerBtn.classList.toggle('is-active', AppState.activeView === 'timer' || cs.running);
   }
 }
@@ -3220,7 +3213,7 @@ async function refreshAllData(showOverlay = false, options = {}) {
       ? (AppState.posts.length > 0 || AppState.schedules.length > 0 || AppState.memos.length > 0 || AppState.tempMemos.length > 0)
       : applyCachedSnapshotToUi();
     if (showOverlay && !hasCachedUi) {
-      setLoadingOverlay(true, '스터디 데이터를 불러오는 중...');
+      setLoadingOverlay(true, '데이터 불러오는 중...');
     }
 
     try {
@@ -3353,7 +3346,7 @@ window.addEventListener('DOMContentLoaded', async function () {
   const hasCachedUi = applyCachedSnapshotToUi();
 
   if (!hasCachedUi) {
-    setLoadingOverlay(true, '세션 및 데이터를 준비하는 중...');
+    setLoadingOverlay(true, '세션 및 데이터 준비 중...');
   }
 
   try {
