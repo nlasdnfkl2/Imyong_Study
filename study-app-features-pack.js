@@ -1,6 +1,6 @@
 /* ==========================================================================
-   study-app-features-pack.js (v5 - Full Integrated)
-   - 페이지 전체 강제 적용 글꼴팩 설정 (상단 바 버튼 + 오픈소스 웹폰트: Pretendard, SUIT, 바탕/명조/고딕/돋움/굴림 등)
+   study-app-features-pack.js (v6 - Full Integrated)
+   - "글꼴 및 보기 설정": 글꼴 버튼(각 글꼴 적용 표시) + 글자/화면 배율 조정(슬라이더 + 숫자 입력)
    - 상단 "개구리 파인더" 버튼 (전체 조회 팝업 + 접힌 답변 자동 펼침 + 해당 문장/답변 이동)
    - 입력 중 '개구리' 실시간 초록 이펙트 자동 강조 (textarea/input 미러 하이라이트)
    - 미답변 기준: 로그인 계정(본인) 기본 선택 + 버튼형 필터 + 브라우저 기본 스타일 제거(appearance:none)
@@ -60,7 +60,7 @@
       group: '깔끔/고딕',
       label: 'IBM Plex Sans KR',
       family: "'IBM Plex Sans KR', sans-serif",
-      href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap'
+      href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;700&display=swap'
     },
     {
       id: 'gowun-dodum',
@@ -121,6 +121,8 @@
   ];
 
   const FONT_STORAGE_KEY = 'study_pack_font_id';
+  const TEXT_SCALE_STORAGE_KEY = 'study_pack_text_scale';
+  const VIEW_SCALE_STORAGE_KEY = 'study_pack_view_scale';
 
   const QUESTION_TYPE_RULES = [
     { key: '레시피 연습', label: '레시피 연습', match: '레시피 연습' },
@@ -158,11 +160,21 @@
     return members[0] || '문태양';
   }
 
+  function clampNumber(val, min, max, fallback) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  }
+
   const initialMember = resolveCurrentMember();
   const savedFontId = localStorage.getItem(FONT_STORAGE_KEY) || 'pretendard';
+  const savedTextScale = clampNumber(localStorage.getItem(TEXT_SCALE_STORAGE_KEY), 70, 160, 100);
+  const savedViewScale = clampNumber(localStorage.getItem(VIEW_SCALE_STORAGE_KEY), 70, 150, 100);
 
   const FeatureState = {
     fontId: FONT_PACKS.some((f) => f.id === savedFontId) ? savedFontId : 'default',
+    textScale: savedTextScale,
+    viewScale: savedViewScale,
     fontPopupOpen: false,
     frogFinderOpen: false,
     statusFilter: 'ALL',
@@ -190,7 +202,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     1. 스타일 주입 (글꼴 강제 적용, 개구리 파인더, 입력 실시간 강조, 물리 드래그)
+     1. 스타일 주입
      ------------------------------------------------------------------------ */
   function injectFeatureStyles() {
     if (document.getElementById('studyFeaturesPackStyle')) return;
@@ -349,7 +361,7 @@
         background-color: transparent !important;
       }
 
-      /* 공통 팝업 백드롭 (글꼴팩 / 개구리 파인더 / 모바일 파이) */
+      /* 공통 팝업 백드롭 */
       .q-pack-modal-backdrop {
         display: none;
         position: fixed;
@@ -364,8 +376,8 @@
         display: flex;
       }
       .q-pack-modal-card {
-        width: min(560px, 100%);
-        max-height: 82vh;
+        width: min(580px, 100%);
+        max-height: 85vh;
         overflow: auto;
         background: #ffffff;
         color: #111827;
@@ -374,6 +386,70 @@
         border-radius: 10px;
         padding: 16px;
       }
+
+      /* 보기 배율 조정 컨트롤 */
+      .q-scale-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin: 12px 0;
+        padding: 12px;
+        background: #f8fafc;
+        border: 2px solid #111827;
+        border-radius: 8px;
+      }
+      .q-scale-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .q-scale-label {
+        min-width: 78px;
+        font-size: 0.82rem;
+        font-weight: 900;
+        color: #111827;
+      }
+      .q-scale-slider {
+        flex: 1 1 160px;
+        -webkit-appearance: none;
+        appearance: none;
+        height: 8px;
+        border-radius: 999px;
+        background: #cbd5e1;
+        border: 1.5px solid #111827;
+        cursor: pointer;
+      }
+      .q-scale-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #16a34a;
+        border: 2px solid #111827;
+        cursor: pointer;
+      }
+      .q-scale-slider::-moz-range-thumb {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #16a34a;
+        border: 2px solid #111827;
+        cursor: pointer;
+      }
+      .q-scale-number {
+        width: 68px;
+        padding: 4px 6px;
+        font-size: 0.82rem;
+        font-weight: 800;
+        text-align: right;
+        color: #111827;
+        background: #ffffff;
+        border: 1.5px solid #111827;
+        border-radius: 6px;
+      }
+
       .q-font-group-title {
         font-size: 0.74rem;
         font-weight: 900;
@@ -423,12 +499,12 @@
         background: #dcfce7;
       }
 
-      /* 상단 바 모바일 파이 버튼 (기본 숨김, 세로로 긴 모바일에서만 표시) */
+      /* 상단 바 모바일 파이 버튼 */
       .q-topbar-pie-btn {
         display: none;
       }
 
-      /* 데스크톱 플로팅 파이 위젯 + 물리 드래그 스타일 */
+      /* 데스크톱 플로팅 파이 위젯 */
       .q-floating-widget {
         position: fixed;
         right: 18px;
@@ -505,7 +581,6 @@
         font-weight: 700;
       }
 
-      /* 세로로 긴 모바일 환경: 플로팅 숨김, 상단 바 버튼 활성화 */
       @media (max-width: 768px) and (orientation: portrait) {
         .q-floating-widget {
           display: none !important;
@@ -576,7 +651,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     1-B. 글꼴팩 로더 & 전체 강제 적용
+     1-B. 글꼴 및 보기 설정 (글꼴 + 글자 배율 + 화면 배율)
      ------------------------------------------------------------------------ */
   function loadFontStylesheet(font) {
     if (!font || !font.href) return;
@@ -588,6 +663,60 @@
     link.href = font.href;
     document.head.appendChild(link);
   }
+
+  function applyDisplayScales() {
+    const textScale = clampNumber(FeatureState.textScale, 70, 160, 100);
+    const viewScale = clampNumber(FeatureState.viewScale, 70, 150, 100);
+    FeatureState.textScale = textScale;
+    FeatureState.viewScale = viewScale;
+
+    try {
+      localStorage.setItem(TEXT_SCALE_STORAGE_KEY, String(textScale));
+      localStorage.setItem(VIEW_SCALE_STORAGE_KEY, String(viewScale));
+    } catch (_) {}
+
+    let scaleStyle = document.getElementById('studyForceDisplayScaleStyle');
+    if (!scaleStyle) {
+      scaleStyle = document.createElement('style');
+      scaleStyle.id = 'studyForceDisplayScaleStyle';
+      document.head.appendChild(scaleStyle);
+    }
+
+    const zoomVal = (viewScale / 100).toFixed(2);
+    scaleStyle.textContent = `
+      html {
+        font-size: ${textScale}% !important;
+      }
+      body {
+        zoom: ${zoomVal};
+      }
+    `;
+
+    // 열려 있는 팝업 내 슬라이더/숫자 입력 값 동기화
+    const tRange = document.getElementById('qTextScaleRange');
+    const tNum = document.getElementById('qTextScaleNumber');
+    const vRange = document.getElementById('qViewScaleRange');
+    const vNum = document.getElementById('qViewScaleNumber');
+    if (tRange) tRange.value = String(textScale);
+    if (tNum) tNum.value = String(textScale);
+    if (vRange) vRange.value = String(viewScale);
+    if (vNum) vNum.value = String(viewScale);
+  }
+
+  window.setDisplayScale = function setDisplayScale(kind, value) {
+    if (kind === 'text') {
+      FeatureState.textScale = clampNumber(value, 70, 160, 100);
+    } else if (kind === 'view') {
+      FeatureState.viewScale = clampNumber(value, 70, 150, 100);
+    }
+    applyDisplayScales();
+  };
+
+  window.resetDisplayScales = function resetDisplayScales() {
+    FeatureState.textScale = 100;
+    FeatureState.viewScale = 100;
+    applyDisplayScales();
+  };
 
   function applyGlobalFontPack(fontId) {
     const font = FONT_PACKS.find((f) => f.id === fontId) || FONT_PACKS[0];
@@ -612,7 +741,7 @@
     `;
 
     const btn = document.getElementById('qTopbarFontBtn');
-    if (btn) btn.textContent = `글꼴: ${font.label.split(' ')[0]}`;
+    if (btn) btn.textContent = `글꼴 및 보기 설정`;
 
     renderFontPackModalBody();
   }
@@ -629,7 +758,7 @@
     backdrop.innerHTML = `
       <div class="q-pack-modal-card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2px solid #111827;">
-          <strong style="font-size:1rem;">글꼴팩 설정 (페이지 전체 강제 적용)</strong>
+          <strong style="font-size:1rem;">글꼴 및 보기 설정</strong>
           <button type="button" class="q-pack-btn is-active-alt" onclick="window.closeFontPackModal()">닫기</button>
         </div>
         <div id="qFontPackModalBody"></div>
@@ -647,24 +776,51 @@
     if (!bodyEl) return;
 
     const groups = Array.from(new Set(FONT_PACKS.map((f) => f.group)));
-    bodyEl.innerHTML = groups.map((group) => {
-      const items = FONT_PACKS.filter((f) => f.group === group);
-      return `
-        <div class="q-font-group-title">${escapeForRichText(group)}</div>
-        <div class="q-font-grid">
-          ${items.map((f) => `
-            <button type="button"
-              class="q-font-choice ${FeatureState.fontId === f.id ? 'is-selected' : ''}"
-              data-keep-font="1"
-              style="font-family:${f.family} !important;"
-              onclick="window.applyGlobalFontPack('${f.id}')">
-              <span data-keep-font="1" style="font-size:0.84rem; font-weight:800; font-family:${f.family} !important;">${escapeForRichText(f.label)}</span>
-              <span data-keep-font="1" style="font-size:0.72rem; color:#475569; font-family:${f.family} !important;">가나다라마 123 ABC</span>
-            </button>
-          `).join('')}
+    bodyEl.innerHTML = `
+      <div class="q-scale-panel">
+        <div class="q-scale-row">
+          <span class="q-scale-label">글자 배율</span>
+          <input id="qTextScaleRange" class="q-scale-slider" type="range" min="70" max="160" step="1"
+            value="${FeatureState.textScale}"
+            oninput="window.setDisplayScale('text', this.value)">
+          <input id="qTextScaleNumber" class="q-scale-number" type="number" min="70" max="160" step="1"
+            value="${FeatureState.textScale}"
+            onchange="window.setDisplayScale('text', this.value)">
+          <span style="font-size:0.78rem; font-weight:800;">%</span>
         </div>
-      `;
-    }).join('');
+        <div class="q-scale-row">
+          <span class="q-scale-label">화면 배율</span>
+          <input id="qViewScaleRange" class="q-scale-slider" type="range" min="70" max="150" step="1"
+            value="${FeatureState.viewScale}"
+            oninput="window.setDisplayScale('view', this.value)">
+          <input id="qViewScaleNumber" class="q-scale-number" type="number" min="70" max="150" step="1"
+            value="${FeatureState.viewScale}"
+            onchange="window.setDisplayScale('view', this.value)">
+          <span style="font-size:0.78rem; font-weight:800;">%</span>
+        </div>
+        <div style="display:flex; justify-content:flex-end;">
+          <button type="button" class="q-pack-btn" onclick="window.resetDisplayScales()">배율 100% 초기화</button>
+        </div>
+      </div>
+      ${groups.map((group) => {
+        const items = FONT_PACKS.filter((f) => f.group === group);
+        return `
+          <div class="q-font-group-title">${escapeForRichText(group)}</div>
+          <div class="q-font-grid">
+            ${items.map((f) => `
+              <button type="button"
+                class="q-font-choice ${FeatureState.fontId === f.id ? 'is-selected' : ''}"
+                data-keep-font="1"
+                style="font-family:${f.family} !important;"
+                onclick="window.applyGlobalFontPack('${f.id}')">
+                <span data-keep-font="1" style="font-size:0.86rem; font-weight:800; font-family:${f.family} !important;">${escapeForRichText(f.label)}</span>
+                <span data-keep-font="1" style="font-size:0.72rem; color:#475569; font-family:${f.family} !important;">가나다라마 123 ABC</span>
+              </button>
+            `).join('')}
+          </div>
+        `;
+      }).join('')}
+    `;
   }
 
   window.openFontPackModal = function openFontPackModal() {
@@ -729,7 +885,6 @@
       }
     });
 
-    // DOM에서만 존재하는 개구리 문장도 보강 탐색
     document.querySelectorAll('.post-card[data-post-card-id]').forEach((card) => {
       const postId = String(card.dataset.postCardId || '');
       const text = card.textContent || '';
@@ -773,7 +928,6 @@
   function jumpToFrogHit(postId, member) {
     window.closeFrogFinderModal();
 
-    // 필터로 숨겨져 있을 수 있으므로 전체 보기로 전환
     if (FeatureState.statusFilter !== 'ALL' || FeatureState.typeFilter !== 'ALL' || FeatureState.roundFilter !== 'ALL' || FeatureState.searchQuery) {
       FeatureState.statusFilter = 'ALL';
       FeatureState.typeFilter = 'ALL';
@@ -797,7 +951,6 @@
           expandCollapsedAncestors(target);
         }
       } else {
-        // 접혀 있는 details 중 개구리가 들어간 항목 자동 펼침
         card.querySelectorAll('details').forEach((d) => {
           if ((d.textContent || '').includes('개구리')) d.open = true;
         });
@@ -923,7 +1076,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     2. 텍스트 데코레이터 (지정 이름/교사 호칭만 굵게 + 개구리 효과)
+     2. 텍스트 데코레이터
      ------------------------------------------------------------------------ */
   function escapeForRichText(str) {
     return String(str ?? '')
@@ -968,7 +1121,7 @@
   window.decorateStudyRichText = decorateStudyRichText;
 
   /* ------------------------------------------------------------------------
-     3. 질문 분류 (제목 기반 1차 분류 + 간략 표시)
+     3. 질문 분류
      ------------------------------------------------------------------------ */
   function classifyQuestionByTitle(question) {
     const title = String(question?.title || '');
@@ -983,7 +1136,7 @@
   window.classifyQuestionByTitle = classifyQuestionByTitle;
 
   /* ------------------------------------------------------------------------
-     4. 개인별 달성도 계산 + 파이 차트 HTML (이름 강조 효과 제외)
+     4. 개인별 달성도 계산 + 파이 차트 HTML
      ------------------------------------------------------------------------ */
   function computeMemberAchievement(questions) {
     const members = Array.isArray(window.STUDY_MEMBERS)
@@ -1241,7 +1394,7 @@
   });
 
   /* ------------------------------------------------------------------------
-     4-C. 상단 바 버튼 (글꼴팩 / 개구리 파인더 / 모바일 달성도) & 플로팅 위젯
+     4-C. 상단 바 버튼 (글꼴 및 보기 설정 / 개구리 파인더 / 모바일 달성도)
      ------------------------------------------------------------------------ */
   function ensureTopBarButtons() {
     const topBar = document.querySelector(
@@ -1254,8 +1407,7 @@
       fontBtn.type = 'button';
       fontBtn.id = 'qTopbarFontBtn';
       fontBtn.className = 'q-pack-btn';
-      const curFont = FONT_PACKS.find((f) => f.id === FeatureState.fontId) || FONT_PACKS[0];
-      fontBtn.textContent = `글꼴: ${curFont.label.split(' ')[0]}`;
+      fontBtn.textContent = '글꼴 및 보기 설정';
       fontBtn.onclick = () => window.openFontPackModal();
       topBar.appendChild(fontBtn);
     }
@@ -1668,6 +1820,7 @@
   function installHooks() {
     injectFeatureStyles();
     applyGlobalFontPack(FeatureState.fontId);
+    applyDisplayScales();
     syncMemberFilterToCurrentUser();
 
     const origRenderQuestions = window.renderQuestionsOnly;
