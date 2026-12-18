@@ -1,5 +1,8 @@
 /* ==========================================================================
-   study-app-features-pack.js (v4 - Full Integrated)
+   study-app-features-pack.js (v5 - Full Integrated)
+   - 페이지 전체 강제 적용 글꼴팩 설정 (상단 바 버튼 + 오픈소스 웹폰트: Pretendard, SUIT, 바탕/명조/고딕/돋움/굴림 등)
+   - 상단 "개구리 파인더" 버튼 (전체 조회 팝업 + 접힌 답변 자동 펼침 + 해당 문장/답변 이동)
+   - 입력 중 '개구리' 실시간 초록 이펙트 자동 강조 (textarea/input 미러 하이라이트)
    - 미답변 기준: 로그인 계정(본인) 기본 선택 + 버튼형 필터 + 브라우저 기본 스타일 제거(appearance:none)
    - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바 버튼 클릭 시 팝업 표시
    - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (헤더 드래그, 관성 미끄러짐, 화면 가장자리 충돌/반사)
@@ -12,6 +15,112 @@
 (function () {
   if (window.__studyFeaturesPackInstalled) return;
   window.__studyFeaturesPackInstalled = true;
+
+  /* ------------------------------------------------------------------------
+     0. 오픈소스 글꼴팩 목록 (Google Fonts + jsDelivr/Noonnu CDN)
+     ------------------------------------------------------------------------ */
+  const FONT_PACKS = [
+    {
+      id: 'default',
+      group: '기본',
+      label: '기본 시스템',
+      family: "system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif",
+      href: ''
+    },
+    {
+      id: 'pretendard',
+      group: '깔끔/고딕',
+      label: 'Pretendard',
+      family: "'Pretendard Variable', 'Pretendard', system-ui, sans-serif",
+      href: 'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css'
+    },
+    {
+      id: 'suit',
+      group: '깔끔/고딕',
+      label: 'SUIT',
+      family: "'SUIT Variable', 'SUIT', system-ui, sans-serif",
+      href: 'https://cdn.jsdelivr.net/gh/sun-typeface/SUIT/fonts/variable/woff2/SUIT-Variable.css'
+    },
+    {
+      id: 'wanted',
+      group: '깔끔/고딕',
+      label: 'Wanted Sans',
+      family: "'Wanted Sans Variable', 'Wanted Sans', system-ui, sans-serif",
+      href: 'https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css'
+    },
+    {
+      id: 'noto-sans',
+      group: '깔끔/고딕',
+      label: 'Noto Sans KR',
+      family: "'Noto Sans KR', sans-serif",
+      href: 'https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap'
+    },
+    {
+      id: 'ibm-plex',
+      group: '깔끔/고딕',
+      label: 'IBM Plex Sans KR',
+      family: "'IBM Plex Sans KR', sans-serif",
+      href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap'
+    },
+    {
+      id: 'gowun-dodum',
+      group: '돋움/굴림',
+      label: '고운돋움 (돋움)',
+      family: "'Gowun Dodum', sans-serif",
+      href: 'https://fonts.googleapis.com/css2?family=Gowun+Dodum&display=swap'
+    },
+    {
+      id: 'nanum-gothic',
+      group: '돋움/굴림',
+      label: '나눔고딕',
+      family: "'Nanum Gothic', sans-serif",
+      href: 'https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@400;700;800&display=swap'
+    },
+    {
+      id: 'gulim',
+      group: '돋움/굴림',
+      label: '굴림 스타일 (Gulim)',
+      family: "'Gulim', '굴림', 'Jua', 'Gowun Dodum', sans-serif",
+      href: 'https://fonts.googleapis.com/css2?family=Gowun+Dodum&display=swap'
+    },
+    {
+      id: 'gowun-batang',
+      group: '바탕/명조',
+      label: '고운바탕 (바탕)',
+      family: "'Gowun Batang', serif",
+      href: 'https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap'
+    },
+    {
+      id: 'noto-serif',
+      group: '바탕/명조',
+      label: 'Noto Serif KR (명조)',
+      family: "'Noto Serif KR', serif",
+      href: 'https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700;900&display=swap'
+    },
+    {
+      id: 'maruburi',
+      group: '바탕/명조',
+      label: '마루부리 (명조)',
+      family: "'MaruBuri', 'Noto Serif KR', serif",
+      href: 'https://hangeul.pstatic.net/hangeul_static/css/maru-buri.css'
+    },
+    {
+      id: 'kopub-batang',
+      group: '바탕/명조',
+      label: 'KoPub 바탕',
+      family: "'KoPubWorldBatang', 'Gowun Batang', serif",
+      href: 'https://cdn.jsdelivr.net/npm/font-kopubworld@1.0.3/batang.min.css'
+    },
+    {
+      id: 'd2coding',
+      group: '고정폭',
+      label: 'D2Coding',
+      family: "'D2Coding', monospace",
+      href: 'https://cdn.jsdelivr.net/gh/joungkyun/font-d2coding/d2coding.css'
+    }
+  ];
+
+  const FONT_STORAGE_KEY = 'study_pack_font_id';
 
   const QUESTION_TYPE_RULES = [
     { key: '레시피 연습', label: '레시피 연습', match: '레시피 연습' },
@@ -50,8 +159,12 @@
   }
 
   const initialMember = resolveCurrentMember();
+  const savedFontId = localStorage.getItem(FONT_STORAGE_KEY) || 'pretendard';
 
   const FeatureState = {
+    fontId: FONT_PACKS.some((f) => f.id === savedFontId) ? savedFontId : 'default',
+    fontPopupOpen: false,
+    frogFinderOpen: false,
     statusFilter: 'ALL',
     typeFilter: 'ALL',
     roundFilter: 'ALL',
@@ -77,7 +190,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     1. 스타일 주입 (브라우저 기본 스타일 무력화 + 물리 드래그 + 모바일/데스크톱 반응형)
+     1. 스타일 주입 (글꼴 강제 적용, 개구리 파인더, 입력 실시간 강조, 물리 드래그)
      ------------------------------------------------------------------------ */
   function injectFeatureStyles() {
     if (document.getElementById('studyFeaturesPackStyle')) return;
@@ -198,22 +311,121 @@
         100% { background-position: 100% 50%; }
       }
 
-      /* 상단 바 모바일 파이 버튼 (기본 숨김, 세로로 긴 모바일에서만 표시) */
-      .q-topbar-pie-btn {
-        display: none;
+      /* 개구리 파인더 이동 시 하이라이트 */
+      .frog-jump-highlight {
+        outline: 4px solid #22c55e !important;
+        box-shadow: 0 0 22px rgba(34, 197, 94, 0.9) !important;
+        transition: box-shadow 0.25s ease, outline-color 0.25s ease;
       }
-      .q-mobile-pie-backdrop {
+
+      /* 입력 중 개구리 실시간 강조 미러 레이어 */
+      .frog-input-wrap {
+        position: relative;
+        display: block;
+        width: 100%;
+      }
+      .frog-input-backdrop {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        color: transparent;
+        z-index: 1;
+        border-color: transparent !important;
+        background: transparent !important;
+      }
+      .frog-input-backdrop mark.frog-live-mark {
+        background: linear-gradient(90deg, rgba(74, 222, 128, 0.65), rgba(34, 197, 94, 0.72));
+        color: transparent;
+        border-radius: 4px;
+        box-shadow: 0 0 8px rgba(34, 197, 94, 0.85), inset 0 0 0 1px rgba(20, 83, 45, 0.6);
+      }
+      .frog-input-wrap > textarea.frog-live-target,
+      .frog-input-wrap > input.frog-live-target {
+        position: relative;
+        z-index: 2;
+        background-color: transparent !important;
+      }
+
+      /* 공통 팝업 백드롭 (글꼴팩 / 개구리 파인더 / 모바일 파이) */
+      .q-pack-modal-backdrop {
         display: none;
         position: fixed;
         inset: 0;
-        z-index: 99995;
+        z-index: 99996;
         background: rgba(0, 0, 0, 0.55);
         align-items: center;
         justify-content: center;
         padding: 16px;
       }
-      .q-mobile-pie-backdrop.is-open {
+      .q-pack-modal-backdrop.is-open {
         display: flex;
+      }
+      .q-pack-modal-card {
+        width: min(560px, 100%);
+        max-height: 82vh;
+        overflow: auto;
+        background: #ffffff;
+        color: #111827;
+        border: 3px solid #111827;
+        box-shadow: 8px 8px 0 #111827;
+        border-radius: 10px;
+        padding: 16px;
+      }
+      .q-font-group-title {
+        font-size: 0.74rem;
+        font-weight: 900;
+        color: #475569;
+        margin: 10px 0 6px;
+      }
+      .q-font-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 6px;
+      }
+      .q-font-choice {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 8px 10px;
+        text-align: left;
+        background: #f8fafc;
+        border: 1.5px solid #111827;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .q-font-choice.is-selected {
+        background: #dcfce7;
+        border-width: 2px;
+        box-shadow: 2px 2px 0 #111827;
+      }
+      .q-frog-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .q-frog-hit {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        text-align: left;
+        padding: 10px;
+        background: #f0fdf4;
+        border: 2px solid #14532d;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      .q-frog-hit:hover {
+        background: #dcfce7;
+      }
+
+      /* 상단 바 모바일 파이 버튼 (기본 숨김, 세로로 긴 모바일에서만 표시) */
+      .q-topbar-pie-btn {
+        display: none;
       }
 
       /* 데스크톱 플로팅 파이 위젯 + 물리 드래그 스타일 */
@@ -331,8 +543,10 @@
           display: none !important;
         }
         .q-floating-widget,
-        .q-mobile-pie-backdrop,
-        .q-topbar-pie-btn {
+        .q-pack-modal-backdrop,
+        .q-topbar-pie-btn,
+        #qTopbarFontBtn,
+        #qTopbarFrogBtn {
           display: none !important;
         }
         #qWorksheetPrintModal {
@@ -359,6 +573,353 @@
       }
     `;
     document.head.appendChild(style);
+  }
+
+  /* ------------------------------------------------------------------------
+     1-B. 글꼴팩 로더 & 전체 강제 적용
+     ------------------------------------------------------------------------ */
+  function loadFontStylesheet(font) {
+    if (!font || !font.href) return;
+    const linkId = `qFontLink_${font.id}`;
+    if (document.getElementById(linkId)) return;
+    const link = document.createElement('link');
+    link.id = linkId;
+    link.rel = 'stylesheet';
+    link.href = font.href;
+    document.head.appendChild(link);
+  }
+
+  function applyGlobalFontPack(fontId) {
+    const font = FONT_PACKS.find((f) => f.id === fontId) || FONT_PACKS[0];
+    FeatureState.fontId = font.id;
+    try {
+      localStorage.setItem(FONT_STORAGE_KEY, font.id);
+    } catch (_) {}
+
+    loadFontStylesheet(font);
+
+    let forceStyle = document.getElementById('studyForceFontPackStyle');
+    if (!forceStyle) {
+      forceStyle = document.createElement('style');
+      forceStyle.id = 'studyForceFontPackStyle';
+      document.head.appendChild(forceStyle);
+    }
+
+    forceStyle.textContent = `
+      html, body, body *:not(svg):not(svg *):not(.q-graffiti-title):not(.q-graffiti-pct):not([data-keep-font]) {
+        font-family: ${font.family} !important;
+      }
+    `;
+
+    const btn = document.getElementById('qTopbarFontBtn');
+    if (btn) btn.textContent = `글꼴: ${font.label.split(' ')[0]}`;
+
+    renderFontPackModalBody();
+  }
+
+  window.applyGlobalFontPack = applyGlobalFontPack;
+
+  function ensureFontPackModal() {
+    let backdrop = document.getElementById('qFontPackBackdrop');
+    if (backdrop) return backdrop;
+
+    backdrop = document.createElement('div');
+    backdrop.id = 'qFontPackBackdrop';
+    backdrop.className = 'q-pack-modal-backdrop q-pack-reset';
+    backdrop.innerHTML = `
+      <div class="q-pack-modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2px solid #111827;">
+          <strong style="font-size:1rem;">글꼴팩 설정 (페이지 전체 강제 적용)</strong>
+          <button type="button" class="q-pack-btn is-active-alt" onclick="window.closeFontPackModal()">닫기</button>
+        </div>
+        <div id="qFontPackModalBody"></div>
+      </div>
+    `;
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) window.closeFontPackModal();
+    });
+    document.body.appendChild(backdrop);
+    return backdrop;
+  }
+
+  function renderFontPackModalBody() {
+    const bodyEl = document.getElementById('qFontPackModalBody');
+    if (!bodyEl) return;
+
+    const groups = Array.from(new Set(FONT_PACKS.map((f) => f.group)));
+    bodyEl.innerHTML = groups.map((group) => {
+      const items = FONT_PACKS.filter((f) => f.group === group);
+      return `
+        <div class="q-font-group-title">${escapeForRichText(group)}</div>
+        <div class="q-font-grid">
+          ${items.map((f) => `
+            <button type="button"
+              class="q-font-choice ${FeatureState.fontId === f.id ? 'is-selected' : ''}"
+              data-keep-font="1"
+              style="font-family:${f.family} !important;"
+              onclick="window.applyGlobalFontPack('${f.id}')">
+              <span data-keep-font="1" style="font-size:0.84rem; font-weight:800; font-family:${f.family} !important;">${escapeForRichText(f.label)}</span>
+              <span data-keep-font="1" style="font-size:0.72rem; color:#475569; font-family:${f.family} !important;">가나다라마 123 ABC</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+    }).join('');
+  }
+
+  window.openFontPackModal = function openFontPackModal() {
+    FeatureState.fontPopupOpen = true;
+    const backdrop = ensureFontPackModal();
+    FONT_PACKS.forEach(loadFontStylesheet);
+    renderFontPackModalBody();
+    backdrop.classList.add('is-open');
+  };
+
+  window.closeFontPackModal = function closeFontPackModal() {
+    FeatureState.fontPopupOpen = false;
+    const backdrop = document.getElementById('qFontPackBackdrop');
+    if (backdrop) backdrop.classList.remove('is-open');
+  };
+
+  /* ------------------------------------------------------------------------
+     1-C. 개구리 파인더 (전체 조회 + 접힌 답변 자동 펼침 + 이동)
+     ------------------------------------------------------------------------ */
+  function collectFrogHits() {
+    const hits = [];
+    const seen = new Set();
+
+    const posts = Array.isArray(window.AppState?.posts) ? window.AppState.posts : [];
+    posts.forEach((post) => {
+      const postId = String(post.id || '');
+      const title = String(post.title || '');
+      const content = String(post.content || '');
+      if (title.includes('개구리') || content.includes('개구리')) {
+        const key = `post:${postId}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          hits.push({
+            kind: '질문/게시글',
+            postId,
+            member: '',
+            title: title || '(제목 없음)',
+            snippet: (title.includes('개구리') ? title : content).slice(0, 140)
+          });
+        }
+      }
+
+      if (typeof window.parseQuestionAnswersAndFeedback === 'function') {
+        const parsed = window.parseQuestionAnswersAndFeedback(post);
+        const answersByMember = parsed.answersByMember || {};
+        Object.keys(answersByMember).forEach((member) => {
+          const text = String(answersByMember[member]?.text || '');
+          if (text.includes('개구리')) {
+            const key = `ans:${postId}:${member}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              hits.push({
+                kind: `답변 (${member})`,
+                postId,
+                member,
+                title: title || '(질문)',
+                snippet: text.slice(0, 140)
+              });
+            }
+          }
+        });
+      }
+    });
+
+    // DOM에서만 존재하는 개구리 문장도 보강 탐색
+    document.querySelectorAll('.post-card[data-post-card-id]').forEach((card) => {
+      const postId = String(card.dataset.postCardId || '');
+      const text = card.textContent || '';
+      if (!text.includes('개구리')) return;
+      const key = `post:${postId}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        const titleEl = card.querySelector('.post-title');
+        hits.push({
+          kind: '화면 항목',
+          postId,
+          member: '',
+          title: (titleEl?.textContent || '').trim() || '(항목)',
+          snippet: text.trim().slice(0, 140)
+        });
+      }
+    });
+
+    return hits;
+  }
+
+  function expandCollapsedAncestors(el) {
+    let curr = el;
+    while (curr && curr !== document.body) {
+      if (curr.tagName === 'DETAILS' && !curr.open) {
+        curr.open = true;
+      }
+      if (curr.classList?.contains('is-collapsed')) {
+        curr.classList.remove('is-collapsed');
+      }
+      if (curr.hidden) {
+        curr.hidden = false;
+      }
+      if (curr.style && curr.style.display === 'none') {
+        curr.style.display = '';
+      }
+      curr = curr.parentElement;
+    }
+  }
+
+  function jumpToFrogHit(postId, member) {
+    window.closeFrogFinderModal();
+
+    // 필터로 숨겨져 있을 수 있으므로 전체 보기로 전환
+    if (FeatureState.statusFilter !== 'ALL' || FeatureState.typeFilter !== 'ALL' || FeatureState.roundFilter !== 'ALL' || FeatureState.searchQuery) {
+      FeatureState.statusFilter = 'ALL';
+      FeatureState.typeFilter = 'ALL';
+      FeatureState.roundFilter = 'ALL';
+      FeatureState.searchQuery = '';
+      window.renderQuestionsOnly?.();
+    }
+
+    setTimeout(() => {
+      const card = document.querySelector(`article.post-card[data-post-card-id="${CSS.escape(String(postId))}"]`);
+      if (!card) return;
+
+      expandCollapsedAncestors(card);
+
+      let target = card;
+      if (member) {
+        const answerEls = Array.from(card.querySelectorAll('.q-member-answer, .q-member-answer-text, details, [data-member]'));
+        const matched = answerEls.find((el) => (el.textContent || '').includes(member) && (el.textContent || '').includes('개구리'));
+        if (matched) {
+          target = matched;
+          expandCollapsedAncestors(target);
+        }
+      } else {
+        // 접혀 있는 details 중 개구리가 들어간 항목 자동 펼침
+        card.querySelectorAll('details').forEach((d) => {
+          if ((d.textContent || '').includes('개구리')) d.open = true;
+        });
+      }
+
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.add('frog-jump-highlight');
+      setTimeout(() => target.classList.remove('frog-jump-highlight'), 2200);
+    }, 80);
+  }
+
+  window.jumpToFrogHit = jumpToFrogHit;
+
+  function ensureFrogFinderModal() {
+    let backdrop = document.getElementById('qFrogFinderBackdrop');
+    if (backdrop) return backdrop;
+
+    backdrop = document.createElement('div');
+    backdrop.id = 'qFrogFinderBackdrop';
+    backdrop.className = 'q-pack-modal-backdrop q-pack-reset';
+    backdrop.innerHTML = `
+      <div class="q-pack-modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2px solid #14532d;">
+          <strong style="font-size:1rem; color:#14532d;">🐸 개구리 파인더</strong>
+          <button type="button" class="q-pack-btn is-active-alt" onclick="window.closeFrogFinderModal()">닫기</button>
+        </div>
+        <div id="qFrogFinderBody"></div>
+      </div>
+    `;
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) window.closeFrogFinderModal();
+    });
+    document.body.appendChild(backdrop);
+    return backdrop;
+  }
+
+  window.openFrogFinderModal = function openFrogFinderModal() {
+    FeatureState.frogFinderOpen = true;
+    const backdrop = ensureFrogFinderModal();
+    const bodyEl = document.getElementById('qFrogFinderBody');
+    const hits = collectFrogHits();
+
+    if (bodyEl) {
+      if (!hits.length) {
+        bodyEl.innerHTML = `<div style="padding:18px 0; text-align:center; font-weight:800; color:#475569;">개구리가 포함된 문장이나 답변이 아직 없습니다.</div>`;
+      } else {
+        bodyEl.innerHTML = `
+          <div style="margin-top:8px; font-size:0.78rem; font-weight:800; color:#15803d;">총 ${hits.length}건 발견 (클릭하면 접힌 답변도 자동으로 펼쳐 이동합니다)</div>
+          <div class="q-frog-list">
+            ${hits.map((h) => `
+              <button type="button" class="q-frog-hit"
+                onclick="window.jumpToFrogHit('${escapeForRichText(h.postId)}', '${escapeForRichText(h.member)}')">
+                <div style="font-size:0.72rem; font-weight:900; color:#166534;">[${escapeForRichText(h.kind)}] ${escapeForRichText(h.title)}</div>
+                <div style="font-size:0.82rem; line-height:1.45; color:#111827;">${decorateStudyRichText(h.snippet)}</div>
+              </button>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
+    backdrop.classList.add('is-open');
+  };
+
+  window.closeFrogFinderModal = function closeFrogFinderModal() {
+    FeatureState.frogFinderOpen = false;
+    const backdrop = document.getElementById('qFrogFinderBackdrop');
+    if (backdrop) backdrop.classList.remove('is-open');
+  };
+
+  /* ------------------------------------------------------------------------
+     1-D. 입력 중 '개구리' 실시간 초록 이펙트 강조 (textarea / input)
+     ------------------------------------------------------------------------ */
+  function syncFrogLiveBackdrop(el, backdrop) {
+    const cs = window.getComputedStyle(el);
+    const props = [
+      'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing',
+      'lineHeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+      'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+      'borderRadius', 'textAlign', 'boxSizing'
+    ];
+    props.forEach((p) => {
+      backdrop.style[p] = cs[p];
+    });
+    backdrop.style.width = `${el.offsetWidth}px`;
+    backdrop.style.height = `${el.offsetHeight}px`;
+
+    const raw = String(el.value || '');
+    const highlighted = escapeForRichText(raw)
+      .replace(/개구리/g, '<mark class="frog-live-mark">개구리</mark>')
+      .replace(/\n$/g, '\n ');
+    backdrop.innerHTML = highlighted;
+    backdrop.scrollTop = el.scrollTop;
+    backdrop.scrollLeft = el.scrollLeft;
+  }
+
+  function enhanceFrogLiveInputs() {
+    const candidates = document.querySelectorAll('textarea, input[type="text"], input[type="search"]');
+    candidates.forEach((el) => {
+      if (el.dataset.frogLiveBound === '1') return;
+      if (el.closest('.q-pack-modal-backdrop')) return;
+      el.dataset.frogLiveBound = '1';
+
+      const wrap = document.createElement('div');
+      wrap.className = 'frog-input-wrap';
+      const parent = el.parentNode;
+      if (!parent) return;
+
+      parent.insertBefore(wrap, el);
+      const backdrop = document.createElement('div');
+      backdrop.className = 'frog-input-backdrop';
+      wrap.appendChild(backdrop);
+      wrap.appendChild(el);
+      el.classList.add('frog-live-target');
+
+      const update = () => syncFrogLiveBackdrop(el, backdrop);
+      el.addEventListener('input', update);
+      el.addEventListener('scroll', update);
+      el.addEventListener('keyup', update);
+      el.addEventListener('focus', update);
+      requestAnimationFrame(update);
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -680,22 +1241,44 @@
   });
 
   /* ------------------------------------------------------------------------
-     4-C. 상단 바 모바일 파이 팝업 & 플로팅 위젯 렌더링
+     4-C. 상단 바 버튼 (글꼴팩 / 개구리 파인더 / 모바일 달성도) & 플로팅 위젯
      ------------------------------------------------------------------------ */
-  function ensureTopBarPieButton() {
-    if (document.getElementById('qTopbarPieBtn')) return;
+  function ensureTopBarButtons() {
     const topBar = document.querySelector(
       'header .row-actions, .topbar .row-actions, .app-header .row-actions, header, .topbar'
     );
     if (!topBar) return;
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.id = 'qTopbarPieBtn';
-    btn.className = 'q-pack-btn is-active-alt q-topbar-pie-btn';
-    btn.textContent = '달성도';
-    btn.onclick = () => window.openMobilePiePopup();
-    topBar.appendChild(btn);
+    if (!document.getElementById('qTopbarFontBtn')) {
+      const fontBtn = document.createElement('button');
+      fontBtn.type = 'button';
+      fontBtn.id = 'qTopbarFontBtn';
+      fontBtn.className = 'q-pack-btn';
+      const curFont = FONT_PACKS.find((f) => f.id === FeatureState.fontId) || FONT_PACKS[0];
+      fontBtn.textContent = `글꼴: ${curFont.label.split(' ')[0]}`;
+      fontBtn.onclick = () => window.openFontPackModal();
+      topBar.appendChild(fontBtn);
+    }
+
+    if (!document.getElementById('qTopbarFrogBtn')) {
+      const frogBtn = document.createElement('button');
+      frogBtn.type = 'button';
+      frogBtn.id = 'qTopbarFrogBtn';
+      frogBtn.className = 'q-pack-btn is-active';
+      frogBtn.textContent = '🐸 개구리 파인더';
+      frogBtn.onclick = () => window.openFrogFinderModal();
+      topBar.appendChild(frogBtn);
+    }
+
+    if (!document.getElementById('qTopbarPieBtn')) {
+      const pieBtn = document.createElement('button');
+      pieBtn.type = 'button';
+      pieBtn.id = 'qTopbarPieBtn';
+      pieBtn.className = 'q-pack-btn is-active-alt q-topbar-pie-btn';
+      pieBtn.textContent = '달성도';
+      pieBtn.onclick = () => window.openMobilePiePopup();
+      topBar.appendChild(pieBtn);
+    }
   }
 
   function ensureMobilePiePopup() {
@@ -704,7 +1287,7 @@
 
     backdrop = document.createElement('div');
     backdrop.id = 'qMobilePieBackdrop';
-    backdrop.className = 'q-mobile-pie-backdrop q-pack-reset';
+    backdrop.className = 'q-pack-modal-backdrop q-pack-reset';
     backdrop.innerHTML = `
       <div class="q-floating-widget" style="position:static; width:min(340px, 100%); box-shadow:6px 6px 0 #22c55e;">
         <div class="q-floating-header" style="cursor:default;">
@@ -741,7 +1324,7 @@
   };
 
   function renderFloatingAchievementWidget(questions) {
-    ensureTopBarPieButton();
+    ensureTopBarButtons();
 
     let widget = document.getElementById('qFloatingAchievementWidget');
     if (!widget) {
@@ -1008,6 +1591,7 @@
       (p) => String(p?.category || '').trim() === '질문'
     );
     renderFloatingAchievementWidget(allQuestions);
+    enhanceFrogLiveInputs();
 
     const listEl = document.getElementById('questionsOnlyList');
     if (!listEl) return;
@@ -1083,6 +1667,7 @@
 
   function installHooks() {
     injectFeatureStyles();
+    applyGlobalFontPack(FeatureState.fontId);
     syncMemberFilterToCurrentUser();
 
     const origRenderQuestions = window.renderQuestionsOnly;
