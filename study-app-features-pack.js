@@ -1,8 +1,10 @@
 /* ==========================================================================
-   study-app-features-pack.js (v2)
+   study-app-features-pack.js (v3)
+   - 미답변 기준: 로그인 계정(본인) 기본 선택 + 버튼형 필터 + 브라우저 기본 스타일 제거(appearance:none)
+   - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바 버튼 클릭 시 팝업 표시
+   - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (설명 문구 제거)
    - 이름 굵게 처리: "승민", "인혜", "은정", "태양" + "문/박/이/양 교사" 한정
    - 질문 분류: 제목 기반 1차 분류 + 간략 표시("초등", "중등(교과)", "중등(비교과)" 등)
-   - 질문 답변도: 플로팅 위젯(SVG 파이형 그래프 + 그래피티 스타일 0.0% 텍스트)
    - 특정 질문 문제지 인쇄 + '개구리' 요란한 효과 유지
    ========================================================================== */
 
@@ -20,13 +22,43 @@
     { key: '중등 비교과 기출', label: '중등(비교과)', match: '중등 비교과 기출' }
   ];
 
+  function resolveCurrentMember() {
+    const members = Array.isArray(window.STUDY_MEMBERS)
+      ? window.STUDY_MEMBERS
+      : ['양승민', '박은정', '이인혜', '문태양'];
+
+    const candidates = [
+      window.AppState?.currentUser?.name,
+      window.AppState?.currentUser,
+      window.AppState?.user?.name,
+      window.AppState?.currentMember,
+      window.currentMember,
+      localStorage.getItem('study_current_member'),
+      localStorage.getItem('currentMember'),
+      document.querySelector('[data-current-member]')?.dataset?.currentMember
+    ];
+
+    for (const c of candidates) {
+      const s = String(c || '').trim();
+      if (!s) continue;
+      if (members.includes(s)) return s;
+      const found = members.find((m) => s.includes(m) || m.includes(s));
+      if (found) return found;
+    }
+    return members[0] || '문태양';
+  }
+
+  const initialMember = resolveCurrentMember();
+
   const FeatureState = {
-    statusFilter: 'ALL',     // 'ALL' | 'current' | 'upcoming' | 'past' | 'unanswered'
-    typeFilter: 'ALL',       // 'ALL' | QUESTION_TYPE_RULES[i].key | '기타'
+    statusFilter: 'ALL',
+    typeFilter: 'ALL',
     roundFilter: 'ALL',
-    memberFilter: 'ALL',
+    memberFilter: initialMember,
+    memberFilterInitialized: false,
     searchQuery: '',
     floatingCollapsed: false,
+    mobilePiePopupOpen: false,
     printModalPostId: '',
     printIncludeAnswers: false,
     printIncludeFeedbackLines: true
@@ -34,29 +66,94 @@
 
   window.StudyFeatureState = FeatureState;
 
+  function syncMemberFilterToCurrentUser() {
+    if (FeatureState.memberFilterInitialized) return;
+    const current = resolveCurrentMember();
+    if (current) {
+      FeatureState.memberFilter = current;
+      FeatureState.memberFilterInitialized = true;
+    }
+  }
+
   /* ------------------------------------------------------------------------
-     1. 스타일 주입
+     1. 스타일 주입 (브라우저 기본 스타일 무력화 + 모바일/데스크톱 반응형)
      ------------------------------------------------------------------------ */
   function injectFeatureStyles() {
     if (document.getElementById('studyFeaturesPackStyle')) return;
     const style = document.createElement('style');
     style.id = 'studyFeaturesPackStyle';
     style.textContent = `
+      .q-pack-reset,
+      .q-pack-reset * {
+        box-sizing: border-box;
+      }
+      .q-pack-btn,
+      .q-pack-search {
+        -webkit-appearance: none;
+        -moz-appearance: none;
+        appearance: none;
+        font-family: inherit;
+        outline: none;
+      }
       .q-feature-toolbar {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 8px;
         padding: 12px;
         margin-bottom: 12px;
-        background: #fff;
-        border: 2px solid var(--black, #111);
-        box-shadow: 3px 3px 0 var(--black, #111);
+        background: #ffffff;
+        border: 2px solid #111827;
+        box-shadow: 3px 3px 0 #111827;
       }
       .q-filter-row {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
         align-items: center;
+      }
+      .q-pack-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 5px 10px;
+        font-size: 0.76rem;
+        font-weight: 800;
+        line-height: 1.2;
+        color: #111827;
+        background: #f3f4f6;
+        border: 1.5px solid #111827;
+        border-radius: 6px;
+        cursor: pointer;
+        user-select: none;
+        transition: background-color 0.12s ease, transform 0.12s ease;
+      }
+      .q-pack-btn:hover {
+        background: #e5e7eb;
+      }
+      .q-pack-btn.is-active {
+        background: #16a34a;
+        color: #ffffff;
+        box-shadow: 2px 2px 0 #111827;
+      }
+      .q-pack-btn.is-active-alt {
+        background: #facc15;
+        color: #111827;
+        box-shadow: 2px 2px 0 #111827;
+      }
+      .q-pack-search {
+        flex: 1 1 170px;
+        min-width: 140px;
+        padding: 5px 10px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #111827;
+        background: #ffffff;
+        border: 1.5px solid #111827;
+        border-radius: 6px;
+      }
+      .q-pack-search::-webkit-search-cancel-button {
+        -webkit-appearance: none;
+        appearance: none;
       }
       .q-type-badge {
         display: inline-flex;
@@ -65,7 +162,7 @@
         margin-right: 6px;
         font-size: 0.72rem;
         font-weight: 900;
-        border: 1.5px solid #111;
+        border: 1.5px solid #111827;
         background: #e0f2fe;
         color: #0f172a;
         border-radius: 4px;
@@ -100,7 +197,25 @@
         100% { background-position: 100% 50%; }
       }
 
-      /* 플로팅 달성도 위젯 */
+      /* 상단 바 모바일 파이 버튼 (기본 숨김, 세로로 긴 모바일에서만 표시) */
+      .q-topbar-pie-btn {
+        display: none;
+      }
+      .q-mobile-pie-backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 99995;
+        background: rgba(0, 0, 0, 0.55);
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .q-mobile-pie-backdrop.is-open {
+        display: flex;
+      }
+
+      /* 데스크톱 플로팅 파이 위젯 */
       .q-floating-widget {
         position: fixed;
         right: 18px;
@@ -109,11 +224,10 @@
         width: 280px;
         background: #111827;
         color: #f8fafc;
-        border: 3px solid #111;
-        box-shadow: 6px 6px 0 #22c55e, 10px 10px 0 #111;
+        border: 3px solid #111827;
+        box-shadow: 6px 6px 0 #22c55e, 10px 10px 0 #111827;
         border-radius: 12px;
         padding: 12px;
-        font-family: inherit;
       }
       .q-floating-widget.is-collapsed .q-floating-body {
         display: none;
@@ -132,16 +246,6 @@
         color: #4ade80;
         text-shadow: 2px 2px 0 #000, -1px -1px 0 #ec4899;
         transform: skewX(-8deg) rotate(-1.5deg);
-      }
-      .q-floating-toggle {
-        background: #facc15;
-        color: #111;
-        border: 2px solid #111;
-        border-radius: 6px;
-        font-size: 0.72rem;
-        font-weight: 900;
-        padding: 2px 7px;
-        cursor: pointer;
       }
       .q-floating-grid {
         display: grid;
@@ -177,6 +281,16 @@
         font-weight: 700;
       }
 
+      /* 세로로 긴 모바일 환경: 플로팅 숨김, 상단 바 버튼 활성화 */
+      @media (max-width: 768px) and (orientation: portrait) {
+        .q-floating-widget {
+          display: none !important;
+        }
+        .q-topbar-pie-btn {
+          display: inline-flex;
+        }
+      }
+
       /* 인쇄 모달 */
       .q-print-modal-backdrop {
         position: fixed;
@@ -195,16 +309,18 @@
         width: min(820px, 100%);
         max-height: 90vh;
         overflow: auto;
-        background: #fff;
-        border: 3px solid #111;
-        box-shadow: 8px 8px 0 #111;
+        background: #ffffff;
+        border: 3px solid #111827;
+        box-shadow: 8px 8px 0 #111827;
         padding: 20px;
       }
       @media print {
         body.q-printing-worksheet > *:not(#qWorksheetPrintModal) {
           display: none !important;
         }
-        .q-floating-widget {
+        .q-floating-widget,
+        .q-mobile-pie-backdrop,
+        .q-topbar-pie-btn {
           display: none !important;
         }
         #qWorksheetPrintModal {
@@ -236,19 +352,13 @@
   /* ------------------------------------------------------------------------
      2. 텍스트 데코레이터 (지정 이름/교사 호칭만 굵게 + 개구리 효과)
      ------------------------------------------------------------------------ */
-  const ESC_AMP = '&amp;';
-  const ESC_LT = '&lt;';
-  const ESC_GT = '&gt;';
-  const ESC_QUOT = '&quot;';
-  const ESC_APOS = '&#39;';
-
   function escapeForRichText(str) {
     return String(str ?? '')
-      .replace(/&/g, ESC_AMP)
-      .replace(/</g, ESC_LT)
-      .replace(/>/g, ESC_GT)
-      .replace(/"/g, ESC_QUOT)
-      .replace(/'/g, ESC_APOS);
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function decorateStudyRichText(rawText) {
@@ -261,22 +371,18 @@
 
     let text = String(rawText ?? '');
 
-    // (a) @멘션 보존
     text = text.replace(/@(양승민|박은정|이인혜|문태양)/g, (_, name) =>
       stash(`<span class="mention-tag">@${escapeForRichText(name)}</span>`)
     );
 
-    // (b) '개구리' 요란한 초록 효과
     text = text.replace(/개구리/g, (match) =>
       stash(`<span class="frog-loud-effect">🐸 ${escapeForRichText(match)}</span>`)
     );
 
-    // (c) 문 교사, 박 교사, 이 교사, 양 교사 한정 굵게 처리
     text = text.replace(/(문\s*교사|박\s*교사|이\s*교사|양\s*교사)/g, (match) =>
       stash(`<strong class="teacher-name-bold">${escapeForRichText(match)}</strong>`)
     );
 
-    // (d) "승민", "인혜", "은정", "태양" 한정 굵게 처리
     text = text.replace(/(승민|인혜|은정|태양)/g, (match) =>
       stash(`<strong class="teacher-name-bold">${escapeForRichText(match)}</strong>`)
     );
@@ -304,7 +410,7 @@
   window.classifyQuestionByTitle = classifyQuestionByTitle;
 
   /* ------------------------------------------------------------------------
-     4. 개인별 달성도 계산 + SVG 파이 차트 렌더링
+     4. 개인별 달성도 계산 + 파이 차트 HTML
      ------------------------------------------------------------------------ */
   function computeMemberAchievement(questions) {
     const members = Array.isArray(window.STUDY_MEMBERS)
@@ -352,37 +458,110 @@
     `;
   }
 
+  function buildPieGridHtml(questions) {
+    const stats = computeMemberAchievement(questions);
+    return `
+      <div class="q-floating-grid">
+        ${stats.map((s) => `
+          <div class="q-pie-item">
+            <div class="q-pie-name">${decorateStudyRichText(s.member)}</div>
+            ${buildPieSvg(s.rateNum, s.color)}
+            <div class="q-graffiti-pct">${s.rateText}%</div>
+            <div class="q-pie-sub">${s.done}/${s.total}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function ensureTopBarPieButton() {
+    if (document.getElementById('qTopbarPieBtn')) return;
+    const topBar = document.querySelector(
+      'header .row-actions, .topbar .row-actions, .app-header .row-actions, header, .topbar'
+    );
+    if (!topBar) return;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'qTopbarPieBtn';
+    btn.className = 'q-pack-btn is-active-alt q-topbar-pie-btn';
+    btn.textContent = '달성도';
+    btn.onclick = () => window.openMobilePiePopup();
+    topBar.appendChild(btn);
+  }
+
+  function ensureMobilePiePopup() {
+    let backdrop = document.getElementById('qMobilePieBackdrop');
+    if (backdrop) return backdrop;
+
+    backdrop = document.createElement('div');
+    backdrop.id = 'qMobilePieBackdrop';
+    backdrop.className = 'q-mobile-pie-backdrop q-pack-reset';
+    backdrop.innerHTML = `
+      <div class="q-floating-widget" style="position:static; width:min(340px, 100%); box-shadow:6px 6px 0 #22c55e;">
+        <div class="q-floating-header">
+          <span class="q-graffiti-title" id="qMobilePieTitle">PIE</span>
+          <button type="button" class="q-pack-btn is-active-alt" onclick="window.closeMobilePiePopup()">닫기</button>
+        </div>
+        <div id="qMobilePieBody"></div>
+      </div>
+    `;
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) window.closeMobilePiePopup();
+    });
+    document.body.appendChild(backdrop);
+    return backdrop;
+  }
+
+  window.openMobilePiePopup = function openMobilePiePopup() {
+    FeatureState.mobilePiePopupOpen = true;
+    const allQuestions = (window.AppState?.posts || []).filter(
+      (p) => String(p?.category || '').trim() === '질문'
+    );
+    const backdrop = ensureMobilePiePopup();
+    const titleEl = document.getElementById('qMobilePieTitle');
+    const bodyEl = document.getElementById('qMobilePieBody');
+    if (titleEl) titleEl.textContent = `PIE ${allQuestions.length}Q`;
+    if (bodyEl) bodyEl.innerHTML = buildPieGridHtml(allQuestions);
+    backdrop.classList.add('is-open');
+  };
+
+  window.closeMobilePiePopup = function closeMobilePiePopup() {
+    FeatureState.mobilePiePopupOpen = false;
+    const backdrop = document.getElementById('qMobilePieBackdrop');
+    if (backdrop) backdrop.classList.remove('is-open');
+  };
+
   function renderFloatingAchievementWidget(questions) {
+    ensureTopBarPieButton();
+
     let widget = document.getElementById('qFloatingAchievementWidget');
     if (!widget) {
       widget = document.createElement('aside');
       widget.id = 'qFloatingAchievementWidget';
-      widget.className = 'q-floating-widget';
+      widget.className = 'q-floating-widget q-pack-reset';
       document.body.appendChild(widget);
     }
     widget.classList.toggle('is-collapsed', FeatureState.floatingCollapsed);
 
-    const stats = computeMemberAchievement(questions);
     widget.innerHTML = `
       <div class="q-floating-header">
-        <span class="q-graffiti-title">ANSWER PIE // ${questions.length}Q</span>
-        <button type="button" class="q-floating-toggle" onclick="window.toggleFloatingAchievementWidget()">
+        <span class="q-graffiti-title">PIE ${questions.length}Q</span>
+        <button type="button" class="q-pack-btn is-active-alt" onclick="window.toggleFloatingAchievementWidget()">
           ${FeatureState.floatingCollapsed ? '열기' : '접기'}
         </button>
       </div>
       <div class="q-floating-body">
-        <div class="q-floating-grid">
-          ${stats.map((s) => `
-            <div class="q-pie-item">
-              <div class="q-pie-name">${decorateStudyRichText(s.member)}</div>
-              ${buildPieSvg(s.rateNum, s.color)}
-              <div class="q-graffiti-pct">${s.rateText}%</div>
-              <div class="q-pie-sub">${s.done}/${s.total}</div>
-            </div>
-          `).join('')}
-        </div>
+        ${buildPieGridHtml(questions)}
       </div>
     `;
+
+    if (FeatureState.mobilePiePopupOpen) {
+      const titleEl = document.getElementById('qMobilePieTitle');
+      const bodyEl = document.getElementById('qMobilePieBody');
+      if (titleEl) titleEl.textContent = `PIE ${questions.length}Q`;
+      if (bodyEl) bodyEl.innerHTML = buildPieGridHtml(questions);
+    }
   }
 
   window.toggleFloatingAchievementWidget = function toggleFloatingAchievementWidget() {
@@ -394,7 +573,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     5. 질문 분류 툴바 & 필터링
+     5. 질문 분류 툴바(버튼형) & 필터링
      ------------------------------------------------------------------------ */
   function getQuestionRoundLabel(q) {
     if (typeof window.resolveQuestionComputedRound === 'function') {
@@ -422,11 +601,13 @@
   }
 
   function ensureQuestionToolbar(listEl, allQuestions) {
+    syncMemberFilterToCurrentUser();
+
     let toolbar = document.getElementById('qFeatureToolbar');
     if (!toolbar) {
       toolbar = document.createElement('div');
       toolbar.id = 'qFeatureToolbar';
-      toolbar.className = 'q-feature-toolbar';
+      toolbar.className = 'q-feature-toolbar q-pack-reset';
       listEl.parentNode.insertBefore(toolbar, listEl);
     }
 
@@ -443,42 +624,46 @@
       ['current', '답할 질문'],
       ['upcoming', '예정된 질문'],
       ['past', '지난 질문'],
-      ['unanswered', '미답변 포함']
+      ['unanswered', '미답변']
     ];
 
-    const typeOptions = [
+    const typeButtons = [
+      ['ALL', '전체 분류'],
       ...QUESTION_TYPE_RULES.map((r) => [r.key, r.label]),
       ['기타', '기타']
     ];
 
     toolbar.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <strong style="font-size:0.9rem;">질문 분류 필터</strong>
-        <span style="font-size:0.75rem; font-weight:800; color:#475569;">총 ${allQuestions.length}문항 (우하단 플로팅 파이 위젯 표시 중)</span>
-      </div>
       <div class="q-filter-row">
         ${statusButtons.map(([key, label]) => `
-          <button type="button" class="btn sm ${FeatureState.statusFilter === key ? 'is-active green' : ''}"
+          <button type="button" class="q-pack-btn ${FeatureState.statusFilter === key ? 'is-active' : ''}"
             onclick="window.setQuestionFeatureFilter('status', '${key}')">${label}</button>
         `).join('')}
-        <select onchange="window.setQuestionFeatureFilter('type', this.value)" style="font-size:0.78rem; padding:4px 8px;">
-          <option value="ALL">전체 분류</option>
-          ${typeOptions.map(([key, label]) => `
-            <option value="${escapeForRichText(key)}" ${FeatureState.typeFilter === key ? 'selected' : ''}>${escapeForRichText(label)}</option>
-          `).join('')}
-        </select>
-        <select onchange="window.setQuestionFeatureFilter('round', this.value)" style="font-size:0.78rem; padding:4px 8px;">
-          <option value="ALL">전체 회차</option>
-          ${rounds.map((r) => `<option value="${escapeForRichText(r)}" ${FeatureState.roundFilter === r ? 'selected' : ''}>${escapeForRichText(r)}</option>`).join('')}
-        </select>
-        <select onchange="window.setQuestionFeatureFilter('member', this.value)" style="font-size:0.78rem; padding:4px 8px;">
-          <option value="ALL">미답변 기준: 전체 멤버</option>
-          ${members.map((m) => `<option value="${escapeForRichText(m)}" ${FeatureState.memberFilter === m ? 'selected' : ''}>${escapeForRichText(m)}</option>`).join('')}
-        </select>
-        <input type="search" value="${escapeForRichText(FeatureState.searchQuery)}"
-          placeholder="질문 제목/내용 검색..."
-          oninput="window.setQuestionFeatureFilter('search', this.value)"
-          style="flex:1 1 160px; font-size:0.78rem; padding:4px 8px;">
+      </div>
+      <div class="q-filter-row">
+        ${typeButtons.map(([key, label]) => `
+          <button type="button" class="q-pack-btn ${FeatureState.typeFilter === key ? 'is-active-alt' : ''}"
+            onclick="window.setQuestionFeatureFilter('type', '${escapeForRichText(key)}')">${escapeForRichText(label)}</button>
+        `).join('')}
+      </div>
+      <div class="q-filter-row">
+        ${members.map((m) => `
+          <button type="button" class="q-pack-btn ${FeatureState.memberFilter === m ? 'is-active' : ''}"
+            onclick="window.setQuestionFeatureFilter('member', '${escapeForRichText(m)}')">미답변:${escapeForRichText(m)}</button>
+        `).join('')}
+        <button type="button" class="q-pack-btn ${FeatureState.memberFilter === 'ALL' ? 'is-active' : ''}"
+          onclick="window.setQuestionFeatureFilter('member', 'ALL')">미답변:전체</button>
+      </div>
+      <div class="q-filter-row">
+        <button type="button" class="q-pack-btn ${FeatureState.roundFilter === 'ALL' ? 'is-active-alt' : ''}"
+          onclick="window.setQuestionFeatureFilter('round', 'ALL')">전체 회차</button>
+        ${rounds.map((r) => `
+          <button type="button" class="q-pack-btn ${FeatureState.roundFilter === r ? 'is-active-alt' : ''}"
+            onclick="window.setQuestionFeatureFilter('round', '${escapeForRichText(r)}')">${escapeForRichText(r)}</button>
+        `).join('')}
+        <input type="search" class="q-pack-search" value="${escapeForRichText(FeatureState.searchQuery)}"
+          placeholder="검색"
+          oninput="window.setQuestionFeatureFilter('search', this.value)">
       </div>
     `;
   }
@@ -487,7 +672,10 @@
     if (kind === 'status') FeatureState.statusFilter = value;
     if (kind === 'type') FeatureState.typeFilter = value;
     if (kind === 'round') FeatureState.roundFilter = value;
-    if (kind === 'member') FeatureState.memberFilter = value;
+    if (kind === 'member') {
+      FeatureState.memberFilter = value;
+      FeatureState.memberFilterInitialized = true;
+    }
     if (kind === 'search') FeatureState.searchQuery = String(value || '');
     window.renderQuestionsOnly?.();
   };
@@ -501,7 +689,7 @@
 
     modal = document.createElement('div');
     modal.id = 'qWorksheetPrintModal';
-    modal.className = 'q-print-modal-backdrop';
+    modal.className = 'q-print-modal-backdrop q-pack-reset';
     modal.innerHTML = `
       <div class="q-print-sheet">
         <div class="q-print-controls" style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-bottom:14px; padding-bottom:10px; border-bottom:2px solid #111;">
@@ -514,8 +702,8 @@
             </label>
           </div>
           <div style="display:flex; gap:6px;">
-            <button type="button" class="btn sm green" onclick="window.print()">인쇄하기</button>
-            <button type="button" class="btn sm" onclick="window.closeQuestionWorksheetModal()">닫기</button>
+            <button type="button" class="q-pack-btn is-active" onclick="window.print()">인쇄</button>
+            <button type="button" class="q-pack-btn" onclick="window.closeQuestionWorksheetModal()">닫기</button>
           </div>
         </div>
         <div id="qWorksheetPrintBody"></div>
@@ -545,9 +733,9 @@
     bodyEl.innerHTML = `
       <div style="border-bottom:2.5px solid #111; padding-bottom:10px; margin-bottom:14px;">
         <div style="font-size:0.8rem; font-weight:800; color:#475569;">
-          면접 스터디 문제지 · [${escapeForRichText(typeInfo.label)}] ${roundLabel ? `· ${escapeForRichText(roundLabel)}` : ''} ${dateLabel ? `· ${escapeForRichText(dateLabel)}` : ''}
+          [${escapeForRichText(typeInfo.label)}] ${roundLabel ? `· ${escapeForRichText(roundLabel)}` : ''} ${dateLabel ? `· ${escapeForRichText(dateLabel)}` : ''}
         </div>
-        <h2 style="margin:6px 0 0; font-size:1.25rem;">Q. ${decorateStudyRichText(post.title || '면접 질문')}</h2>
+        <h2 style="margin:6px 0 0; font-size:1.25rem;">Q. ${decorateStudyRichText(post.title || '')}</h2>
       </div>
       <div style="font-size:0.98rem; line-height:1.7; margin-bottom:18px; white-space:pre-line;">
         ${decorateStudyRichText(post.content || '')}
@@ -558,15 +746,15 @@
           const fbs = parsed.fbByMember?.[m] || [];
           return `
             <div style="border:1.5px solid #111; padding:10px;">
-              <div style="font-weight:900; margin-bottom:6px;">${decorateStudyRichText(m)} 답안</div>
+              <div style="font-weight:900; margin-bottom:6px;">${decorateStudyRichText(m)}</div>
               <div style="min-height:${FeatureState.printIncludeAnswers ? 'auto' : '76px'}; font-size:0.9rem; line-height:1.6; white-space:pre-line;">
                 ${FeatureState.printIncludeAnswers
-                  ? (ans?.text ? decorateStudyRichText(ans.text) : '<span style="color:#64748b;">(미작성)</span>')
-                  : '<span style="color:#94a3b8;">작성란</span>'}
+                  ? (ans?.text ? decorateStudyRichText(ans.text) : '-')
+                  : ''}
               </div>
               ${FeatureState.printIncludeFeedbackLines ? `
                 <div style="margin-top:8px; padding-top:6px; border-top:1px dashed #94a3b8; font-size:0.8rem; color:#334155;">
-                  피드백: ${fbs.length ? fbs.map((f) => decorateStudyRichText(f.text)).join(' / ') : '______________________________'}
+                  ${fbs.length ? fbs.map((f) => decorateStudyRichText(f.text)).join(' / ') : '______________________________'}
                 </div>
               ` : ''}
             </div>
@@ -622,7 +810,6 @@
 
       const typeInfo = classifyQuestionByTitle(post);
 
-      // 카드 제목 앞 간략 분류 배지 주입
       const titleEl = card.querySelector('.post-title');
       if (titleEl && !titleEl.querySelector('.q-type-badge')) {
         const badge = document.createElement('span');
@@ -631,20 +818,16 @@
         titleEl.prepend(badge);
       }
 
-      // 문제지 인쇄 버튼 주입
       const topActions = card.querySelector('.post-top .row-actions:last-child') || card.querySelector('.post-top');
       if (topActions && !card.querySelector('.js-q-print-btn')) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'btn sm yellow js-q-print-btn';
-        btn.style.padding = '2px 8px';
-        btn.style.fontSize = '0.72rem';
+        btn.className = 'q-pack-btn is-active-alt js-q-print-btn';
         btn.textContent = '문제지 인쇄';
         btn.onclick = () => window.openQuestionWorksheetModal(postId);
         topActions.appendChild(btn);
       }
 
-      // 필터 판정
       const bucket = typeof window.classifyQuestionByDate === 'function'
         ? window.classifyQuestionByDate(post)
         : 'current';
@@ -674,7 +857,6 @@
       card.style.display = matches ? '' : 'none';
     });
 
-    // 텍스트 데코레이션 (배지는 보존하고 텍스트 노드만 처리)
     const targets = document.querySelectorAll(
       '#questionsOnlyList .post-title, #questionsOnlyList .post-body, #questionsOnlyList .q-member-answer-text, #feedList .post-title, #feedList .post-body, #feedOnlyList .post-title, #feedOnlyList .post-body'
     );
@@ -690,6 +872,7 @@
 
   function installHooks() {
     injectFeatureStyles();
+    syncMemberFilterToCurrentUser();
 
     const origRenderQuestions = window.renderQuestionsOnly;
     if (typeof origRenderQuestions === 'function' && !origRenderQuestions.__wrapped) {
