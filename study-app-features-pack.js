@@ -1,13 +1,12 @@
 /* ==========================================================================
-   study-app-features-pack.js (v8 - Full Integrated)
+   study-app-features-pack.js (v9 - Full Integrated)
+   - 문제 인쇄 개편: 문제별 선택 체크박스 + 상단 일괄 인쇄 버튼 + 진짜 문제(제목/본문)만 깔끔하게 배치
+   - 미답변 본인 계정 인식: 임의 폴백 제거(미인식 시 ''), 폴백 상황에서는 미답변 필터 미작동(전체 표시)
    - 개구리 파인더 이동 강화: 앱 탭/뷰 전환 훅 + 텍스트/속성 다중 매칭 + 내부 스크롤 컨테이너 지원
-   - 로그인 계정 인식 강화: 상태/스토리지/헤더 DOM 스캔 + 문태양 폴백 + 수동 변경 전 동기화
    - "글꼴 및 보기 설정": 글꼴 버튼(각 글꼴 적용 표시) + 글자/화면 배율 조정(슬라이더 + 숫자 입력)
    - 입력 중 '개구리' 실시간 초록 이펙트 자동 강조 (textarea/input 미러 하이라이트)
-   - 미답변 기준: 로그인 계정(본인) 기본 선택 + 버튼형 필터 + 브라우저 기본 스타일 제거
    - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바 버튼 클릭 시 팝업 표시
    - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (헤더 드래그, 관성 미끄러짐, 화면 가장자리 충돌/반사)
-   - 특정 질문 문제지 인쇄 + '개구리' 요란한 효과 유지
    ========================================================================== */
 
 (function () {
@@ -132,6 +131,10 @@
     { key: '중등 비교과 기출', label: '중등(비교과)', match: '중등 비교과 기출' }
   ];
 
+  /**
+   * 로그인한 본인 계정 인식.
+   * 확실하게 인식되지 않으면 임의 폴백 없이 '' (빈 문자열) 반환.
+   */
   function resolveCurrentMember() {
     const members = Array.isArray(window.STUDY_MEMBERS)
       ? window.STUDY_MEMBERS
@@ -183,7 +186,7 @@
     }
 
     const domCandidates = [
-      document.querySelector('header, .topbar, .app-header, nav, .user-info, .profile, #userInfo, #currentUser')?.textContent,
+      document.querySelector('.user-info, .profile, #userInfo, #currentUser, header .user-name, .topbar .user-name')?.textContent,
       document.querySelector('select[name*="member" i], select[id*="member" i], select[name*="user" i], select[id*="user" i]')?.value
     ];
     for (const txt of domCandidates) {
@@ -191,7 +194,8 @@
       if (found) return found;
     }
 
-    return members.includes('문태양') ? '문태양' : (members[0] || '문태양');
+    // 폴백 없음: 본인 계정을 확실히 못 찾으면 빈 문자열 반환
+    return '';
   }
 
   function clampNumber(val, min, max, fallback) {
@@ -200,7 +204,6 @@
     return Math.min(max, Math.max(min, Math.round(n)));
   }
 
-  const initialMember = resolveCurrentMember();
   const savedFontId = localStorage.getItem(FONT_STORAGE_KEY) || 'pretendard';
   const savedTextScale = clampNumber(localStorage.getItem(TEXT_SCALE_STORAGE_KEY), 70, 160, 100);
   const savedViewScale = clampNumber(localStorage.getItem(VIEW_SCALE_STORAGE_KEY), 70, 150, 100);
@@ -214,24 +217,19 @@
     statusFilter: 'ALL',
     typeFilter: 'ALL',
     roundFilter: 'ALL',
-    memberFilter: initialMember,
+    memberFilter: resolveCurrentMember(), // 미인식 시 ''
     memberFilterInitialized: false,
     searchQuery: '',
     floatingCollapsed: false,
     mobilePiePopupOpen: false,
-    printModalPostId: '',
-    printIncludeAnswers: false,
-    printIncludeFeedbackLines: true
+    selectedPrintIds: new Set() // 인쇄 선택된 질문 ID 목록
   };
 
   window.StudyFeatureState = FeatureState;
 
   function syncMemberFilterToCurrentUser() {
     if (FeatureState.memberFilterInitialized) return;
-    const current = resolveCurrentMember();
-    if (current) {
-      FeatureState.memberFilter = current;
-    }
+    FeatureState.memberFilter = resolveCurrentMember();
   }
 
   /* ------------------------------------------------------------------------
@@ -299,6 +297,16 @@
         color: #111827;
         box-shadow: 2px 2px 0 #111827;
       }
+      .q-pack-btn.is-print-primary {
+        background: #111827;
+        color: #ffffff;
+        box-shadow: 2px 2px 0 #22c55e;
+      }
+      .q-pack-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        box-shadow: none;
+      }
       .q-pack-search {
         flex: 1 1 170px;
         min-width: 140px;
@@ -313,6 +321,27 @@
       .q-pack-search::-webkit-search-cancel-button {
         -webkit-appearance: none;
         appearance: none;
+      }
+      .q-print-select-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 8px;
+        font-size: 0.75rem;
+        font-weight: 800;
+        color: #111827;
+        background: #fef9c3;
+        border: 1.5px solid #111827;
+        border-radius: 6px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .q-print-select-label input[type="checkbox"] {
+        width: 14px;
+        height: 14px;
+        margin: 0;
+        accent-color: #111827;
+        cursor: pointer;
       }
       .q-type-badge {
         display: inline-flex;
@@ -617,59 +646,48 @@
         }
       }
 
-      .q-print-modal-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 100000;
-        background: rgba(0, 0, 0, 0.55);
+      /* 일괄 문제 인쇄 전용 컨테이너 */
+      #qBatchPrintContainer {
         display: none;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
       }
-      .q-print-modal-backdrop.is-open {
-        display: flex;
+      .q-batch-print-item {
+        padding: 14px 0;
+        border-bottom: 1.5px solid #111827;
+        page-break-inside: avoid;
+        break-inside: avoid;
       }
-      .q-print-sheet {
-        width: min(820px, 100%);
-        max-height: 90vh;
-        overflow: auto;
-        background: #ffffff;
-        border: 3px solid #111827;
-        box-shadow: 8px 8px 0 #111827;
-        padding: 20px;
+      .q-batch-print-item:last-child {
+        border-bottom: none;
       }
+      .q-batch-print-meta {
+        font-size: 0.78rem;
+        font-weight: 800;
+        color: #334155;
+        margin-bottom: 4px;
+      }
+      .q-batch-print-title {
+        font-size: 1.12rem;
+        font-weight: 900;
+        color: #111827;
+        margin: 0 0 8px;
+      }
+      .q-batch-print-body {
+        font-size: 0.96rem;
+        line-height: 1.65;
+        color: #111827;
+        white-space: pre-line;
+      }
+
       @media print {
-        body.q-printing-worksheet > *:not(#qWorksheetPrintModal) {
+        body.q-printing-batch-questions > *:not(#qBatchPrintContainer) {
           display: none !important;
         }
-        .q-floating-widget,
-        .q-pack-modal-backdrop,
-        .q-topbar-pie-btn,
-        #qTopbarFontBtn,
-        #qTopbarFrogBtn {
-          display: none !important;
-        }
-        #qWorksheetPrintModal {
-          position: static !important;
-          background: none !important;
-          padding: 0 !important;
-        }
-        .q-print-controls {
-          display: none !important;
-        }
-        .q-print-sheet {
-          border: none !important;
-          box-shadow: none !important;
-          max-height: none !important;
-          width: 100% !important;
-          padding: 0 !important;
-        }
-        .frog-loud-effect {
-          animation: none !important;
-          box-shadow: none !important;
-          background: #dcfce7 !important;
-          color: #14532d !important;
+        body.q-printing-batch-questions #qBatchPrintContainer {
+          display: block !important;
+          width: 100%;
+          padding: 0;
+          margin: 0;
+          background: #ffffff;
         }
       }
     `;
@@ -967,7 +985,6 @@
       if (el) return el;
     }
 
-    // 속성 매칭 실패 시 AppState.posts의 제목/본문으로 화면 카드 역추적
     const post = (window.AppState?.posts || []).find((p) => String(p.id) === id);
     if (post) {
       const titleNeedle = String(post.title || '').trim().slice(0, 30);
@@ -981,7 +998,6 @@
   }
 
   function ensureQuestionsTabVisible() {
-    // 앱 자체 탭/뷰 전환 함수 우선 호출
     const hookNames = ['showQuestionsView', 'openQuestionsTab', 'switchMainTab', 'switchTab', 'setActiveTab'];
     for (const fnName of hookNames) {
       if (typeof window[fnName] === 'function') {
@@ -1044,7 +1060,6 @@
     if (!target) return;
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-    // 내부 스크롤 컨테이너가 있는 경우 보조 스크롤
     let parent = target.parentElement;
     while (parent && parent !== document.body && parent !== document.documentElement) {
       const cs = window.getComputedStyle(parent);
@@ -1676,7 +1691,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     5. 질문 분류 툴바(버튼형) & 필터링
+     5. 질문 분류 툴바(버튼형 + 일괄 인쇄 버튼) & 필터링
      ------------------------------------------------------------------------ */
   function getQuestionRoundLabel(q) {
     if (typeof window.resolveQuestionComputedRound === 'function') {
@@ -1686,7 +1701,14 @@
     return String(q?.sessionRound || '').trim();
   }
 
+  /**
+   * 미답변 여부 판단.
+   * memberFilter가 빈 문자열('')이면 계정을 인식하지 못한 상태이므로
+   * 필터를 작동시키지 않고 항상 true(전체 통과)를 반환한다.
+   */
   function isQuestionUnansweredForFilter(q, memberFilter) {
+    if (!memberFilter) return true;
+
     const parsed = typeof window.parseQuestionAnswersAndFeedback === 'function'
       ? window.parseQuestionAnswersAndFeedback(q)
       : { answersByMember: {} };
@@ -1694,7 +1716,7 @@
       ? window.STUDY_MEMBERS
       : ['양승민', '박은정', '이인혜', '문태양'];
 
-    const targets = memberFilter && memberFilter !== 'ALL' ? [memberFilter] : members;
+    const targets = memberFilter !== 'ALL' ? [memberFilter] : members;
     return targets.some((m) => {
       const ans = parsed.answersByMember?.[m];
       const hasText = Boolean(String(ans?.text || '').trim());
@@ -1702,6 +1724,48 @@
       return !hasText && !hasFiles;
     });
   }
+
+  function updateBatchPrintToolbarButton() {
+    const printBtn = document.getElementById('qBatchPrintBtn');
+    const count = FeatureState.selectedPrintIds.size;
+    if (printBtn) {
+      printBtn.textContent = count > 0 ? `선택 문제 인쇄 (${count})` : '선택 문제 인쇄';
+      printBtn.disabled = count === 0;
+    }
+  }
+
+  window.toggleQuestionPrintSelection = function toggleQuestionPrintSelection(postId, checked) {
+    const id = String(postId || '');
+    if (!id) return;
+    if (checked) {
+      FeatureState.selectedPrintIds.add(id);
+    } else {
+      FeatureState.selectedPrintIds.delete(id);
+    }
+    updateBatchPrintToolbarButton();
+  };
+
+  window.selectAllVisibleQuestionsForPrint = function selectAllVisibleQuestionsForPrint() {
+    const listEl = document.getElementById('questionsOnlyList');
+    if (!listEl) return;
+    listEl.querySelectorAll('article.post-card[data-post-card-id]').forEach((card) => {
+      if (card.style.display === 'none') return;
+      const postId = String(card.dataset.postCardId || '');
+      if (!postId) return;
+      FeatureState.selectedPrintIds.add(postId);
+      const chk = card.querySelector('.js-q-print-chk');
+      if (chk) chk.checked = true;
+    });
+    updateBatchPrintToolbarButton();
+  };
+
+  window.clearQuestionPrintSelection = function clearQuestionPrintSelection() {
+    FeatureState.selectedPrintIds.clear();
+    document.querySelectorAll('.js-q-print-chk').forEach((chk) => {
+      chk.checked = false;
+    });
+    updateBatchPrintToolbarButton();
+  };
 
   function ensureQuestionToolbar(listEl, allQuestions) {
     syncMemberFilterToCurrentUser();
@@ -1736,7 +1800,23 @@
       ['기타', '기타']
     ];
 
+    const selectedCount = FeatureState.selectedPrintIds.size;
+
     toolbar.innerHTML = `
+      <div class="q-filter-row" style="justify-content:space-between; border-bottom:1.5px dashed #cbd5e1; padding-bottom:8px;">
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <button type="button" id="qBatchPrintBtn" class="q-pack-btn is-print-primary"
+            ${selectedCount === 0 ? 'disabled' : ''}
+            onclick="window.printSelectedQuestions()">
+            ${selectedCount > 0 ? `선택 문제 인쇄 (${selectedCount})` : '선택 문제 인쇄'}
+          </button>
+          <button type="button" class="q-pack-btn" onclick="window.selectAllVisibleQuestionsForPrint()">보이는 문제 전체 선택</button>
+          <button type="button" class="q-pack-btn" onclick="window.clearQuestionPrintSelection()">선택 해제</button>
+        </div>
+        ${FeatureState.statusFilter === 'unanswered' && !FeatureState.memberFilter
+          ? `<span style="font-size:0.72rem; font-weight:800; color:#b45309;">※ 로그인 계정 미인식: 미답변 필터 미적용(전체 표시)</span>`
+          : ''}
+      </div>
       <div class="q-filter-row">
         ${statusButtons.map(([key, label]) => `
           <button type="button" class="q-pack-btn ${FeatureState.statusFilter === key ? 'is-active' : ''}"
@@ -1784,112 +1864,62 @@
   };
 
   /* ------------------------------------------------------------------------
-     6. 특정 질문 문제지 인쇄 모달
+     6. 선택한 진짜 문제만 일괄 인쇄
      ------------------------------------------------------------------------ */
-  function ensurePrintModalDom() {
-    let modal = document.getElementById('qWorksheetPrintModal');
-    if (modal) return modal;
-
-    modal = document.createElement('div');
-    modal.id = 'qWorksheetPrintModal';
-    modal.className = 'q-print-modal-backdrop q-pack-reset';
-    modal.innerHTML = `
-      <div class="q-print-sheet">
-        <div class="q-print-controls" style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-bottom:14px; padding-bottom:10px; border-bottom:2px solid #111;">
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <label style="font-size:0.8rem; font-weight:800;">
-              <input type="checkbox" id="qPrintIncludeAnswersChk" onchange="window.toggleWorksheetPrintOption('answers', this.checked)"> 답안 포함
-            </label>
-            <label style="font-size:0.8rem; font-weight:800;">
-              <input type="checkbox" id="qPrintIncludeFbChk" checked onchange="window.toggleWorksheetPrintOption('feedback', this.checked)"> 피드백란 포함
-            </label>
-          </div>
-          <div style="display:flex; gap:6px;">
-            <button type="button" class="q-pack-btn is-active" onclick="window.print()">인쇄</button>
-            <button type="button" class="q-pack-btn" onclick="window.closeQuestionWorksheetModal()">닫기</button>
-          </div>
-        </div>
-        <div id="qWorksheetPrintBody"></div>
-      </div>
-    `;
-    document.body.appendChild(modal);
-    return modal;
+  function ensureBatchPrintContainer() {
+    let container = document.getElementById('qBatchPrintContainer');
+    if (!container) {
+      container = document.createElement('section');
+      container.id = 'qBatchPrintContainer';
+      container.className = 'q-pack-reset';
+      document.body.appendChild(container);
+    }
+    return container;
   }
 
-  function renderWorksheetPrintBody() {
-    const post = (window.AppState?.posts || []).find((p) => String(p.id) === String(FeatureState.printModalPostId));
-    const bodyEl = document.getElementById('qWorksheetPrintBody');
-    if (!post || !bodyEl) return;
+  window.printSelectedQuestions = function printSelectedQuestions() {
+    const selectedIds = Array.from(FeatureState.selectedPrintIds);
+    if (!selectedIds.length) {
+      alert('인쇄할 문제를 먼저 선택해 주세요.');
+      return;
+    }
 
-    const members = Array.isArray(window.STUDY_MEMBERS)
-      ? window.STUDY_MEMBERS
-      : ['양승민', '박은정', '이인혜', '문태양'];
-    const parsed = typeof window.parseQuestionAnswersAndFeedback === 'function'
-      ? window.parseQuestionAnswersAndFeedback(post)
-      : { answersByMember: {}, fbByMember: {} };
-    const typeInfo = classifyQuestionByTitle(post);
-    const roundLabel = getQuestionRoundLabel(post);
-    const dateLabel = typeof window.getEffectiveQuestionDate === 'function'
-      ? window.getEffectiveQuestionDate(post)
-      : (post.scheduleDate || '');
+    const allQuestions = (window.AppState?.posts || []).filter(
+      (p) => String(p?.category || '').trim() === '질문'
+    );
+    const targets = allQuestions.filter((q) => selectedIds.includes(String(q.id)));
+    if (!targets.length) {
+      alert('선택된 질문을 찾을 수 없습니다.');
+      return;
+    }
 
-    bodyEl.innerHTML = `
-      <div style="border-bottom:2.5px solid #111; padding-bottom:10px; margin-bottom:14px;">
-        <div style="font-size:0.8rem; font-weight:800; color:#475569;">
-          [${escapeForRichText(typeInfo.label)}] ${roundLabel ? `· ${escapeForRichText(roundLabel)}` : ''} ${dateLabel ? `· ${escapeForRichText(dateLabel)}` : ''}
-        </div>
-        <h2 style="margin:6px 0 0; font-size:1.25rem;">Q. ${decorateStudyRichText(post.title || '')}</h2>
-      </div>
-      <div style="font-size:0.98rem; line-height:1.7; margin-bottom:18px; white-space:pre-line;">
-        ${decorateStudyRichText(post.content || '')}
-      </div>
-      <div style="display:flex; flex-direction:column; gap:12px;">
-        ${members.map((m) => {
-          const ans = parsed.answersByMember?.[m];
-          const fbs = parsed.fbByMember?.[m] || [];
-          return `
-            <div style="border:1.5px solid #111; padding:10px;">
-              <div style="font-weight:900; margin-bottom:6px;">${decorateStudyRichText(m)}</div>
-              <div style="min-height:${FeatureState.printIncludeAnswers ? 'auto' : '76px'}; font-size:0.9rem; line-height:1.6; white-space:pre-line;">
-                ${FeatureState.printIncludeAnswers
-                  ? (ans?.text ? decorateStudyRichText(ans.text) : '-')
-                  : ''}
-              </div>
-              ${FeatureState.printIncludeFeedbackLines ? `
-                <div style="margin-top:8px; padding-top:6px; border-top:1px dashed #94a3b8; font-size:0.8rem; color:#334155;">
-                  ${fbs.length ? fbs.map((f) => decorateStudyRichText(f.text)).join(' / ') : '______________________________'}
-                </div>
-              ` : ''}
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }
+    const container = ensureBatchPrintContainer();
+    container.innerHTML = targets.map((post, idx) => {
+      const typeInfo = classifyQuestionByTitle(post);
+      const roundLabel = getQuestionRoundLabel(post);
+      const dateLabel = typeof window.getEffectiveQuestionDate === 'function'
+        ? window.getEffectiveQuestionDate(post)
+        : (post.scheduleDate || '');
 
-  window.openQuestionWorksheetModal = function openQuestionWorksheetModal(postId) {
-    FeatureState.printModalPostId = String(postId || '');
-    const modal = ensurePrintModalDom();
-    const ansChk = document.getElementById('qPrintIncludeAnswersChk');
-    const fbChk = document.getElementById('qPrintIncludeFbChk');
-    if (ansChk) ansChk.checked = Boolean(FeatureState.printIncludeAnswers);
-    if (fbChk) fbChk.checked = Boolean(FeatureState.printIncludeFeedbackLines);
-    renderWorksheetPrintBody();
-    modal.classList.add('is-open');
-    document.body.classList.add('q-printing-worksheet');
-  };
+      return `
+        <article class="q-batch-print-item">
+          <div class="q-batch-print-meta">
+            [${escapeForRichText(typeInfo.label)}]${roundLabel ? ` · ${escapeForRichText(roundLabel)}` : ''}${dateLabel ? ` · ${escapeForRichText(dateLabel)}` : ''}
+          </div>
+          <h2 class="q-batch-print-title">${idx + 1}. ${escapeForRichText(post.title || '')}</h2>
+          <div class="q-batch-print-body">${escapeForRichText(post.content || '')}</div>
+        </article>
+      `;
+    }).join('');
 
-  window.closeQuestionWorksheetModal = function closeQuestionWorksheetModal() {
-    const modal = document.getElementById('qWorksheetPrintModal');
-    if (modal) modal.classList.remove('is-open');
-    document.body.classList.remove('q-printing-worksheet');
-    FeatureState.printModalPostId = '';
-  };
+    const cleanup = () => {
+      document.body.classList.remove('q-printing-batch-questions');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
 
-  window.toggleWorksheetPrintOption = function toggleWorksheetPrintOption(kind, checked) {
-    if (kind === 'answers') FeatureState.printIncludeAnswers = Boolean(checked);
-    if (kind === 'feedback') FeatureState.printIncludeFeedbackLines = Boolean(checked);
-    renderWorksheetPrintBody();
+    document.body.classList.add('q-printing-batch-questions');
+    setTimeout(() => window.print(), 60);
   };
 
   /* ------------------------------------------------------------------------
@@ -1922,14 +1952,23 @@
         titleEl.prepend(badge);
       }
 
+      // 각 문제 카드 상단에는 '인쇄 선택' 체크박스만 배치
       const topActions = card.querySelector('.post-top .row-actions:last-child') || card.querySelector('.post-top');
-      if (topActions && !card.querySelector('.js-q-print-btn')) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'q-pack-btn is-active-alt js-q-print-btn';
-        btn.textContent = '문제지 인쇄';
-        btn.onclick = () => window.openQuestionWorksheetModal(postId);
-        topActions.appendChild(btn);
+      if (topActions && !card.querySelector('.js-q-print-chk')) {
+        const label = document.createElement('label');
+        label.className = 'q-print-select-label';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.className = 'js-q-print-chk';
+        chk.checked = FeatureState.selectedPrintIds.has(postId);
+        chk.addEventListener('change', (e) => {
+          window.toggleQuestionPrintSelection(postId, e.target.checked);
+        });
+        const text = document.createElement('span');
+        text.textContent = '인쇄 선택';
+        label.appendChild(chk);
+        label.appendChild(text);
+        topActions.appendChild(label);
       }
 
       const bucket = typeof window.classifyQuestionByDate === 'function'
@@ -1960,6 +1999,8 @@
 
       card.style.display = matches ? '' : 'none';
     });
+
+    updateBatchPrintToolbarButton();
 
     const targets = document.querySelectorAll(
       '#questionsOnlyList .post-title, #questionsOnlyList .post-body, #questionsOnlyList .q-member-answer-text, #feedList .post-title, #feedList .post-body, #feedOnlyList .post-title, #feedOnlyList .post-body'
