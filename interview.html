@@ -7,6 +7,534 @@
   <link rel="stylesheet" href="styles.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <style>
+    /* 수동 진행 · 옵션 토글 · 전자 타이머 · 랩 결과표 전용 스타일 */
+    .iv-waiting-panel {
+      width: min(880px, 100%);
+      max-height: 100%;
+      overflow-y: auto;
+      background: var(--surface, #f7f5ef);
+      color: var(--ink, #181816);
+      border: 3px solid var(--border, #181816);
+      box-shadow: 7px 7px 0 var(--border, #181816);
+      padding: 20px 22px;
+      pointer-events: auto;
+      box-sizing: border-box;
+    }
+    .iv-opt-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+      margin: 14px 0;
+    }
+    .iv-opt-card {
+      background: var(--surface-alt, #efebe0);
+      border: 2px solid var(--border, #181816);
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .iv-opt-label {
+      font-size: 0.78rem;
+      font-weight: 900;
+      letter-spacing: -0.01em;
+    }
+    .iv-seg-group {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .iv-seg-btn {
+      appearance: none;
+      border: 2px solid var(--border, #181816);
+      background: #ffffff;
+      color: #181816;
+      font-weight: 800;
+      font-size: 0.8rem;
+      padding: 8px 6px;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+    .iv-seg-btn:hover {
+      background: #fff3e6;
+    }
+    .iv-seg-btn.is-active {
+      background: #d95d1e;
+      color: #ffffff;
+      box-shadow: 2px 2px 0 #181816;
+    }
+    .iv-flow-preview {
+      margin: 8px 0 12px;
+      padding: 9px 12px;
+      border: 2px dashed var(--border, #181816);
+      background: #ffffff;
+      color: #181816;
+      font-size: 0.82rem;
+      font-weight: 800;
+      line-height: 1.45;
+    }
+    .iv-filters-box {
+      padding: 12px;
+      border: 2px solid var(--border, #181816);
+      background: #ffffff;
+      color: #181816;
+      margin-bottom: 12px;
+    }
+    .iv-filters-box.is-disabled {
+      background: #eceae4;
+      color: #555552;
+      border-style: dashed;
+    }
+
+    /* 알람 배너 */
+    .iv-alarm-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      background: #b42318;
+      color: #ffffff;
+      border: 3px solid #181816;
+      box-shadow: 4px 4px 0 #181816;
+      font-weight: 900;
+      font-size: 0.9rem;
+      pointer-events: auto;
+      animation: ivAlarmPulse 1s ease-in-out infinite;
+    }
+    .iv-alarm-banner.is-active {
+      display: flex;
+    }
+    @keyframes ivAlarmPulse {
+      0%, 100% { background: #b42318; }
+      50% { background: #e03131; }
+    }
+
+    /* 전자 타이머 공통 스타일 */
+    .iv-elec-shell {
+      background: #121417;
+      color: #f8f9fa;
+      border: 3px solid #181816;
+      box-shadow: 6px 6px 0 #181816;
+      padding: 14px 18px;
+      box-sizing: border-box;
+    }
+    .iv-digits {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.04em;
+      line-height: 1.02;
+      font-weight: 900;
+      color: #f8f9fa;
+    }
+    .iv-digits.is-stopwatch {
+      color: #63e6be;
+    }
+    .iv-digits.is-warning {
+      color: #ffd43b;
+    }
+    .iv-digits.is-overtime,
+    .iv-digits.is-timeup {
+      color: #ff6b6b;
+      animation: ivDigitBlink 0.9s steps(2, start) infinite;
+    }
+    @keyframes ivDigitBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.62; }
+    }
+    .iv-progress-track {
+      width: 100%;
+      height: 10px;
+      background: #2b3036;
+      border: 1.5px solid #495057;
+      overflow: hidden;
+      margin: 8px 0 10px;
+    }
+    .iv-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #51cf66;
+      transition: width 0.25s linear, background 0.25s ease;
+    }
+    .iv-progress-fill.is-warning {
+      background: #ffd43b;
+    }
+    .iv-progress-fill.is-overtime {
+      background: #ff6b6b;
+    }
+    .iv-elec-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      background: #212529;
+      color: #f8f9fa;
+      font-size: 0.72rem;
+      font-weight: 800;
+    }
+    .iv-elec-badge.is-accent {
+      background: #d95d1e;
+      border-color: #ffffff;
+      color: #ffffff;
+    }
+    .iv-elec-badge.is-warn {
+      background: #f08c00;
+      border-color: #fff3bf;
+      color: #111;
+    }
+    .iv-elec-badge.is-danger {
+      background: #c92a2a;
+      border-color: #ffc9c9;
+      color: #ffffff;
+    }
+
+    /* 구상실 대형 타이머 화면 */
+    .iv-conception-wrap {
+      width: min(1160px, 100%);
+      max-height: 100%;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      pointer-events: auto;
+      box-sizing: border-box;
+    }
+    .iv-conc-hero {
+      text-align: center;
+      padding: 18px 20px;
+    }
+    .iv-conc-hero.is-solo {
+      padding: 36px 24px 28px;
+    }
+    .iv-conc-hero .iv-digits {
+      font-size: clamp(3.1rem, 8vw, 5.4rem);
+      margin: 10px 0 6px;
+    }
+    .iv-conc-hero.is-solo .iv-digits {
+      font-size: clamp(4.2rem, 13vw, 8.6rem);
+      margin: 16px 0 10px;
+    }
+    .iv-conc-controls {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .iv-solo-memo-card {
+      background: var(--surface, #f7f5ef);
+      color: var(--ink, #181816);
+      border: 2.5px solid var(--border, #181816);
+      box-shadow: 5px 5px 0 var(--border, #181816);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* 면접실 레이아웃: 상단 슬림 바 / 중앙 3D 평가위원 노출 / 하단 전자 타이머 독 */
+    .iv-interview-wrap {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+      box-sizing: border-box;
+    }
+    .iv-top-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+    .iv-top-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      pointer-events: auto;
+    }
+    .iv-interview-dock {
+      display: grid;
+      grid-template-columns: minmax(320px, 1.35fr) minmax(250px, 1fr);
+      gap: 10px;
+      align-items: end;
+      width: 100%;
+      pointer-events: none;
+    }
+    .iv-interview-dock.is-side-collapsed {
+      grid-template-columns: minmax(320px, 1fr) auto;
+    }
+    .iv-interview-dock > * {
+      pointer-events: auto;
+    }
+    .iv-elec-interview {
+      padding: 12px 14px;
+    }
+    .iv-lap-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .iv-lap-pill {
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      border: 1.5px solid #495057;
+      background: #1f2328;
+      color: #adb5bd;
+      font-variant-numeric: tabular-nums;
+    }
+    .iv-lap-pill.is-done {
+      background: #1b4332;
+      border-color: #51cf66;
+      color: #d3f9d8;
+    }
+    .iv-lap-pill.is-current {
+      background: #d95d1e;
+      border-color: #ffffff;
+      color: #ffffff;
+    }
+    .iv-dual-clocks {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 10px;
+      align-items: center;
+    }
+    .iv-clock-block {
+      background: #0b0d0f;
+      border: 1.5px solid #343a40;
+      padding: 8px 12px;
+      min-width: 0;
+    }
+    .iv-clock-block-label {
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: #adb5bd;
+      margin-bottom: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .iv-clock-main {
+      font-size: clamp(2rem, 4.4vw, 3.1rem);
+    }
+    .iv-clock-lap {
+      font-size: clamp(1.55rem, 3.2vw, 2.3rem);
+      color: #74c0fc;
+    }
+    .iv-dock-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: space-between;
+    }
+    .iv-next-btn {
+      flex: 1 1 200px;
+      padding: 10px 14px !important;
+      font-size: 0.92rem !important;
+      font-weight: 900 !important;
+      background: #d95d1e !important;
+      color: #ffffff !important;
+      border: 2px solid #ffffff !important;
+      box-shadow: 3px 3px 0 #000000 !important;
+      cursor: pointer;
+    }
+    .iv-next-btn:hover {
+      background: #e86b2b !important;
+    }
+    .iv-next-btn.is-finish {
+      background: #2b8a3e !important;
+    }
+    .iv-side-dock {
+      background: var(--surface, #f7f5ef);
+      color: var(--ink, #181816);
+      border: 2.5px solid var(--border, #181816);
+      box-shadow: 5px 5px 0 var(--border, #181816);
+      padding: 10px 12px;
+      max-height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      box-sizing: border-box;
+    }
+    .iv-side-dock.is-collapsed {
+      padding: 8px 10px;
+      max-height: none;
+    }
+    .iv-side-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    /* 결과 리포트 - 문제별 시간 정리표 */
+    .iv-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin: 14px 0;
+    }
+    .iv-kpi-card {
+      background: #121417;
+      color: #f8f9fa;
+      border: 2px solid #181816;
+      box-shadow: 3px 3px 0 #181816;
+      padding: 10px 12px;
+    }
+    .iv-kpi-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #adb5bd;
+      margin-bottom: 4px;
+    }
+    .iv-kpi-value {
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 1.38rem;
+      font-weight: 900;
+      color: #ffffff;
+    }
+    .iv-kpi-value.is-ok { color: #69db7c; }
+    .iv-kpi-value.is-over { color: #ff8787; }
+    .iv-lap-table-wrap {
+      overflow-x: auto;
+      border: 2px solid var(--border, #181816);
+      background: #ffffff;
+      color: #181816;
+      margin-bottom: 14px;
+    }
+    .iv-lap-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    .iv-lap-table th,
+    .iv-lap-table td {
+      border-bottom: 1.5px solid #dee2e6;
+      padding: 9px 10px;
+      text-align: left;
+      vertical-align: middle;
+    }
+    .iv-lap-table th {
+      background: #181816;
+      color: #f7f5ef;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .iv-lap-table tr.is-total-row td {
+      background: #fff3e6;
+      font-weight: 900;
+      border-top: 2.5px solid #181816;
+      border-bottom: none;
+    }
+    .iv-lap-table tr.is-conception-row td {
+      background: #f1f3f5;
+      font-weight: 800;
+      border-bottom: 2px solid #181816;
+    }
+    .iv-mono {
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .iv-bar-track {
+      width: 120px;
+      height: 10px;
+      background: #e9ecef;
+      border: 1px solid #181816;
+      overflow: hidden;
+    }
+    .iv-bar-fill {
+      height: 100%;
+      background: #d95d1e;
+    }
+    .iv-bar-fill.is-conception {
+      background: #495057;
+    }
+    .iv-bar-fill.is-over {
+      background: #c92a2a;
+    }
+
+    /* 다크 테마 대응 */
+    body.theme-dark .iv-waiting-panel,
+    body.theme-dark .iv-solo-memo-card,
+    body.theme-dark .iv-side-dock {
+      background: #202226;
+      color: #f1f3f5;
+      border-color: #dee2e6;
+      box-shadow: 6px 6px 0 #000000;
+    }
+    body.theme-dark .iv-opt-card {
+      background: #2b2f36;
+      border-color: #868e96;
+    }
+    body.theme-dark .iv-seg-btn {
+      background: #181a1d;
+      color: #f1f3f5;
+      border-color: #adb5bd;
+    }
+    body.theme-dark .iv-seg-btn:hover {
+      background: #343a40;
+    }
+    body.theme-dark .iv-seg-btn.is-active {
+      background: #d95d1e;
+      color: #ffffff;
+      border-color: #ffffff;
+    }
+    body.theme-dark .iv-flow-preview,
+    body.theme-dark .iv-filters-box {
+      background: #181a1d;
+      color: #f1f3f5;
+      border-color: #868e96;
+    }
+    body.theme-dark .iv-filters-box.is-disabled {
+      background: #141619;
+      color: #adb5bd;
+    }
+    body.theme-dark .iv-lap-table-wrap {
+      background: #1c1f24;
+      color: #f1f3f5;
+      border-color: #adb5bd;
+    }
+    body.theme-dark .iv-lap-table td {
+      border-color: #343a40;
+    }
+    body.theme-dark .iv-lap-table tr.is-conception-row td {
+      background: #2b3036;
+    }
+    body.theme-dark .iv-lap-table tr.is-total-row td {
+      background: #3d2817;
+      color: #ffffff;
+    }
+
+    @media (max-width: 820px) {
+      .iv-interview-dock {
+        grid-template-columns: 1fr;
+      }
+      .iv-interview-dock.is-side-collapsed {
+        grid-template-columns: 1fr;
+      }
+      .iv-dual-clocks {
+        grid-template-columns: 1fr 1fr;
+      }
+      .iv-side-dock {
+        max-height: 150px;
+      }
+    }
+  </style>
 </head>
 <body>
   <div class="viewport-root">
@@ -29,7 +557,7 @@
       </div>
     </header>
 
-    <!-- 단계별 오버레이 컨테이너 (대기실 / 구상실 / 면접실 / 6대 루브릭 리포트) -->
+    <!-- 단계별 오버레이 컨테이너 (대기실 / 구상실 / 면접실 / 결과 리포트) -->
     <main id="stage-overlay" class="stage-overlay"></main>
   </div>
 
