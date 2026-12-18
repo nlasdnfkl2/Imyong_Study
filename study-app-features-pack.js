@@ -1,15 +1,12 @@
 /* ==========================================================================
-   study-app-features-pack.js (v7 - Full Integrated)
-   - 개구리 파인더 이동 안정화: 질문 탭 전환 + 다중 카드 선택자 + 아코디언/접힘 해제 + 재시도 스크롤
+   study-app-features-pack.js (v8 - Full Integrated)
+   - 개구리 파인더 이동 강화: 앱 탭/뷰 전환 훅 + 텍스트/속성 다중 매칭 + 내부 스크롤 컨테이너 지원
+   - 로그인 계정 인식 강화: 상태/스토리지/헤더 DOM 스캔 + 문태양 폴백 + 수동 변경 전 동기화
    - "글꼴 및 보기 설정": 글꼴 버튼(각 글꼴 적용 표시) + 글자/화면 배율 조정(슬라이더 + 숫자 입력)
-   - 상단 "개구리 파인더" 버튼 (전체 조회 팝업 + 접힌 답변 자동 펼침 + 해당 문장/답변 이동)
    - 입력 중 '개구리' 실시간 초록 이펙트 자동 강조 (textarea/input 미러 하이라이트)
-   - 미답변 기준: 로그인 계정(본인) 기본 선택 + 버튼형 필터 + 브라우저 기본 스타일 제거(appearance:none)
+   - 미답변 기준: 로그인 계정(본인) 기본 선택 + 버튼형 필터 + 브라우저 기본 스타일 제거
    - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바 버튼 클릭 시 팝업 표시
    - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (헤더 드래그, 관성 미끄러짐, 화면 가장자리 충돌/반사)
-   - 플로팅 위젯 및 모바일 팝업의 이름에는 강조 효과 미적용
-   - 이름 굵게 처리: "승민", "인혜", "은정", "태양" + "문/박/이/양 교사" 한정
-   - 질문 분류: 제목 기반 1차 분류 + 간략 표시("초등", "중등(교과)", "중등(비교과)" 등)
    - 특정 질문 문제지 인쇄 + '개구리' 요란한 효과 유지
    ========================================================================== */
 
@@ -140,25 +137,61 @@
       ? window.STUDY_MEMBERS
       : ['양승민', '박은정', '이인혜', '문태양'];
 
+    const matchMember = (val) => {
+      const s = String(val || '').trim();
+      if (!s) return '';
+      if (members.includes(s)) return s;
+      return members.find((m) => s.includes(m) || (s.length >= 2 && m.includes(s))) || '';
+    };
+
     const candidates = [
       window.AppState?.currentUser?.name,
+      window.AppState?.currentUser?.member,
+      window.AppState?.currentUser?.displayName,
+      window.AppState?.currentUser?.nickname,
       window.AppState?.currentUser,
       window.AppState?.user?.name,
+      window.AppState?.user?.displayName,
+      window.AppState?.profile?.name,
       window.AppState?.currentMember,
+      window.AppState?.member,
+      window.AppState?.loginUser,
       window.currentMember,
-      localStorage.getItem('study_current_member'),
-      localStorage.getItem('currentMember'),
-      document.querySelector('[data-current-member]')?.dataset?.currentMember
+      window.currentUser?.name,
+      window.currentUser,
+      document.querySelector('[data-current-member]')?.dataset?.currentMember,
+      document.querySelector('[data-current-user]')?.dataset?.currentUser,
+      document.querySelector('[data-user-name]')?.dataset?.userName
     ];
 
     for (const c of candidates) {
-      const s = String(c || '').trim();
-      if (!s) continue;
-      if (members.includes(s)) return s;
-      const found = members.find((m) => s.includes(m) || m.includes(s));
+      const found = matchMember(c);
       if (found) return found;
     }
-    return members[0] || '문태양';
+
+    const storageKeyHint = /(member|user|login|account|profile|auth|me|name|current)/i;
+    for (const store of [localStorage, sessionStorage]) {
+      try {
+        for (let i = 0; i < store.length; i += 1) {
+          const k = store.key(i) || '';
+          if (!storageKeyHint.test(k)) continue;
+          const raw = store.getItem(k) || '';
+          const found = matchMember(raw);
+          if (found) return found;
+        }
+      } catch (_) {}
+    }
+
+    const domCandidates = [
+      document.querySelector('header, .topbar, .app-header, nav, .user-info, .profile, #userInfo, #currentUser')?.textContent,
+      document.querySelector('select[name*="member" i], select[id*="member" i], select[name*="user" i], select[id*="user" i]')?.value
+    ];
+    for (const txt of domCandidates) {
+      const found = matchMember(txt);
+      if (found) return found;
+    }
+
+    return members.includes('문태양') ? '문태양' : (members[0] || '문태양');
   }
 
   function clampNumber(val, min, max, fallback) {
@@ -198,7 +231,6 @@
     const current = resolveCurrentMember();
     if (current) {
       FeatureState.memberFilter = current;
-      FeatureState.memberFilterInitialized = true;
     }
   }
 
@@ -324,14 +356,12 @@
         100% { background-position: 100% 50%; }
       }
 
-      /* 개구리 파인더 이동 시 하이라이트 */
       .frog-jump-highlight {
         outline: 4px solid #22c55e !important;
-        box-shadow: 0 0 22px rgba(34, 197, 94, 0.9) !important;
+        box-shadow: 0 0 24px rgba(34, 197, 94, 0.95) !important;
         transition: box-shadow 0.25s ease, outline-color 0.25s ease;
       }
 
-      /* 입력 중 개구리 실시간 강조 미러 레이어 */
       .frog-input-wrap {
         position: relative;
         display: block;
@@ -362,7 +392,6 @@
         background-color: transparent !important;
       }
 
-      /* 공통 팝업 백드롭 */
       .q-pack-modal-backdrop {
         display: none;
         position: fixed;
@@ -388,7 +417,6 @@
         padding: 16px;
       }
 
-      /* 보기 배율 조정 컨트롤 */
       .q-scale-panel {
         display: flex;
         flex-direction: column;
@@ -500,12 +528,10 @@
         background: #dcfce7;
       }
 
-      /* 상단 바 모바일 파이 버튼 */
       .q-topbar-pie-btn {
         display: none;
       }
 
-      /* 데스크톱 플로팅 파이 위젯 */
       .q-floating-widget {
         position: fixed;
         right: 18px;
@@ -591,7 +617,6 @@
         }
       }
 
-      /* 인쇄 모달 */
       .q-print-modal-backdrop {
         position: fixed;
         inset: 0;
@@ -838,7 +863,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     1-C. 개구리 파인더 (전체 조회 + 탭 전환 + 접힌 답변 자동 펼침 + 재시도 이동)
+     1-C. 개구리 파인더 (전체 조회 + 뷰 전환 + 다중 매칭 + 접힘 해제 + 스크롤)
      ------------------------------------------------------------------------ */
   function collectFrogHits() {
     const hits = [];
@@ -928,6 +953,7 @@
   function findPostCardElement(postId) {
     const id = String(postId || '').trim();
     if (!id) return null;
+
     const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '\\"');
     const selectors = [
       `article.post-card[data-post-card-id="${esc}"]`,
@@ -940,17 +966,39 @@
       const el = document.querySelector(sel);
       if (el) return el;
     }
+
+    // 속성 매칭 실패 시 AppState.posts의 제목/본문으로 화면 카드 역추적
+    const post = (window.AppState?.posts || []).find((p) => String(p.id) === id);
+    if (post) {
+      const titleNeedle = String(post.title || '').trim().slice(0, 30);
+      const cards = Array.from(document.querySelectorAll('article.post-card, .post-card, [data-post-card-id], [data-post-id]'));
+      if (titleNeedle) {
+        const matched = cards.find((c) => (c.textContent || '').includes(titleNeedle));
+        if (matched) return matched;
+      }
+    }
     return null;
   }
 
   function ensureQuestionsTabVisible() {
+    // 앱 자체 탭/뷰 전환 함수 우선 호출
+    const hookNames = ['showQuestionsView', 'openQuestionsTab', 'switchMainTab', 'switchTab', 'setActiveTab'];
+    for (const fnName of hookNames) {
+      if (typeof window[fnName] === 'function') {
+        try {
+          window[fnName]('questions');
+        } catch (_) {}
+      }
+    }
+
     const listEl = document.getElementById('questionsOnlyList');
     if (listEl && listEl.offsetParent !== null) return;
 
     const tabCandidates = Array.from(document.querySelectorAll('button, [role="tab"], a'));
-    const qTab = tabCandidates.find(
-      (el) => /질문/.test((el.textContent || '').trim()) && el.closest('nav, .tabs, .tab-bar, header, .topbar')
-    );
+    const qTab = tabCandidates.find((el) => {
+      const txt = (el.textContent || '').trim();
+      return /질문/.test(txt) && el.closest('nav, .tabs, .tab-bar, .sub-tabs, header, .topbar');
+    });
     if (qTab) qTab.click();
   }
 
@@ -992,6 +1040,25 @@
     });
   }
 
+  function scrollElementIntoViewAnywhere(target) {
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    // 내부 스크롤 컨테이너가 있는 경우 보조 스크롤
+    let parent = target.parentElement;
+    while (parent && parent !== document.body && parent !== document.documentElement) {
+      const cs = window.getComputedStyle(parent);
+      const canScrollY = /(auto|scroll|overlay)/.test(cs.overflowY) && parent.scrollHeight > parent.clientHeight;
+      if (canScrollY) {
+        const pRect = parent.getBoundingClientRect();
+        const tRect = target.getBoundingClientRect();
+        const offset = tRect.top - pRect.top - (pRect.height / 2) + (tRect.height / 2);
+        parent.scrollBy({ top: offset, behavior: 'smooth' });
+      }
+      parent = parent.parentElement;
+    }
+  }
+
   function jumpToFrogHit(postId, member) {
     window.closeFrogFinderModal();
     ensureQuestionsTabVisible();
@@ -1011,13 +1078,14 @@
     }
 
     let attempts = 0;
-    const maxAttempts = 12;
+    const maxAttempts = 16;
 
     const tryScroll = () => {
       attempts += 1;
       const card = findPostCardElement(postId);
 
       if (!card) {
+        if (attempts === 2) ensureQuestionsTabVisible();
         if (attempts < maxAttempts) {
           requestAnimationFrame(() => setTimeout(tryScroll, 90));
         }
@@ -1041,7 +1109,7 @@
         }
       }
 
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      scrollElementIntoViewAnywhere(target);
       target.classList.remove('frog-jump-highlight');
       void target.offsetWidth;
       target.classList.add('frog-jump-highlight');
