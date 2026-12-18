@@ -1,9 +1,10 @@
 /* ==========================================================================
    study-app-questions-media.js
-- 현재 날짜 기준 질문 분류 (지난 질문 / 답할 질문 / 예정된 질문)
+- 현재 날짜·연결 일정 기준 질문 분류 (지난 질문 / 답할 질문 / 예정된 질문)
+- 자동 회차·반복 발생일 실시간 반영 (카드 / 미답변 팝오버 / 크게 보기 모달)
 - 4인 답변 작성/수정/첨부/녹음, 개별 익명 피드백, 답변 크게 보기 모달(모달 내 수정 지원)
-- 미답변 질문 알림 배지 및 팝오버
-- OCR 이미지 글자 인식 모달, 즉석 음성 녹음 모달, 타이머/스톱워치
+- 질문 인라인 수정 에디터 연동, 미답변 질문 알림 배지 및 팝오버
+- OCR 이미지 글자 인식 모달, 즉석 음성 녹음 모달, 미니 타이머 연동 타이머/스톱워치
    ========================================================================== */
 
 const ANSWER_PREFIX_RE = /^(?:\[답변:([^\]]+)\]\s*|\[\[Q_ANS::([^\]]+)\]\]\s*)/;
@@ -413,44 +414,103 @@ function parseQuestionAnswersAndFeedback(post) {
   return { answersByMember, fbByMember };
 }
 
+/* ==========================================================================
+   자동 회차 · 반복 발생일 · 질문 상태 3단계 분류 (core.js 엔진 연동)
+   ========================================================================== */
+
+function findLinkedScheduleForQuestionLocal(post) {
+  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
+  const linkedSchId = window.getLinkedScheduleIdForQuestion?.(post) || String(post?.scheduleId || '').trim();
+  if (linkedSchId) {
+    const found = schedules.find(s => String(s?.id || '').trim() === linkedSchId);
+    if (found) return found;
+  }
+  const postIdStr = String(post?.id || '').trim();
+  if (postIdStr) {
+    const foundByList = schedules.find(s =>
+      Array.isArray(s?.linkedQuestionIds) && s.linkedQuestionIds.map(String).includes(postIdStr)
+    );
+    if (foundByList) return foundByList;
+  }
+  return null;
+}
+
 function getEffectiveQuestionDate(post) {
+  if (typeof window.resolveQuestionTargetDate === 'function') {
+    const resolved = String(window.resolveQuestionTargetDate(post) || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(resolved)) {
+      return resolved;
+    }
+  }
+
   const directDate = String(post?.scheduleDate || '').trim().slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(directDate)) {
     return directDate;
   }
 
-  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
-  if (post?.scheduleId) {
-    const sch = schedules.find(s => String(s.id) === String(post.scheduleId));
-    const schDate = String(sch?.date || '').trim().slice(0, 10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(schDate)) {
-      return schDate;
-    }
-  }
-
-  const postIdStr = String(post?.id || '').trim();
-  if (postIdStr) {
-    const linkedSch = schedules.find(s =>
-      Array.isArray(s.linkedQuestionIds) && s.linkedQuestionIds.map(String).includes(postIdStr)
-    );
-    const linkedDate = String(linkedSch?.date || '').trim().slice(0, 10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(linkedDate)) {
-      return linkedDate;
-    }
+  const linkedSch = findLinkedScheduleForQuestionLocal(post);
+  if (linkedSch) {
+    const firstOcc = String(window.getFirstOccurrenceDateForSchedule?.(linkedSch) || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(firstOcc)) return firstOcc;
+    const schDate = String(linkedSch.date || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(schDate)) return schDate;
   }
 
   return '';
 }
 
+function resolveQuestionDisplayMeta(post) {
+  const linkedSch = findLinkedScheduleForQuestionLocal(post);
+  const qDate = getEffectiveQuestionDate(post);
+  const savedRound = String(post?.sessionRound || '').trim();
+
+  if (!linkedSch) {
+    return {
+      linkedSch: null,
+      linkedSchTitle: '',
+      qDate,
+      displayRound: savedRound,
+      isAutoRound: false,
+      savedRound
+    };
+  }
+
+  const computedRound = String(
+    (typeof window.resolveQuestionComputedRound === 'function'
+      ? window.resolveQuestionComputedRound(post)
+      : '') ||
+    (qDate && window.getComputedRoundForScheduleDate?.(linkedSch, qDate)) ||
+    window.getFirstOccurrenceRoundForSchedule?.(linkedSch) ||
+    post?.linkedComputedRound ||
+    ''
+  ).trim();
+
+  const isAutoRound = Boolean(window.isAutoRoundSchedule?.(linkedSch) && computedRound);
+
+  return {
+    linkedSch,
+    linkedSchTitle: String(linkedSch.title || '').trim(),
+    qDate,
+    displayRound: computedRound || savedRound,
+    isAutoRound,
+    savedRound
+  };
+}
+
 function classifyQuestionByDate(post) {
   const today = getTodayKstDateStr();
-  const qDate = getEffectiveQuestionDate(post);
 
-  if (!qDate) {
+  if (typeof window.classifyQuestionStatus === 'function') {
+    const status = window.classifyQuestionStatus(post, today);
+    if (status === 'past') return 'past';
+    if (status === 'scheduled') return 'upcoming';
     return 'current';
   }
-  const cmp = compareIsoDate(qDate, today);
-  if (cmp < 0) return 'past';
+
+  const qDate = getEffectiveQuestionDate(post);
+  if (!qDate) return 'upcoming';
+  if (compareIsoDate(today, qDate) >= 0) return 'past';
+  if (window.hasStudyBetweenDates?.(today, qDate)) return 'upcoming';
   return 'current';
 }
 
@@ -520,12 +580,16 @@ function renderUnansweredPopoverList() {
     return;
   }
   listEl.innerHTML = items.map(q => {
-    const qDate = getEffectiveQuestionDate(q);
+    const { qDate, displayRound, linkedSchTitle } = resolveQuestionDisplayMeta(q);
     const titlePreview = q.title || String(q.content || '').slice(0, 40) || '제목 없는 질문';
+    const roundTag = displayRound ? `[${displayRound}] ` : '';
+    const schPart = qDate
+      ? `일정일: ${qDate}${linkedSchTitle ? ` (${linkedSchTitle})` : ''}`
+      : '일정 미지정';
     return `
       <button type="button" class="unanswered-item-btn" onclick="closeUnansweredPopover(); window.jumpToPost('${escapeHtml(q.id)}', 'questions')">
-        <span style="font-size:0.82rem; font-weight:900;">Q. ${escapeHtml(titlePreview)}</span>
-        <span style="font-size:0.71rem; font-weight:700; color:#555;">${qDate ? `일정일: ${escapeHtml(qDate)}` : '일정 미지정'} · ${escapeHtml(q.createdAt || '')}</span>
+        <span style="font-size:0.82rem; font-weight:900;">Q. ${escapeHtml(roundTag + titlePreview)}</span>
+        <span style="font-size:0.71rem; font-weight:700; color:#555;">${escapeHtml(schPart)} · ${escapeHtml(q.createdAt || '')}</span>
       </button>
     `;
   }).join('');
@@ -533,13 +597,16 @@ function renderUnansweredPopoverList() {
 
 document.addEventListener('click', () => closeUnansweredPopover());
 
+window.getEffectiveQuestionDate = getEffectiveQuestionDate;
+window.resolveQuestionDisplayMeta = resolveQuestionDisplayMeta;
+window.classifyQuestionByDate = classifyQuestionByDate;
 window.toggleUnansweredPopover = toggleUnansweredPopover;
 window.closeUnansweredPopover = closeUnansweredPopover;
 window.setUnansweredPopoverMode = setUnansweredPopoverMode;
 window.updateUnansweredBadge = updateUnansweredBadge;
 
 /* ==========================================================================
-   질문 카드 렌더링 (답변 작성 / 답안 보기 / 답변 수정 분리 · 뷰별 고유 ID)
+   질문 카드 렌더링 (답변 작성 / 답안 보기 / 답변 수정 분리 · 인라인 질문 수정)
    ========================================================================== */
 
 function buildQuestionCardHtml(post, viewContext = 'questions') {
@@ -547,7 +614,31 @@ function buildQuestionCardHtml(post, viewContext = 'questions') {
   const { answersByMember, fbByMember } = parseQuestionAnswersAndFeedback(post);
   const myName = String(AppState.session?.name || AppState.session?.userId || '문태양').trim();
   const isOwnerOrAdmin = AppState.session?.role === 'admin' || (AppState.session?.userId && post.authorId === AppState.session.userId);
-  const qDate = getEffectiveQuestionDate(post);
+  const isEditingThisPost = String(AppState.editingPostId || '') === postId;
+  const { qDate, displayRound, isAutoRound, savedRound, linkedSchTitle } = resolveQuestionDisplayMeta(post);
+
+  const roundTitleAttr = (isAutoRound && savedRound && savedRound !== displayRound)
+    ? ` title="연결 일정 기준 자동 계산 (저장값: ${escapeHtml(savedRound)})"`
+    : (isAutoRound ? ' title="연결 일정 기준 자동 계산됨"' : '');
+  const roundPillHtml = displayRound
+    ? `<span class="pill round"${roundTitleAttr}>${escapeHtml(displayRound)}</span>`
+    : '';
+  const schBadgeHtml = qDate
+    ? `<button type="button" class="schedule-link-badge" onclick="window.selectCalendarDate('${escapeHtml(qDate)}')">📅 ${escapeHtml(qDate)}${linkedSchTitle ? ` · ${escapeHtml(linkedSchTitle)}` : ''}</button>`
+    : '<span class="pill anon">일정 미지정</span>';
+
+  const questionBannerOrEditorHtml = (isEditingThisPost && typeof window.buildInlinePostEditorHtml === 'function')
+    ? `
+      ${window.buildInlinePostEditorHtml(post)}
+      ${window.renderAttachedFilesHtml?.(post.files || [], postId, '', false) || ''}
+    `
+    : `
+      <div class="q-question-banner">
+        <span class="q-question-label">Q. ${escapeHtml(post.title || '면접 질문')}</span>
+        <div class="post-body">${escapeHtml(post.content || '')}</div>
+        ${window.renderAttachedFilesHtml?.(post.files || [], postId, '', false) || ''}
+      </div>
+    `;
 
   const memberCardsHtml = STUDY_MEMBERS.map(member => {
     const ansObj = answersByMember[member] || { id: '', text: '', updatedAt: '', authorId: '', files: [] };
@@ -669,12 +760,12 @@ function buildQuestionCardHtml(post, viewContext = 'questions') {
   }).join('');
 
   return `
-    <article class="post-card" data-post-card-id="${escapeHtml(postId)}">
+    <article class="post-card" data-post-card-id="${escapeHtml(postId)}" data-q-card-context="${escapeHtml(viewContext)}">
       <div class="post-top">
         <div class="row-actions" style="gap:5px;">
           <span class="pill question">질문</span>
-          ${post.sessionRound ? `<span class="pill round">${escapeHtml(post.sessionRound)}</span>` : ''}
-          ${qDate ? `<button type="button" class="schedule-link-badge" onclick="window.selectCalendarDate('${escapeHtml(qDate)}')">📅 ${escapeHtml(qDate)}</button>` : '<span class="pill anon">일정 미지정</span>'}
+          ${roundPillHtml}
+          ${schBadgeHtml}
           <span style="font-size:0.74rem; font-weight:700; color:#555;">작성: ${escapeHtml(post.isAnonymous ? '익명' : (post.author || post.authorId || ''))} · ${escapeHtml(post.createdAt || '')}</span>
         </div>
         ${isOwnerOrAdmin ? `
@@ -685,11 +776,7 @@ function buildQuestionCardHtml(post, viewContext = 'questions') {
         ` : ''}
       </div>
 
-      <div class="q-question-banner">
-        <span class="q-question-label">Q. ${escapeHtml(post.title || '면접 질문')}</span>
-        <div class="post-body">${escapeHtml(post.content || '')}</div>
-        ${window.renderAttachedFilesHtml?.(post.files || [], postId, '', false) || ''}
-      </div>
+      ${questionBannerOrEditorHtml}
 
       <div class="q-members-wrap">
         <div class="q-members-header">
@@ -875,7 +962,7 @@ async function saveMemberQuestionAnswer(postId, memberName, event = null, trigge
     await window.refreshPostsOnly?.();
     rerenderAllPostAndQuestionViews();
     window.updateUnansweredBadge?.();
-    if (AppState.modalState.postId === postId) {
+    if (String(AppState.modalState.postId) === String(postId)) {
       renderQuestionAnswerModal();
     }
   } catch (err) {
@@ -913,7 +1000,7 @@ async function handleAddMemberQuestionFeedback(event, postId, memberName) {
     await window.refreshPostsOnly?.();
     rerenderAllPostAndQuestionViews();
     window.renderMyFeedback?.();
-    if (AppState.modalState.postId === postId) {
+    if (String(AppState.modalState.postId) === String(postId)) {
       renderQuestionAnswerModal();
     }
   } catch (err) {
@@ -1025,6 +1112,15 @@ function setQuestionModalSideTab(tabKey) {
   renderQuestionModalSidePanels();
 }
 
+function getModalOwnerMemos(list) {
+  const ownerId = String(AppState.session?.userId || AppState.session?.name || '').trim();
+  if (!ownerId) return [];
+  return (Array.isArray(list) ? list : []).filter(item => {
+    const itemOwner = String(item?.ownerId || item?.userId || item?.authorId || '').trim();
+    return !itemOwner || itemOwner === ownerId;
+  });
+}
+
 function renderQuestionModalSidePanels() {
   const sideTab = AppState.modalState.sideTab;
   const fbPanel = document.getElementById('qModalSideFbPanel');
@@ -1037,19 +1133,21 @@ function renderQuestionModalSidePanels() {
 
   const mList = document.getElementById('qModalMemoList');
   if (mList) {
-    mList.innerHTML = (AppState.memos || []).slice(0, 6).map(m => `
+    const memos = getModalOwnerMemos(AppState.memos).slice(0, 6);
+    mList.innerHTML = memos.map(m => `
       <div class="memo-item" style="padding:7px 9px; margin-bottom:6px;">
         <strong style="font-size:0.78rem;">${escapeHtml(m.title)}</strong>
-        <div style="font-size:0.75rem; white-space:pre-line;">${escapeHtml(m.body)}</div>
+        <div style="font-size:0.75rem; white-space:pre-line;">${escapeHtml(m.text ?? m.content ?? m.body ?? '')}</div>
       </div>
     `).join('') || '<span style="font-size:0.72rem; color:#666;">개인 메모 없음</span>';
   }
 
   const tList = document.getElementById('qModalTempMemoList');
   if (tList) {
-    tList.innerHTML = (AppState.tempMemos || []).slice(0, 6).map(t => `
+    const temps = getModalOwnerMemos(AppState.tempMemos).slice(0, 6);
+    tList.innerHTML = temps.map(t => `
       <div class="temp-memo-box" style="padding:6px 8px; margin-bottom:5px;">
-        <span style="font-size:0.75rem; white-space:pre-line;">${escapeHtml(t.text)}</span>
+        <span style="font-size:0.75rem; white-space:pre-line;">${escapeHtml(t.text ?? t.content ?? '')}</span>
       </div>
     `).join('') || '<span style="font-size:0.72rem; color:#666;">임시 메모 없음</span>';
   }
@@ -1066,6 +1164,7 @@ function renderQuestionAnswerModal() {
   const hasAns = hasExistingAnswerOrFiles(ansObj);
   const canEdit = !hasAns || canEditMemberAnswer(ansObj, activeMember);
   const uiState = getQuestionMemberUiState(post.id, activeMember);
+  const { qDate, displayRound, linkedSchTitle } = resolveQuestionDisplayMeta(post);
 
   const titleEl = document.getElementById('qAnsModalTitle');
   const metaEl = document.getElementById('qAnsModalMeta');
@@ -1080,7 +1179,9 @@ function renderQuestionAnswerModal() {
   const attachActionsEl = document.getElementById('qAnsModalAttachActions');
 
   if (titleEl) titleEl.textContent = `${post.title || '면접 질문'} · ${activeMember} 답변`;
-  if (metaEl) metaEl.textContent = `${post.sessionRound ? `${post.sessionRound} · ` : ''}${getEffectiveQuestionDate(post) || '일정 미지정'}`;
+  if (metaEl) {
+    metaEl.textContent = `${displayRound ? `${displayRound} · ` : ''}${qDate || '일정 미지정'}${linkedSchTitle ? ` · ${linkedSchTitle}` : ''}`;
+  }
 
   if (tabsEl) {
     tabsEl.innerHTML = STUDY_MEMBERS.map(m => `
@@ -1130,6 +1231,7 @@ function renderQuestionAnswerModal() {
           </div>
         </div>
       `;
+      requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
     } else {
       ansBodyEl.style.padding = '';
       ansBodyEl.className = `q-modal-answer-large ${sizeCls} ${hasAns ? '' : 'is-empty'}`;
@@ -1220,7 +1322,11 @@ async function handleAddMemoFromModal(event) {
   renderQuestionModalSidePanels();
 
   if (typeof window.persistPersonalMemos === 'function') {
-    await window.persistPersonalMemos();
+    try {
+      await window.persistPersonalMemos();
+    } catch (err) {
+      alert(err.message || '개인 메모 저장에 실패했습니다.');
+    }
   }
 }
 
@@ -1247,7 +1353,11 @@ async function handleAddTempMemoFromModal(event) {
   renderQuestionModalSidePanels();
 
   if (typeof window.persistPersonalMemos === 'function') {
-    await window.persistPersonalMemos();
+    try {
+      await window.persistPersonalMemos();
+    } catch (err) {
+      console.warn('임시 메모 저장 경고:', err);
+    }
   }
 }
 
@@ -1306,7 +1416,7 @@ function renderMyFeedback() {
       const rawText = String(c.text ?? '');
       const cleanText = rawText.replace(MEMBER_FB_PREFIX_RE, '').replace(ANSWER_PREFIX_RE, '').trim();
       const isMine = (myId && c.authorId === myId) || c.author === myName;
-      const mentionsMe = new RegExp(`@${myName}`).test(rawText);
+      const mentionsMe = Boolean(myName) && rawText.includes(`@${myName}`);
 
       if (tab === 'given' && isMine && !ANSWER_PREFIX_RE.test(rawText)) {
         items.push({
@@ -1481,8 +1591,11 @@ function applyOcrText(mode = 'replace') {
 
   let targetEl = null;
   if (AppState.ocrState.target === 'comment') {
-    const allCmtInputs = Array.from(document.querySelectorAll(`input[data-cmt-post-id="${CSS.escape(AppState.ocrState.targetPostId)}"]`));
-    targetEl = allCmtInputs.find(isElementVisibleInActiveView) || allCmtInputs[0];
+    const cmtPostId = String(AppState.ocrState.targetPostId || '');
+    const allCmtInputs = Array.from(document.querySelectorAll(`input[data-cmt-post-id="${CSS.escape(cmtPostId)}"]`));
+    targetEl = allCmtInputs.find(isElementVisibleInActiveView)
+      || allCmtInputs[0]
+      || document.getElementById(`cmtInput_${cmtPostId}`);
   } else if (AppState.ocrState.target === 'q_answer') {
     targetEl = findQuestionAnswerEditorElement(AppState.ocrState.targetPostId, AppState.ocrState.targetMember);
   } else {
@@ -1787,7 +1900,7 @@ async function confirmAttachVoiceRecording() {
       await window.refreshPostsOnly?.();
       rerenderAllPostAndQuestionViews();
       window.updateUnansweredBadge?.();
-      if (AppState.modalState.postId === targetPostId) {
+      if (String(AppState.modalState.postId) === String(targetPostId)) {
         renderQuestionAnswerModal();
       }
       closeVoiceRecorderModal();
@@ -1809,18 +1922,42 @@ window.stopVoiceRecording = stopVoiceRecording;
 window.confirmAttachVoiceRecording = confirmAttachVoiceRecording;
 
 /* ==========================================================================
-   타이머 & 스톱워치 & 큰 화면 모달
+   타이머 & 스톱워치 & 큰 화면 모달 (core.js 미니 타이머 단일 상태 연동)
    ========================================================================== */
 
-if (!AppState.clockState) {
-  AppState.clockState = {
-    mode: 'timer',
-    timerSec: 600,
-    defaultTimerSec: 600,
-    stopwatchSec: 0,
-    running: false,
-    timerId: null
-  };
+let prevClockWasRunningTimer = false;
+
+function ensureClockStateNormalized() {
+  if (!AppState.clockState || typeof AppState.clockState !== 'object') {
+    AppState.clockState = {
+      mode: 'timer',
+      running: false,
+      remainingSec: 150,
+      defaultTimerSec: 150,
+      elapsedSec: 0,
+      timerId: null
+    };
+  }
+  const cs = AppState.clockState;
+  if (cs.mode !== 'timer' && cs.mode !== 'stopwatch') cs.mode = 'timer';
+
+  if (!Number.isFinite(Number(cs.remainingSec))) {
+    cs.remainingSec = Number.isFinite(Number(cs.timerSec)) ? Math.max(0, Number(cs.timerSec)) : 150;
+  }
+  if (!Number.isFinite(Number(cs.elapsedSec))) {
+    cs.elapsedSec = Number.isFinite(Number(cs.stopwatchSec)) ? Math.max(0, Number(cs.stopwatchSec)) : 0;
+  }
+  if (!Number.isFinite(Number(cs.defaultTimerSec)) || Number(cs.defaultTimerSec) <= 0) {
+    cs.defaultTimerSec = cs.remainingSec > 0 ? cs.remainingSec : 150;
+  }
+  return cs;
+}
+
+function isCoreFloatingClockLoopActive() {
+  return Boolean(
+    document.getElementById('floatingMiniTimerWidget') &&
+    typeof window.syncMiniTimerUi === 'function'
+  );
 }
 
 function formatClockTime(totalSec) {
@@ -1835,14 +1972,19 @@ function formatClockTime(totalSec) {
 }
 
 function renderClockDisplay() {
-  const cs = AppState.clockState;
-  const sec = cs.mode === 'timer'
-    ? (cs.timerSec ?? cs.remainingSec ?? 0)
-    : (cs.stopwatchSec ?? cs.elapsedSec ?? 0);
-  const formatted = formatClockTime(sec);
+  const cs = ensureClockStateNormalized();
   const isTimer = cs.mode === 'timer';
+  const sec = isTimer ? Math.max(0, Number(cs.remainingSec) || 0) : Math.max(0, Number(cs.elapsedSec) || 0);
+  const formatted = formatClockTime(sec);
   const isWarning = isTimer && sec > 0 && sec <= 30;
   const isFinished = isTimer && sec === 0;
+
+  if (prevClockWasRunningTimer && isTimer && isFinished && !cs.running) {
+    prevClockWasRunningTimer = false;
+    playClockFinishBeep();
+  } else {
+    prevClockWasRunningTimer = Boolean(cs.running && isTimer && sec > 0);
+  }
 
   ['clockDisplay', 'studyClockDisplay', 'clockBigDisplay'].forEach(id => {
     const el = document.getElementById(id);
@@ -1851,6 +1993,13 @@ function renderClockDisplay() {
     el.classList.toggle('is-warning', isWarning);
     el.classList.toggle('is-finished', isFinished);
   });
+
+  document.getElementById('clockTabTimer')?.classList.toggle('is-active', isTimer);
+  document.getElementById('clockTabStopwatch')?.classList.toggle('is-active', !isTimer);
+  const presetWrap = document.getElementById('clockTimerPresetWrap');
+  if (presetWrap) {
+    presetWrap.style.display = isTimer ? 'flex' : 'none';
+  }
 
   const modeLabel = isTimer ? '타이머' : '스톱워치';
   const stateLabel = cs.running
@@ -1871,6 +2020,8 @@ function renderClockDisplay() {
   const pauseBtn = document.getElementById('clockPauseBtn');
   if (startBtn) startBtn.disabled = Boolean(cs.running);
   if (pauseBtn) pauseBtn.disabled = !cs.running;
+
+  window.syncMiniTimerUi?.();
 }
 
 function playClockFinishBeep() {
@@ -1897,7 +2048,7 @@ function playClockFinishBeep() {
 }
 
 function pauseClock() {
-  const cs = AppState.clockState;
+  const cs = ensureClockStateNormalized();
   if (cs.timerId) {
     clearInterval(cs.timerId);
     cs.timerId = null;
@@ -1907,36 +2058,45 @@ function pauseClock() {
 }
 
 function startClock() {
-  const cs = AppState.clockState;
+  const cs = ensureClockStateNormalized();
   if (cs.running) return;
 
-  if (cs.mode === 'timer' && (cs.timerSec ?? 0) <= 0) {
-    cs.timerSec = cs.defaultTimerSec || 600;
+  if (cs.mode === 'timer' && cs.remainingSec <= 0) {
+    cs.remainingSec = cs.defaultTimerSec || 150;
   }
 
   cs.running = true;
   renderClockDisplay();
 
+  // core.js의 미니 타이머 루프가 이미 동작 중이면 중복 setInterval을 만들지 않음
+  if (isCoreFloatingClockLoopActive()) {
+    if (cs.timerId) {
+      clearInterval(cs.timerId);
+      cs.timerId = null;
+    }
+    return;
+  }
+
+  if (cs.timerId) clearInterval(cs.timerId);
   cs.timerId = setInterval(() => {
     if (cs.mode === 'timer') {
-      if ((cs.timerSec ?? 0) > 0) {
-        cs.timerSec -= 1;
+      if (cs.remainingSec <= 1) {
+        cs.remainingSec = 0;
+        pauseClock();
+      } else {
+        cs.remainingSec -= 1;
         renderClockDisplay();
       }
-      if ((cs.timerSec ?? 0) <= 0) {
-        cs.timerSec = 0;
-        pauseClock();
-        playClockFinishBeep();
-      }
     } else {
-      cs.stopwatchSec = (cs.stopwatchSec ?? 0) + 1;
+      cs.elapsedSec += 1;
       renderClockDisplay();
     }
   }, 1000);
 }
 
 function toggleClock() {
-  if (AppState.clockState.running) {
+  const cs = ensureClockStateNormalized();
+  if (cs.running) {
     pauseClock();
   } else {
     startClock();
@@ -1945,11 +2105,12 @@ function toggleClock() {
 
 function resetClock() {
   pauseClock();
-  const cs = AppState.clockState;
+  const cs = ensureClockStateNormalized();
   if (cs.mode === 'timer') {
-    cs.timerSec = cs.defaultTimerSec || 600;
+    cs.remainingSec = cs.defaultTimerSec || 150;
   } else {
-    cs.stopwatchSec = 0;
+    cs.elapsedSec = 0;
+    if (Array.isArray(cs.laps)) cs.laps = [];
   }
   renderClockDisplay();
 }
@@ -1957,34 +2118,28 @@ function resetClock() {
 function setClockMode(mode) {
   if (mode !== 'timer' && mode !== 'stopwatch') return;
   pauseClock();
-  AppState.clockState.mode = mode;
-
-  document.getElementById('clockTabTimer')?.classList.toggle('is-active', mode === 'timer');
-  document.getElementById('clockTabStopwatch')?.classList.toggle('is-active', mode === 'stopwatch');
-
-  const presetWrap = document.getElementById('clockTimerPresetWrap');
-  if (presetWrap) {
-    presetWrap.style.display = mode === 'timer' ? 'flex' : 'none';
-  }
+  const cs = ensureClockStateNormalized();
+  cs.mode = mode;
   renderClockDisplay();
 }
 
 function setTimerMinutes(minutes) {
   const sec = Math.max(0, Math.round(Number(minutes) * 60));
   pauseClock();
-  AppState.clockState.mode = 'timer';
-  AppState.clockState.defaultTimerSec = sec || 600;
-  AppState.clockState.timerSec = sec;
-  setClockMode('timer');
+  const cs = ensureClockStateNormalized();
+  cs.mode = 'timer';
+  cs.defaultTimerSec = sec || 150;
+  cs.remainingSec = sec;
+  renderClockDisplay();
 }
 
 function addTimerSeconds(deltaSec) {
-  const cs = AppState.clockState;
+  const cs = ensureClockStateNormalized();
   if (cs.mode !== 'timer') setClockMode('timer');
-  const next = Math.max(0, (cs.timerSec ?? 0) + Number(deltaSec || 0));
-  cs.timerSec = next;
-  if (!cs.running) {
-    cs.defaultTimerSec = next || cs.defaultTimerSec || 600;
+  const next = Math.max(0, cs.remainingSec + Number(deltaSec || 0));
+  cs.remainingSec = next;
+  if (!cs.running && next > 0) {
+    cs.defaultTimerSec = next;
   }
   renderClockDisplay();
 }
@@ -1998,9 +2153,11 @@ function applyCustomTimerInput() {
   if (total <= 0) return;
 
   pauseClock();
-  AppState.clockState.defaultTimerSec = total;
-  AppState.clockState.timerSec = total;
-  setClockMode('timer');
+  const cs = ensureClockStateNormalized();
+  cs.mode = 'timer';
+  cs.defaultTimerSec = total;
+  cs.remainingSec = total;
+  renderClockDisplay();
 }
 
 function openClockBigModal() {
@@ -2028,6 +2185,8 @@ document.addEventListener('keydown', event => {
     }
   }
 });
+
+ensureClockStateNormalized();
 
 window.renderClockDisplay = renderClockDisplay;
 window.startClock = startClock;
