@@ -487,19 +487,80 @@ function getEffectiveQuestionDate(post) {
 
   return '';
 }
+function addDaysToIsoDate(isoDate, deltaDays) {
+  const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + Number(deltaDays || 0)));
+  const yyyy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function hasStudyScheduleBetween(startExclusive, endExclusive) {
+  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
+  if (!schedules.length || !startExclusive || !endExclusive) return false;
+
+  const firstCheck = addDaysToIsoDate(startExclusive, 1);
+  if (!firstCheck || compareIsoDate(firstCheck, endExclusive) >= 0) {
+    return false;
+  }
+
+  for (const sch of schedules) {
+    if (!sch) continue;
+    const repeatDays = window.getNormalizedRepeatDays?.(sch.repeatDays) || [];
+    const schStart = String(sch.date || '').trim().slice(0, 10);
+    const hasValidStart = /^\d{4}-\d{2}-\d{2}$/.test(schStart);
+
+    // 반복 일정은 오늘 다음 날 ~ 연결된 스터디 전날 사이의 실제 발생일(같은 일정의 앞선 회차 포함)을 확인
+    if (repeatDays.length > 0 && typeof window.getOccurrencesForScheduleOnDate === 'function') {
+      let cur = (hasValidStart && compareIsoDate(schStart, firstCheck) > 0)
+        ? schStart
+        : firstCheck;
+      let steps = 0;
+      const MAX_REPEAT_SCAN_DAYS = 3660;
+      while (cur && compareIsoDate(cur, endExclusive) < 0 && steps < MAX_REPEAT_SCAN_DAYS) {
+        if ((window.getOccurrencesForScheduleOnDate(sch, cur) || []).length > 0) {
+          return true;
+        }
+        cur = addDaysToIsoDate(cur, 1);
+        steps += 1;
+      }
+      continue;
+    }
+
+    // 단발 일정
+    if (hasValidStart && compareIsoDate(schStart, startExclusive) > 0 && compareIsoDate(schStart, endExclusive) < 0) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 function classifyQuestionByDate(post) {
   const today = getTodayKstDateStr();
   const qDate = getEffectiveQuestionDate(post);
 
+  // 일정이 연결되지 않음 -> 예정된 질문
   if (!qDate) {
-    return 'current';
+    return 'upcoming';
   }
-  const cmp = compareIsoDate(qDate, today);
-  if (cmp < 0) return 'past';
-  if (cmp > 0) return 'upcoming';
+
+  // 스터디 날짜 당일~ -> 지난 질문
+  if (compareIsoDate(qDate, today) <= 0) {
+    return 'past';
+  }
+
+  // 오늘과 연결된 스터디 날짜 사이에 스터디 일정이 또 있으면 -> 예정된 질문
+  if (hasStudyScheduleBetween(today, qDate)) {
+    return 'upcoming';
+  }
+
+  // 스터디 날짜 전날까지(사이에 다른 스터디 일정 없음) -> 답할 질문
   return 'current';
 }
+
 
 function getUnansweredQuestions(mode = 'mine') {
   const myName = String(AppState.session?.name || AppState.session?.userId || '문태양').trim();
