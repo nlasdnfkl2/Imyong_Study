@@ -1,5 +1,6 @@
 /* ==========================================================================
-   study-app-features-pack.js (v6 - Full Integrated)
+   study-app-features-pack.js (v7 - Full Integrated)
+   - 개구리 파인더 이동 안정화: 질문 탭 전환 + 다중 카드 선택자 + 아코디언/접힘 해제 + 재시도 스크롤
    - "글꼴 및 보기 설정": 글꼴 버튼(각 글꼴 적용 표시) + 글자/화면 배율 조정(슬라이더 + 숫자 입력)
    - 상단 "개구리 파인더" 버튼 (전체 조회 팝업 + 접힌 답변 자동 펼침 + 해당 문장/답변 이동)
    - 입력 중 '개구리' 실시간 초록 이펙트 자동 강조 (textarea/input 미러 하이라이트)
@@ -692,7 +693,6 @@
       }
     `;
 
-    // 열려 있는 팝업 내 슬라이더/숫자 입력 값 동기화
     const tRange = document.getElementById('qTextScaleRange');
     const tNum = document.getElementById('qTextScaleNumber');
     const vRange = document.getElementById('qViewScaleRange');
@@ -741,7 +741,7 @@
     `;
 
     const btn = document.getElementById('qTopbarFontBtn');
-    if (btn) btn.textContent = `글꼴 및 보기 설정`;
+    if (btn) btn.textContent = '글꼴 및 보기 설정';
 
     renderFontPackModalBody();
   }
@@ -838,7 +838,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     1-C. 개구리 파인더 (전체 조회 + 접힌 답변 자동 펼침 + 이동)
+     1-C. 개구리 파인더 (전체 조회 + 탭 전환 + 접힌 답변 자동 펼침 + 재시도 이동)
      ------------------------------------------------------------------------ */
   function collectFrogHits() {
     const hits = [];
@@ -925,10 +925,84 @@
     }
   }
 
+  function findPostCardElement(postId) {
+    const id = String(postId || '').trim();
+    if (!id) return null;
+    const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '\\"');
+    const selectors = [
+      `article.post-card[data-post-card-id="${esc}"]`,
+      `[data-post-card-id="${esc}"]`,
+      `[data-post-id="${esc}"]`,
+      `[data-id="${esc}"]`,
+      `#post-${esc}`
+    ];
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (el) return el;
+    }
+    return null;
+  }
+
+  function ensureQuestionsTabVisible() {
+    const listEl = document.getElementById('questionsOnlyList');
+    if (listEl && listEl.offsetParent !== null) return;
+
+    const tabCandidates = Array.from(document.querySelectorAll('button, [role="tab"], a'));
+    const qTab = tabCandidates.find(
+      (el) => /질문/.test((el.textContent || '').trim()) && el.closest('nav, .tabs, .tab-bar, header, .topbar')
+    );
+    if (qTab) qTab.click();
+  }
+
+  function expandMemberAnswerSection(card, member) {
+    expandCollapsedAncestors(card);
+
+    const toggleSelectors = [
+      '[aria-expanded="false"]',
+      '.q-toggle-btn',
+      '.answer-toggle',
+      '.accordion-trigger',
+      'summary'
+    ];
+    card.querySelectorAll(toggleSelectors.join(',')).forEach((btn) => {
+      const scopeText = btn.closest('[data-member], .q-member-block, details, .post-card')?.textContent || '';
+      if (!member || scopeText.includes(member) || (btn.textContent || '').includes('개구리')) {
+        if (btn.tagName === 'SUMMARY') {
+          const d = btn.closest('details');
+          if (d) d.open = true;
+        } else if (btn.getAttribute('aria-expanded') === 'false') {
+          btn.click();
+        }
+      }
+    });
+
+    card.querySelectorAll('*').forEach((el) => {
+      if (el === card) return;
+      const cls = String(el.className || '');
+      if (/(collapsed|is-closed|is-hidden|folded|accordion-collapse)/i.test(cls)) {
+        el.classList.remove('collapsed', 'is-collapsed', 'is-closed', 'is-hidden', 'folded', 'show');
+        if (/accordion-collapse/i.test(cls)) el.classList.add('show');
+      }
+      if (el.style && (el.style.display === 'none' || el.style.maxHeight === '0px')) {
+        if (!member || (el.textContent || '').includes(member) || (el.textContent || '').includes('개구리')) {
+          el.style.display = '';
+          el.style.maxHeight = 'none';
+        }
+      }
+    });
+  }
+
   function jumpToFrogHit(postId, member) {
     window.closeFrogFinderModal();
+    ensureQuestionsTabVisible();
 
-    if (FeatureState.statusFilter !== 'ALL' || FeatureState.typeFilter !== 'ALL' || FeatureState.roundFilter !== 'ALL' || FeatureState.searchQuery) {
+    const needsReset =
+      FeatureState.statusFilter !== 'ALL' ||
+      FeatureState.typeFilter !== 'ALL' ||
+      FeatureState.roundFilter !== 'ALL' ||
+      Boolean(FeatureState.searchQuery);
+
+    if (needsReset) {
       FeatureState.statusFilter = 'ALL';
       FeatureState.typeFilter = 'ALL';
       FeatureState.roundFilter = 'ALL';
@@ -936,30 +1010,45 @@
       window.renderQuestionsOnly?.();
     }
 
-    setTimeout(() => {
-      const card = document.querySelector(`article.post-card[data-post-card-id="${CSS.escape(String(postId))}"]`);
-      if (!card) return;
+    let attempts = 0;
+    const maxAttempts = 12;
 
-      expandCollapsedAncestors(card);
+    const tryScroll = () => {
+      attempts += 1;
+      const card = findPostCardElement(postId);
+
+      if (!card) {
+        if (attempts < maxAttempts) {
+          requestAnimationFrame(() => setTimeout(tryScroll, 90));
+        }
+        return;
+      }
+
+      card.style.display = '';
+      expandMemberAnswerSection(card, member);
 
       let target = card;
       if (member) {
-        const answerEls = Array.from(card.querySelectorAll('.q-member-answer, .q-member-answer-text, details, [data-member]'));
-        const matched = answerEls.find((el) => (el.textContent || '').includes(member) && (el.textContent || '').includes('개구리'));
+        const answerEls = Array.from(
+          card.querySelectorAll('.q-member-answer, .q-member-answer-text, [data-member], .q-member-block, details')
+        );
+        const matched = answerEls.find(
+          (el) => (el.textContent || '').includes(member) && (el.textContent || '').includes('개구리')
+        );
         if (matched) {
           target = matched;
           expandCollapsedAncestors(target);
         }
-      } else {
-        card.querySelectorAll('details').forEach((d) => {
-          if ((d.textContent || '').includes('개구리')) d.open = true;
-        });
       }
 
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.remove('frog-jump-highlight');
+      void target.offsetWidth;
       target.classList.add('frog-jump-highlight');
-      setTimeout(() => target.classList.remove('frog-jump-highlight'), 2200);
-    }, 80);
+      setTimeout(() => target.classList.remove('frog-jump-highlight'), 2400);
+    };
+
+    requestAnimationFrame(() => setTimeout(tryScroll, 60));
   }
 
   window.jumpToFrogHit = jumpToFrogHit;
