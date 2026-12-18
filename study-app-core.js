@@ -1,7 +1,8 @@
 /* ==========================================================================
    study-app-core.js
 - 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
-- 일정·피드 회차 중복 등록 방지 & 반복 스터디 일정 일별 회차 증가
+- 스터디 일정(단일·반복) 전역 날짜·시간순 회차 자동 계산 (이전 일정 추가/삭제 시 자동 갱신)
+- 피드 게시물 회차 중복 등록 방지
 - 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 질문-일정 하위 연결 관리
 - 질문 상태 분류 (답할 질문 / 예정된 질문 / 지난 질문)
 - 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분)
@@ -198,8 +199,17 @@ function getTodayKstDateStr() {
     const y = parts.find(p => p.type === 'year')?.value || '2026';
     const m = parts.find(p => p.type === 'month')?.value || '01';
     const d = parts.find(p => p.type === 'day')?.value || '01';
-    return `${y}-${m}-${d}`; } catch (_) { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return `${y}-${m}-${d}`;
+  } catch (_) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   }
+}
+
+function normalizeIso10(val) {
+  const s = String(val || '').trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
 }
 
 function parseIsoDateLocal(dateStr) {
@@ -219,8 +229,49 @@ function formatDateIso(dateObj) {
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, '0');
   const d = String(dateObj.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`; }  function addDaysIso(dateStr, deltaDays) { const dt = parseIsoDateLocal(dateStr); if (!dt) return ''; dt.setDate(dt.getDate() + Number(deltaDays \vert{}\vert{} 0)); return formatDateIso(dt); }  function compareIsoDate(a, b) { const sa = String(a \vert{}\vert{} '').slice(0, 10); const sb = String(b \vert{}\vert{} '').slice(0, 10); if (!sa && !sb) return 0; if (!sa) return 1; if (!sb) return -1; return sa.localeCompare(sb); }  function escapeHtml(str) { return String(str ?? '') .replace(/&/g, '&amp;') .replace(/</g, '&lt;') .replace(/>/g, '&gt;') .replace(/"/g, '&quot;') .replace(/'/g, '&#39;'); }  function formatFileSize(bytes) { const n = Number(bytes \vert{}\vert{} 0); if (!n \vert{}\vert{} n <= 0) return '0B'; if (n < 1024) return `${n}B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`; return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysIso(dateStr, deltaDays) {
+  const dt = parseIsoDateLocal(dateStr);
+  if (!dt) return '';
+  dt.setDate(dt.getDate() + Number(deltaDays || 0));
+  return formatDateIso(dt);
+}
+
+function compareIsoDate(a, b) {
+  const sa = String(a || '').slice(0, 10);
+  const sb = String(b || '').slice(0, 10);
+  if (!sa && !sb) return 0;
+  if (!sa) return 1;
+  if (!sb) return -1;
+  return sa.localeCompare(sb);
+}
+
+function normalizeTimeSortKey(timeStr) {
+  const s = String(timeStr || '').trim();
+  const m = s.match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return '99:99';
+  const hh = String(Math.min(23, Math.max(0, Number(m[1])))).padStart(2, '0');
+  const mm = String(Math.min(59, Math.max(0, Number(m[2])))).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatFileSize(bytes) {
+  const n = Number(bytes || 0);
+  if (!n || n <= 0) return '0B';
+  if (n < 1024) return `${n}B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)}MB`;
 }
 
 function setLoadingOverlay(show, labelText) {
@@ -271,7 +322,7 @@ function dedupeFileList(files) {
   const result = [];
   (Array.isArray(files) ? files : []).forEach(f => {
     if (!f) return;
-    const key = String(f.resourceId || f.fileId || f.id || `${f.name \vert{}\vert{} ''}_${f.size || 0}`);
+    const key = String(f.resourceId || f.fileId || f.id || `${f.name || ''}_${f.size || 0}`);
     if (seen.has(key)) return;
     seen.add(key);
     result.push(f);
@@ -350,7 +401,32 @@ async function callStudyApi(action, extraPayload = {}) {
         forceRedirectToLogin();
         return new Promise(() => {});
       }
-      throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`); } return data; }  const url = getGasEndpoint(); if (!url) { throw new Error('GAS 웹 앱 URL이 설정되지 않았습니다. common.js를 확인해 주세요.'); }  const body = Object.assign({ action, token }, mergedPayload);  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' });  if (res.status === 401) { forceRedirectToLogin(); return new Promise(() => {}); }  if (!res.ok) { throw new Error(`서버 응답 오류 (HTTP ${res.status})`);
+      throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`);
+    }
+    return data;
+  }
+
+  const url = getGasEndpoint();
+  if (!url) {
+    throw new Error('GAS 웹 앱 URL이 설정되지 않았습니다. common.js를 확인해 주세요.');
+  }
+
+  const body = Object.assign({ action, token }, mergedPayload);
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body),
+    redirect: 'follow'
+  });
+
+  if (res.status === 401) {
+    forceRedirectToLogin();
+    return new Promise(() => {});
+  }
+
+  if (!res.ok) {
+    throw new Error(`서버 응답 오류 (HTTP ${res.status})`);
   }
 
   const rawText = await res.text();
@@ -358,13 +434,20 @@ async function callStudyApi(action, extraPayload = {}) {
   try {
     data = rawText ? JSON.parse(rawText) : null;
   } catch (_) {
-    throw new Error(`서버 응답을 해석할 수 없습니다. (${action})`); }  if (!data \vert{}\vert{} data.ok === false \vert{}\vert{} data.valid === false) { if (action === 'verifySession' \vert{}\vert{} isAuthExpiredResponse(data)) { forceRedirectToLogin(); return new Promise(() => {}); } throw new Error(data?.error \vert{}\vert{} `${action} 처리 중 오류가 발생했습니다.`);
+    throw new Error(`서버 응답을 해석할 수 없습니다. (${action})`);
+  }
+
+  if (!data || data.ok === false || data.valid === false) {
+    if (action === 'verifySession' || isAuthExpiredResponse(data)) {
+      forceRedirectToLogin();
+      return new Promise(() => {});
+    }
+    throw new Error(data?.error || `${action} 처리 중 오류가 발생했습니다.`);
   }
   return data;
 }
 
 window.callStudyApi = callStudyApi;
-
 
 /* ==========================================================================
    답변 작성 TEXTAREA 자동 높이 확장 (마지막 줄 + 여백 1줄 + 여유분)
@@ -648,12 +731,22 @@ window.closePasswordModal = closePasswordModal;
 window.handleChangePassword = handleChangePassword;
 
 /* ==========================================================================
-   회차 정규화 · 중복 방지 · 일별 자동 증가 계산
+   전역 회차 자동 계산 엔진 (단일·반복 스터디 일정 날짜/시간순 자동 부여)
+   - 이전 날짜에 일정이 추가/삭제/이동되어도 이후 반복 일정 회차가 자동 변경됨
+   - 비스터디 일정(휴일·공휴일·시험일·발표일)은 회차 계산에서 제외
+   - 피드 게시물(postRound) 회차 중복 방지는 기존대로 유지
    ========================================================================== */
+
+let autoRoundCache = {
+  signature: '',
+  horizonIso: '',
+  index: null
+};
 
 function normalizeRoundLabel(val) {
   const s = String(val || '').trim();
   if (!s) return '';
+  if (s === '자동' || s === '자동계산' || s === '자동 계산') return '';
   const m = s.match(/(\d+)\s*회차?/);
   if (m) return `${Math.max(1, Number(m[1]))}회차`;
   if (/^\d+$/.test(s)) return `${Math.max(1, Number(s))}회차`;
@@ -663,6 +756,23 @@ function normalizeRoundLabel(val) {
 function extractRoundNumber(val) {
   const m = String(val || '').match(/(\d+)/);
   return m ? Math.max(1, Number(m[1])) : null;
+}
+
+function isCustomNonNumericRound(val) {
+  const s = String(val || '').trim();
+  if (!s) return false;
+  if (s === '자동' || s === '자동계산' || s === '자동 계산') return false;
+  if (/^\d+\s*회차?$/.test(s)) return false;
+  return true;
+}
+
+function isStudyScheduleItem(sch) {
+  if (!sch) return false;
+  const cat = String(sch.category || '').trim();
+  const title = String(sch.title || '').trim();
+  if (!cat && !title) return true;
+  if (cat.includes('스터디') || title.includes('스터디')) return true;
+  return !/휴일|공휴일|시험일|발표일/.test(cat + ' ' + title);
 }
 
 function getNormalizedRepeatDays(repeatDays) {
@@ -690,108 +800,351 @@ function getNormalizedRepeatDays(repeatDays) {
   ).sort((a, b) => a - b);
 }
 
-// 반복 요일이 여러 개일 때 요일별(주별)이 아니라 실제 진행 일자별(일별)로 +1회차씩 증가
-function getOccurrencesForScheduleOnDate(sch, targetDateStr) {
+function isAutoRoundSchedule(sch) {
+  if (!sch || !isStudyScheduleItem(sch)) return false;
+  const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
+  if (repeatDays.length > 0) return true;
+  return !isCustomNonNumericRound(sch.roundLabel);
+}
+
+function doesScheduleOccurOnDate(sch, targetDateStr) {
   const startIso = normalizeIso10(sch?.date);
   const targetIso = normalizeIso10(targetDateStr);
-  if (!sch || !startIso || !targetIso) return [];
+  if (!sch || !startIso || !targetIso) return false;
 
   const startDt = parseIsoDateLocal(startIso);
   const targetDt = parseIsoDateLocal(targetIso);
-  if (!startDt || !targetDt || targetDt < startDt) return [];
+  if (!startDt || !targetDt || targetDt < startDt) return false;
 
   const endIso = normalizeIso10(sch?.repeatEndDate);
   if (endIso) {
     const endDt = parseIsoDateLocal(endIso);
-    if (endDt && targetDt > endDt) return [];
+    if (endDt && targetDt > endDt) return false;
   }
 
-  const baseRound = normalizeRoundLabel(sch.roundLabel || '');
   const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
   if (!repeatDays.length) {
-    return targetIso === startIso
-      ? [{ schedule: sch, occurrenceDate: targetIso, computedRound: baseRound }]
-      : [];
+    return targetIso === startIso;
   }
-
-  const repeatDaysSet = new Set(repeatDays);
-  if (!repeatDaysSet.has(targetDt.getDay())) return [];
-
-  const baseMatch = baseRound.match(/(\d+)/);
-  if (!baseMatch) {
-    return [{ schedule: sch, occurrenceDate: targetIso, computedRound: '' }];
-  }
-
-  const diffDays = Math.round((targetDt.getTime() - startDt.getTime()) / (1000 * 60 * 60 * 24));
-  let occurrenceCount = 0;
-  for (let d = 0; d <= diffDays; d++) {
-    const checkDt = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate() + d, 12, 0, 0);
-    if (repeatDaysSet.has(checkDt.getDay())) {
-      occurrenceCount += 1;
-    }
-  }
-
-  const startRoundNum = Math.max(1, Number(baseMatch[1]));
-  const roundNum = startRoundNum + Math.max(0, occurrenceCount - 1);
-  const computedRound = `${roundNum}회차`;
-
-  return [{ schedule: sch, occurrenceDate: targetIso, computedRound }];
+  return repeatDays.includes(targetDt.getDay());
 }
 
-function getRegisteredScheduleRoundsMap(excludeScheduleId = '', upToDateStr = '') {
-  const map = new Map();
-  const excludeId = String(excludeScheduleId || '').trim();
+function getFirstOccurrenceDateForSchedule(sch) {
+  const startIso = normalizeIso10(sch?.date);
+  if (!sch || !startIso) return '';
+
+  const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
+  if (!repeatDays.length) return startIso;
+
+  const endIso = normalizeIso10(sch?.repeatEndDate);
+  const repeatSet = new Set(repeatDays);
+  let cursor = startIso;
+  let guard = 0;
+  while (cursor && guard < 14) {
+    if (endIso && compareIsoDate(cursor, endIso) > 0) return '';
+    const dt = parseIsoDateLocal(cursor);
+    if (dt && repeatSet.has(dt.getDay())) {
+      return cursor;
+    }
+    cursor = addDaysIso(cursor, 1);
+    guard += 1;
+  }
+  return '';
+}
+
+function invalidateAutoRoundCache() {
+  autoRoundCache = {
+    signature: '',
+    horizonIso: '',
+    index: null
+  };
+}
+
+function buildSchedulesSignature(schedules) {
+  const list = Array.isArray(schedules) ? schedules : [];
+  return list.map(s => {
+    if (!s) return '';
+    const rDays = getNormalizedRepeatDays(s.repeatDays).join(',');
+    const labelToken = isCustomNonNumericRound(s.roundLabel) ? String(s.roundLabel).trim() : '#AUTO';
+    return `${s.id || ''}|${normalizeIso10(s.date)}|${normalizeTimeSortKey(s.time)}|${s.category || ''}|${s.title || ''}|${normalizeIso10(s.repeatEndDate)}|${rDays}|${labelToken}`;
+  }).join(';;');
+}
+
+function computeAutoRoundIndex(schedules, upToDateStr = '') {
+  const list = Array.isArray(schedules) ? schedules : [];
   const todayStr = getTodayKstDateStr();
   const upToIso = normalizeIso10(upToDateStr);
-  const horizonStr = (upToIso && compareIsoDate(upToIso, todayStr) > 0)
-    ? upToIso
-    : todayStr;
 
-  (AppState.schedules || []).forEach(sch => {
-    if (!sch) return;
-    if (excludeId && String(sch.id || '').trim() === excludeId) return;
+  let horizonIso = (upToIso && compareIsoDate(upToIso, todayStr) > 0) ? upToIso : todayStr;
+  let minStartIso = '';
 
-    const schDate = normalizeIso10(sch.date);
-    const baseRound = normalizeRoundLabel(sch.roundLabel || '');
-    if (baseRound && !map.has(baseRound)) {
-      map.set(baseRound, {
-        round: baseRound,
-        scheduleId: String(sch.id || ''),
-        title: String(sch.title || ''),
-        date: schDate,
-        isRepeat: false
-      });
+  const autoSchedules = [];
+  list.forEach(sch => {
+    if (!isAutoRoundSchedule(sch)) return;
+    const startIso = normalizeIso10(sch.date);
+    if (!startIso) return;
+    autoSchedules.push(sch);
+
+    if (!minStartIso || compareIsoDate(startIso, minStartIso) < 0) {
+      minStartIso = startIso;
+    }
+    if (compareIsoDate(startIso, horizonIso) > 0) {
+      horizonIso = startIso;
     }
 
+    const endIso = normalizeIso10(sch.repeatEndDate);
+    if (endIso && compareIsoDate(endIso, startIso) >= 0) {
+      const safeEndCap = addDaysIso(startIso, 365 * 5);
+      const boundedEnd = (safeEndCap && compareIsoDate(endIso, safeEndCap) > 0) ? safeEndCap : endIso;
+      if (compareIsoDate(boundedEnd, horizonIso) > 0) {
+        horizonIso = boundedEnd;
+      }
+    }
+  });
+
+  if (minStartIso) {
+    const absMax = addDaysIso(minStartIso, 3650);
+    if (absMax && compareIsoDate(horizonIso, absMax) > 0) {
+      horizonIso = absMax;
+    }
+  }
+
+  const occurrences = [];
+  autoSchedules.forEach(sch => {
+    const schId = String(sch.id || '').trim();
+    const startIso = normalizeIso10(sch.date);
+    const timeKey = normalizeTimeSortKey(sch.time);
     const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
-    if (!repeatDays.length || !schDate || !baseRound) return;
+
+    if (!repeatDays.length) {
+      if (compareIsoDate(startIso, horizonIso) <= 0) {
+        occurrences.push({
+          scheduleId: schId,
+          date: startIso,
+          timeKey,
+          schedule: sch,
+          isRepeat: false
+        });
+      }
+      return;
+    }
 
     const endIso = normalizeIso10(sch.repeatEndDate);
-    const capDate = endIso || horizonStr;
-    if (compareIsoDate(capDate, schDate) < 0) return;
+    const capDate = (endIso && compareIsoDate(endIso, horizonIso) < 0) ? endIso : horizonIso;
+    if (compareIsoDate(capDate, startIso) < 0) return;
 
-    let cursor = schDate;
+    const repeatSet = new Set(repeatDays);
+    let cursor = startIso;
     let guard = 0;
-    while (cursor && compareIsoDate(cursor, capDate) <= 0 && guard < 730) {
-      const occs = getOccurrencesForScheduleOnDate(sch, cursor);
-      occs.forEach(occ => {
-        const norm = normalizeRoundLabel(occ.computedRound || '');
-        if (norm && !map.has(norm)) {
-          map.set(norm, {
-            round: norm,
-            scheduleId: String(sch.id || ''),
-            title: String(sch.title || ''),
-            date: cursor,
-            isRepeat: true
-          });
-        }
-      });
+    while (cursor && compareIsoDate(cursor, capDate) <= 0 && guard < 3660) {
+      const dt = parseIsoDateLocal(cursor);
+      if (dt && repeatSet.has(dt.getDay())) {
+        occurrences.push({
+          scheduleId: schId,
+          date: cursor,
+          timeKey,
+          schedule: sch,
+          isRepeat: true
+        });
+      }
       cursor = addDaysIso(cursor, 1);
       guard += 1;
     }
   });
 
-  return map;
+  occurrences.sort((a, b) => {
+    const dCmp = compareIsoDate(a.date, b.date);
+    if (dCmp !== 0) return dCmp;
+    const tCmp = a.timeKey.localeCompare(b.timeKey);
+    if (tCmp !== 0) return tCmp;
+    return a.scheduleId.localeCompare(b.scheduleId);
+  });
+
+  const byOccKey = new Map();
+  const firstByScheduleId = new Map();
+  const byRoundLabel = new Map();
+  let maxRoundNum = 0;
+
+  occurrences.forEach((occ, idx) => {
+    const roundNum = idx + 1;
+    const roundLabel = `${roundNum}회차`;
+    if (roundNum > maxRoundNum) maxRoundNum = roundNum;
+
+    const entry = {
+      roundNum,
+      roundLabel,
+      occurrenceDate: occ.date,
+      scheduleId: occ.scheduleId,
+      title: String(occ.schedule?.title || ''),
+      isRepeat: occ.isRepeat
+    };
+
+    byOccKey.set(`${occ.scheduleId}::${occ.date}`, entry);
+    if (!firstByScheduleId.has(occ.scheduleId)) {
+      firstByScheduleId.set(occ.scheduleId, entry);
+    }
+    if (!byRoundLabel.has(roundLabel)) {
+      byRoundLabel.set(roundLabel, {
+        round: roundLabel,
+        scheduleId: occ.scheduleId,
+        title: entry.title,
+        date: occ.date,
+        isRepeat: occ.isRepeat
+      });
+    }
+  });
+
+  return {
+    horizonIso,
+    byOccKey,
+    firstByScheduleId,
+    byRoundLabel,
+    maxRoundNum
+  };
+}
+
+function getAutoRoundIndex(upToDateStr = '') {
+  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
+  const sig = buildSchedulesSignature(schedules);
+  const reqIso = normalizeIso10(upToDateStr) || getTodayKstDateStr();
+
+  if (
+    autoRoundCache.index &&
+    autoRoundCache.signature === sig &&
+    autoRoundCache.horizonIso &&
+    compareIsoDate(reqIso, autoRoundCache.horizonIso) <= 0
+  ) {
+    return autoRoundCache.index;
+  }
+
+  const nextHorizon = (
+    autoRoundCache.signature === sig &&
+    autoRoundCache.horizonIso &&
+    compareIsoDate(autoRoundCache.horizonIso, reqIso) > 0
+  )
+    ? autoRoundCache.horizonIso
+    : reqIso;
+
+  const built = computeAutoRoundIndex(schedules, nextHorizon);
+  autoRoundCache = {
+    signature: sig,
+    horizonIso: built.horizonIso,
+    index: built
+  };
+  return built;
+}
+
+function getComputedRoundForScheduleDate(sch, occurrenceDateStr) {
+  if (!sch) return '';
+  const targetIso = normalizeIso10(occurrenceDateStr);
+  if (!targetIso) return '';
+  if (!doesScheduleOccurOnDate(sch, targetIso)) return '';
+
+  if (!isStudyScheduleItem(sch)) return '';
+  if (!isAutoRoundSchedule(sch)) {
+    return normalizeRoundLabel(sch.roundLabel || '');
+  }
+
+  const idx = getAutoRoundIndex(targetIso);
+  const key = `${String(sch.id || '').trim()}::${targetIso}`;
+  return idx.byOccKey.get(key)?.roundLabel || '';
+}
+
+function getFirstOccurrenceRoundForSchedule(sch) {
+  if (!sch || !isStudyScheduleItem(sch)) return '';
+  if (!isAutoRoundSchedule(sch)) {
+    return normalizeRoundLabel(sch.roundLabel || '');
+  }
+  const firstOccDate = getFirstOccurrenceDateForSchedule(sch);
+  if (!firstOccDate) return '';
+  const idx = getAutoRoundIndex(firstOccDate);
+  return idx.firstByScheduleId.get(String(sch.id || '').trim())?.roundLabel || '';
+}
+
+function syncScheduleAutoRoundMetadata() {
+  invalidateAutoRoundCache();
+  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
+  if (!schedules.length) return;
+
+  let maxFirstDate = getTodayKstDateStr();
+  schedules.forEach(sch => {
+    if (!isAutoRoundSchedule(sch)) return;
+    const firstDate = getFirstOccurrenceDateForSchedule(sch);
+    if (firstDate && compareIsoDate(firstDate, maxFirstDate) > 0) {
+      maxFirstDate = firstDate;
+    }
+  });
+
+  const idx = getAutoRoundIndex(maxFirstDate);
+  schedules.forEach(sch => {
+    if (!sch) return;
+    if (!isStudyScheduleItem(sch)) {
+      sch.computedRound = '';
+      if (!isCustomNonNumericRound(sch.roundLabel)) {
+        sch.roundLabel = '';
+      }
+      return;
+    }
+    if (!isAutoRoundSchedule(sch)) {
+      sch.computedRound = String(sch.roundLabel || '').trim();
+      return;
+    }
+    const firstEntry = idx.firstByScheduleId.get(String(sch.id || '').trim());
+    const computed = firstEntry?.roundLabel || '';
+    sch.computedRound = computed;
+    sch.roundLabel = computed;
+  });
+}
+
+function previewAutoRoundForCandidate(candidate, excludeScheduleId = '') {
+  if (!candidate || !isStudyScheduleItem(candidate)) return { roundLabel: '', isRepeat: false, hasOccurrence: false };
+  const startIso = normalizeIso10(candidate.date);
+  if (!startIso) return { roundLabel: '', isRepeat: false, hasOccurrence: false };
+
+  const repeatDays = getNormalizedRepeatDays(candidate.repeatDays);
+  const previewSch = Object.assign({}, candidate, {
+    id: '__PREVIEW_CANDIDATE__',
+    date: startIso,
+    repeatDays,
+    repeatEndDate: normalizeIso10(candidate.repeatEndDate),
+    roundLabel: ''
+  });
+
+  const firstOccDate = getFirstOccurrenceDateForSchedule(previewSch);
+  if (!firstOccDate) {
+    return { roundLabel: '', isRepeat: repeatDays.length > 0, hasOccurrence: false };
+  }
+
+  const excludeId = String(excludeScheduleId || '').trim();
+  const baseList = (AppState.schedules || []).filter(s => !excludeId || String(s?.id || '').trim() !== excludeId);
+  baseList.push(previewSch);
+
+  const tempIndex = computeAutoRoundIndex(baseList, firstOccDate);
+  const entry = tempIndex.firstByScheduleId.get('__PREVIEW_CANDIDATE__');
+  return {
+    roundLabel: entry?.roundLabel || '',
+    occurrenceDate: entry?.occurrenceDate || firstOccDate,
+    isRepeat: repeatDays.length > 0,
+    hasOccurrence: Boolean(entry)
+  };
+}
+
+function getOccurrencesForScheduleOnDate(sch, targetDateStr) {
+  const targetIso = normalizeIso10(targetDateStr);
+  if (!doesScheduleOccurOnDate(sch, targetIso)) return [];
+
+  const computedRound = getComputedRoundForScheduleDate(sch, targetIso);
+  return [{ schedule: sch, occurrenceDate: targetIso, computedRound }];
+}
+
+function getRegisteredScheduleRoundsMap(excludeScheduleId = '', upToDateStr = '') {
+  const excludeId = String(excludeScheduleId || '').trim();
+  const baseList = (AppState.schedules || []).filter(s => {
+    if (!s) return false;
+    return !excludeId || String(s.id || '').trim() !== excludeId;
+  });
+  const idx = computeAutoRoundIndex(baseList, upToDateStr || getTodayKstDateStr());
+  return idx.byRoundLabel;
 }
 
 function getRegisteredPostRoundsMap(excludePostId = '') {
@@ -817,65 +1170,8 @@ function getRegisteredPostRoundsMap(excludePostId = '') {
   return map;
 }
 
-function findScheduleRoundConflict(candidate = {}, excludeScheduleId = '') {
-  const normBase = normalizeRoundLabel(candidate.roundLabel || '');
-  if (!normBase) return null;
-
-  const excludeId = String(excludeScheduleId || candidate.id || '').trim();
-  const repeatDays = getNormalizedRepeatDays(candidate.repeatDays);
-  const candDate = normalizeIso10(candidate.date);
-  const candEndDate = normalizeIso10(candidate.repeatEndDate);
-  const hasValidEnd = Boolean(candEndDate && candDate && compareIsoDate(candEndDate, candDate) >= 0);
-
-  let maxExistingDate = '';
-  if (repeatDays.length && candDate && !hasValidEnd) {
-    (AppState.schedules || []).forEach(s => {
-      if (!s) return;
-      if (excludeId && String(s.id || '').trim() === excludeId) return;
-      const sd = normalizeIso10(s.date);
-      const se = normalizeIso10(s.repeatEndDate);
-      if (sd && (!maxExistingDate || compareIsoDate(sd, maxExistingDate) > 0)) maxExistingDate = sd;
-      if (se && (!maxExistingDate || compareIsoDate(se, maxExistingDate) > 0)) maxExistingDate = se;
-    });
-  }
-
-  const candCheckEnd = hasValidEnd
-    ? candEndDate
-    : (maxExistingDate && candDate && compareIsoDate(maxExistingDate, candDate) >= 0 ? maxExistingDate : '');
-  const usedMap = getRegisteredScheduleRoundsMap(excludeId, candCheckEnd || candDate);
-
-  if (usedMap.has(normBase)) {
-    return {
-      round: normBase,
-      existing: usedMap.get(normBase)
-    };
-  }
-
-  if (repeatDays.length && candDate && candCheckEnd && compareIsoDate(candCheckEnd, candDate) >= 0) {
-    const tempSch = Object.assign({}, candidate, {
-      date: candDate,
-      repeatDays,
-      repeatEndDate: candCheckEnd,
-      roundLabel: normBase
-    });
-    let cursor = candDate;
-    let guard = 0;
-    while (cursor && compareIsoDate(cursor, candCheckEnd) <= 0 && guard < 730) {
-      const occs = getOccurrencesForScheduleOnDate(tempSch, cursor);
-      for (const occ of occs) {
-        const occRound = normalizeRoundLabel(occ.computedRound || '');
-        if (occRound && usedMap.has(occRound)) {
-          return {
-            round: occRound,
-            existing: usedMap.get(occRound)
-          };
-        }
-      }
-      cursor = addDaysIso(cursor, 1);
-      guard += 1;
-    }
-  }
-
+// 스터디 일정은 날짜·시간순 자동 회차 계산이므로 일정 간 회차 충돌로 저장을 막지 않음
+function findScheduleRoundConflict() {
   return null;
 }
 
@@ -901,22 +1197,31 @@ function getSchedulesForDate(dateStr) {
     const occs = getOccurrencesForScheduleOnDate(sch, targetIso);
     occs.forEach(o => results.push(o));
   });
-  results.sort((a, b) => String(a.schedule.time || '99:99').localeCompare(String(b.schedule.time || '99:99')));
+  results.sort((a, b) => {
+    const tCmp = normalizeTimeSortKey(a.schedule?.time).localeCompare(normalizeTimeSortKey(b.schedule?.time));
+    if (tCmp !== 0) return tCmp;
+    return String(a.schedule?.id || '').localeCompare(String(b.schedule?.id || ''));
+  });
   return results;
 }
 
 function getAllScheduleOptions() {
   const list = [];
   (AppState.schedules || []).forEach(sch => {
-    const schDate = normalizeIso10(sch?.date);
-    const normRound = normalizeRoundLabel(sch?.roundLabel || '');
-    const roundPrefix = normRound ? `[${normRound}] ` : '';
-    const timePart = sch?.time ? ` ${sch.time}` : '';
+    if (!sch) return;
+    const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
+    const occDate = getFirstOccurrenceDateForSchedule(sch) || normalizeIso10(sch.date);
+    const normRound = getFirstOccurrenceRoundForSchedule(sch);
+    const roundPrefix = normRound
+      ? `[${normRound}${repeatDays.length ? '~' : ''}] `
+      : '';
+    const timePart = sch.time ? ` ${sch.time}` : '';
+    const repeatSuffix = repeatDays.length ? ' (반복)' : '';
     list.push({
       id: sch.id,
-      date: schDate,
+      date: occDate,
       roundLabel: normRound,
-      label: `${schDate}${timePart} · ${roundPrefix}${sch.title || ''}`
+      label: `${occDate}${timePart} · ${roundPrefix}${sch.title || ''}${repeatSuffix}`
     });
   });
   list.sort((a, b) => compareIsoDate(b.date, a.date));
@@ -925,52 +1230,84 @@ function getAllScheduleOptions() {
 
 function refreshRoundDropdowns() {
   const schDateVal = normalizeIso10(document.getElementById('schDate')?.value) || normalizeIso10(AppState.selectedDate) || getTodayKstDateStr();
+  const schTimeVal = document.getElementById('schTime')?.value.trim() || '';
+  const schCategoryVal = document.getElementById('schCategory')?.value || '스터디';
+  const schTitleVal = document.getElementById('schTitle')?.value.trim() || '';
   const schEndVal = normalizeIso10(document.getElementById('schRepeatEnd')?.value);
-  const schHorizon = (schEndVal && compareIsoDate(schEndVal, schDateVal) >= 0)
-    ? schEndVal
-    : schDateVal;
+  const repeatDays = Array.from(document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]:checked'))
+    .map(cb => Number(cb.value))
+    .filter(n => Number.isInteger(n) && n >= 0 && n <= 6)
+    .sort((a, b) => a - b);
 
-  const usedSchRounds = getRegisteredScheduleRoundsMap(AppState.editingScheduleId || '', schHorizon);
-  const usedPostRounds = getRegisteredPostRoundsMap(AppState.editingPostId || '');
+  const editingSch = AppState.editingScheduleId
+    ? (AppState.schedules || []).find(s => String(s?.id || '') === String(AppState.editingScheduleId))
+    : null;
 
   const schRoundSel = document.getElementById('schRound');
-  const postRoundSel = document.getElementById('postRound');
-  const prevSchRound = normalizeRoundLabel(schRoundSel?.value || '');
-  const prevPostRound = normalizeRoundLabel(postRoundSel?.value || '');
-
-  let maxRoundNum = 0;
-  [usedSchRounds, usedPostRounds].forEach(map => {
-    map.forEach((_, key) => {
-      const n = extractRoundNumber(key);
-      if (n && n > maxRoundNum) maxRoundNum = n;
-    });
-  });
-  [extractRoundNumber(prevSchRound), extractRoundNumber(prevPostRound)].forEach(n => {
-    if (n && n > maxRoundNum) maxRoundNum = n;
-  });
-
-  const maxOptionNum = Math.max(20, maxRoundNum + 5);
-  const roundOptions = [''];
-  for (let i = 1; i <= maxOptionNum; i++) {
-    roundOptions.push(`${i}회차`);
-  }
-
   if (schRoundSel) {
-    schRoundSel.innerHTML = roundOptions.map((r, idx) => {
-      if (idx === 0) return '<option value="">회차 없음</option>';
-      const isUsed = usedSchRounds.has(r);
-      return `<option value="${escapeHtml(r)}"${isUsed ? ' disabled' : ''}>${escapeHtml(isUsed ? `${r} (등록됨)` : r)}</option>`;
-    }).join('');
+    const candidate = {
+      date: schDateVal,
+      time: schTimeVal,
+      category: schCategoryVal,
+      title: schTitleVal,
+      repeatDays,
+      repeatEndDate: schEndVal
+    };
+    const isStudy = isStudyScheduleItem(candidate);
+    const hasCustomExisting = Boolean(
+      editingSch &&
+      isStudy &&
+      repeatDays.length === 0 &&
+      isCustomNonNumericRound(editingSch.roundLabel)
+    );
 
-    if (prevSchRound && roundOptions.includes(prevSchRound) && !usedSchRounds.has(prevSchRound)) {
-      schRoundSel.value = prevSchRound;
-    } else if (!AppState.editingScheduleId) {
-      const firstAvailable = roundOptions.find((r, idx) => idx > 0 && !usedSchRounds.has(r)) || '';
-      schRoundSel.value = firstAvailable;
+    if (!isStudy) {
+      schRoundSel.innerHTML = '<option value="">회차 없음 (비스터디)</option>';
+      schRoundSel.value = '';
+    } else {
+      const preview = previewAutoRoundForCandidate(candidate, AppState.editingScheduleId || '');
+      let autoLabel = '자동 계산';
+      if (preview.hasOccurrence && preview.roundLabel) {
+        autoLabel = preview.isRepeat
+          ? `자동 계산 (예상: ${preview.roundLabel}~ · 일정 변경 시 자동 갱신)`
+          : `자동 계산 (예상: ${preview.roundLabel} · 일정 변경 시 자동 갱신)`;
+      } else if (preview.isRepeat && !preview.hasOccurrence) {
+        autoLabel = '자동 계산 (선택 기간 내 해당 요일 없음)';
+      }
+
+      const optsHtml = [`<option value="">${escapeHtml(autoLabel)}</option>`];
+      if (hasCustomExisting) {
+        const customVal = String(editingSch.roundLabel).trim();
+        optsHtml.push(`<option value="${escapeHtml(customVal)}">${escapeHtml(`${customVal} (커스텀)`)}</option>`);
+        schRoundSel.innerHTML = optsHtml.join('');
+        schRoundSel.value = customVal;
+      } else {
+        schRoundSel.innerHTML = optsHtml.join('');
+        schRoundSel.value = '';
+      }
     }
   }
 
+  const postRoundSel = document.getElementById('postRound');
   if (postRoundSel) {
+    const autoIdx = getAutoRoundIndex(schDateVal);
+    const usedPostRounds = getRegisteredPostRoundsMap(AppState.editingPostId || '');
+    const prevPostRound = normalizeRoundLabel(postRoundSel.value || '');
+
+    let maxRoundNum = autoIdx.maxRoundNum || 0;
+    usedPostRounds.forEach((_, key) => {
+      const n = extractRoundNumber(key);
+      if (n && n > maxRoundNum) maxRoundNum = n;
+    });
+    const prevNum = extractRoundNumber(prevPostRound);
+    if (prevNum && prevNum > maxRoundNum) maxRoundNum = prevNum;
+
+    const maxOptionNum = Math.max(20, maxRoundNum + 5);
+    const roundOptions = [''];
+    for (let i = 1; i <= maxOptionNum; i++) {
+      roundOptions.push(`${i}회차`);
+    }
+
     postRoundSel.innerHTML = roundOptions.map((r, idx) => {
       if (idx === 0) return '<option value="">회차 없음</option>';
       const isUsed = usedPostRounds.has(r);
@@ -1006,8 +1343,14 @@ function syncScheduleDateFromSelect() {
   const roundSel = document.getElementById('postRound');
   if (!sel) return;
   const opt = sel.options[sel.selectedIndex];
-  const d = normalizeIso10(opt?.dataset?.date || '');
-  const r = normalizeRoundLabel(opt?.dataset?.round || '');
+  const schId = String(sel.value || '').trim();
+  const sch = schId ? (AppState.schedules || []).find(s => String(s?.id || '') === schId) : null;
+
+  const d = normalizeIso10(opt?.dataset?.date || '') || (sch ? getFirstOccurrenceDateForSchedule(sch) : '');
+  const r = sch
+    ? getComputedRoundForScheduleDate(sch, d)
+    : normalizeRoundLabel(opt?.dataset?.round || '');
+
   if (d && dateInput) dateInput.value = d;
   if (r && roundSel) {
     const conflict = findPostRoundConflict(r, AppState.editingPostId || '');
@@ -1022,7 +1365,14 @@ function syncScheduleDateFromSelect() {
 
 window.normalizeRoundLabel = normalizeRoundLabel;
 window.extractRoundNumber = extractRoundNumber;
+window.isStudyScheduleItem = isStudyScheduleItem;
+window.isAutoRoundSchedule = isAutoRoundSchedule;
 window.getNormalizedRepeatDays = getNormalizedRepeatDays;
+window.getFirstOccurrenceDateForSchedule = getFirstOccurrenceDateForSchedule;
+window.getComputedRoundForScheduleDate = getComputedRoundForScheduleDate;
+window.getFirstOccurrenceRoundForSchedule = getFirstOccurrenceRoundForSchedule;
+window.invalidateAutoRoundCache = invalidateAutoRoundCache;
+window.syncScheduleAutoRoundMetadata = syncScheduleAutoRoundMetadata;
 window.getOccurrencesForScheduleOnDate = getOccurrencesForScheduleOnDate;
 window.getSchedulesForDate = getSchedulesForDate;
 window.getRegisteredScheduleRoundsMap = getRegisteredScheduleRoundsMap;
@@ -1032,47 +1382,9 @@ window.findPostRoundConflict = findPostRoundConflict;
 window.getAllScheduleOptions = getAllScheduleOptions;
 window.refreshPostScheduleDropdown = refreshPostScheduleDropdown;
 
-
 /* ==========================================================================
    질문 상태 분류 유틸
    ========================================================================== */
-
-function resolveRepeatDaysSafe(raw) {
-  if (typeof getNormalizedRepeatDays === 'function') {
-    return getNormalizedRepeatDays(raw);
-  }
-  if (Array.isArray(raw)) {
-    return Array.from(
-      new Set(raw.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))
-    ).sort((a, b) => a - b);
-  }
-  if (typeof raw === 'string' && raw.trim()) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return Array.from(
-          new Set(parsed.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))
-        ).sort((a, b) => a - b);
-      }
-    } catch (_) {}
-    return Array.from(
-      new Set(raw.split(',').map(v => Number(v.trim())).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))
-    ).sort((a, b) => a - b);
-  }
-  return [];
-}
-
-function formatRoundDisplaySafe(val) {
-  const s = String(val || '').trim();
-  if (!s) return '';
-  return typeof normalizeRoundLabel === 'function' ? normalizeRoundLabel(s) : s;
-}
-
-function normalizeIso10(val) {
-  const s = String(val || '').trim();
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : '';
-}
 
 function getLinkedScheduleObjForQuestion(question) {
   const qId = String(question?.id || '').trim();
@@ -1106,15 +1418,13 @@ function resolveQuestionTargetDate(question) {
   const directDate = normalizeIso10(question?.scheduleDate);
 
   if (sch) {
-    const repeatDays = resolveRepeatDaysSafe(sch.repeatDays);
-    if (
-      repeatDays.length &&
-      directDate &&
-      typeof getOccurrencesForScheduleOnDate === 'function' &&
-      getOccurrencesForScheduleOnDate(sch, directDate).length > 0
-    ) {
+    const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
+    if (repeatDays.length && directDate && doesScheduleOccurOnDate(sch, directDate)) {
       return directDate;
     }
+
+    const firstOccDate = getFirstOccurrenceDateForSchedule(sch);
+    if (firstOccDate) return firstOccDate;
 
     const schDate = normalizeIso10(sch.date);
     if (schDate) return schDate;
@@ -1125,13 +1435,17 @@ function resolveQuestionTargetDate(question) {
   return '';
 }
 
-function isStudyScheduleItem(sch) {
-  if (!sch) return false;
-  const cat = String(sch.category || '').trim();
-  const title = String(sch.title || '').trim();
-  if (!cat && !title) return true;
-  if (cat.includes('스터디') || title.includes('스터디')) return true;
-  return !/휴일|공휴일|시험일|발표일/.test(cat + ' ' + title);
+function resolveQuestionComputedRound(question) {
+  const sch = getLinkedScheduleObjForQuestion(question);
+  if (!sch) return normalizeRoundLabel(question?.sessionRound || '');
+
+  const targetDate = resolveQuestionTargetDate(question);
+  if (!targetDate) {
+    return getFirstOccurrenceRoundForSchedule(sch);
+  }
+  const computed = getComputedRoundForScheduleDate(sch, targetDate);
+  if (computed) return computed;
+  return getFirstOccurrenceRoundForSchedule(sch);
 }
 
 function hasStudyBetweenDates(startExclusiveIso, endExclusiveIso) {
@@ -1140,12 +1454,13 @@ function hasStudyBetweenDates(startExclusiveIso, endExclusiveIso) {
   if (!startIso || !endIso) return false;
   if (compareIsoDate(startIso, endIso) >= 0) return false;
 
+  const studySchedules = (AppState.schedules || []).filter(isStudyScheduleItem);
+  if (!studySchedules.length) return false;
+
   let cursor = addDaysIso(startIso, 1);
   let guard = 0;
   while (cursor && compareIsoDate(cursor, endIso) < 0 && guard < 366) {
-    const occs = getSchedulesForDate(cursor);
-    const hasStudy = occs.some(occ => isStudyScheduleItem(occ?.schedule));
-    if (hasStudy) {
+    if (studySchedules.some(sch => doesScheduleOccurOnDate(sch, cursor))) {
       return true;
     }
     cursor = addDaysIso(cursor, 1);
@@ -1191,11 +1506,13 @@ function syncQuestionClassificationMetadata() {
     const status = classifyQuestionStatus(p, todayStr);
     p.questionStatus = status;
     p.questionStatusLabel = getQuestionStatusLabel(status);
+    p.linkedComputedRound = resolveQuestionComputedRound(p);
   });
 }
 
 window.getLinkedScheduleIdForQuestion = getLinkedScheduleIdForQuestion;
 window.resolveQuestionTargetDate = resolveQuestionTargetDate;
+window.resolveQuestionComputedRound = resolveQuestionComputedRound;
 window.hasStudyBetweenDates = hasStudyBetweenDates;
 window.classifyQuestionStatus = classifyQuestionStatus;
 window.getQuestionStatusLabel = getQuestionStatusLabel;
@@ -1496,6 +1813,10 @@ function renderCalendar() {
     nextDay += 1;
   }
 
+  // 표시 달력 마지막 날짜까지 한 번에 자동 회차 캐시 확보
+  const lastVisibleIso = cells.length ? cells[cells.length - 1].iso : todayStr;
+  getAutoRoundIndex(lastVisibleIso);
+
   grid.innerHTML = cells.map(c => {
     const occs = getSchedulesForDate(c.iso);
     const isToday = c.iso === todayStr;
@@ -1508,7 +1829,7 @@ function renderCalendar() {
     ].filter(Boolean).join(' ');
 
     const pillsHtml = occs.slice(0, 2).map(o => {
-      const roundLabel = formatRoundDisplaySafe(o.computedRound);
+      const roundLabel = String(o.computedRound || '').trim();
       const roundTag = roundLabel ? `${roundLabel} ` : '';
       return `<span class="cal-dot-item">${escapeHtml(roundTag + (o.schedule?.title || ''))}</span>`;
     }).join('');
@@ -1617,13 +1938,16 @@ function renderDayScheduleList() {
 
   listEl.innerHTML = occs.map(occ => {
     const sch = occ.schedule;
-    const isEditing = AppState.editingScheduleId === sch.id;
-    const formattedRound = formatRoundDisplaySafe(occ.computedRound);
-    const roundBadge = formattedRound ? `<span class="pill round">${escapeHtml(formattedRound)}</span>` : '';
+    const isEditing = String(AppState.editingScheduleId || '') === String(sch.id);
+    const formattedRound = String(occ.computedRound || '').trim();
+    const roundTitleAttr = isAutoRoundSchedule(sch) ? ' title="이전·이후 스터디 일정에 따라 자동 계산됨"' : '';
+    const roundBadge = formattedRound
+      ? `<span class="pill round"${roundTitleAttr}>${escapeHtml(formattedRound)}</span>`
+      : '';
     const timeText = sch.time ? ` · ${escapeHtml(sch.time)}` : '';
-    const repeatDays = resolveRepeatDaysSafe(sch.repeatDays);
+    const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
     const repeatEndPart = repeatDays.length && sch.repeatEndDate
-      ? ` ~ ${escapeHtml(sch.repeatEndDate)}`
+      ? ` ~ ${escapeHtml(normalizeIso10(sch.repeatEndDate))}`
       : '';
     const repeatText = repeatDays.length
       ? ` · 반복(${repeatDays.map(d => WEEKDAY_LABELS[d]).join(',')}${repeatEndPart})`
@@ -1723,27 +2047,13 @@ function editScheduleById(schId) {
   if (memoEl) memoEl.value = sch.memo || '';
   if (saveBtn) saveBtn.textContent = '일정 수정 저장';
 
-  refreshRoundDropdowns();
-  const roundSel = document.getElementById('schRound');
-  if (roundSel) {
-    const normRound = normalizeRoundLabel(sch.roundLabel || '');
-    let matchOpt = Array.from(roundSel.options).find(opt => opt.value === normRound);
-    if (normRound && !matchOpt) {
-      matchOpt = document.createElement('option');
-      matchOpt.value = normRound;
-      matchOpt.textContent = normRound;
-      roundSel.appendChild(matchOpt);
-    }
-    if (matchOpt) {
-      matchOpt.disabled = false;
-    }
-    roundSel.value = normRound;
-  }
-
   const repeatSet = new Set(getNormalizedRepeatDays(sch.repeatDays));
   document.querySelectorAll('#repeatWeekdayChecks input[type="checkbox"]').forEach(cb => {
     cb.checked = repeatSet.has(Number(cb.value));
   });
+
+  // 모든 입력값을 먼저 채운 뒤 실시간 자동 회차 미리보기를 갱신
+  refreshRoundDropdowns();
   renderDayScheduleList();
 }
 
@@ -1753,8 +2063,7 @@ async function handleSaveSchedule(event) {
   const date = normalizeIso10(document.getElementById('schDate')?.value);
   const time = document.getElementById('schTime')?.value.trim() || '';
   const category = document.getElementById('schCategory')?.value || '스터디';
-  const rawRoundLabel = document.getElementById('schRound')?.value || '';
-  const roundLabel = normalizeRoundLabel(rawRoundLabel);
+  const rawRoundLabel = String(document.getElementById('schRound')?.value || '').trim();
   const title = document.getElementById('schTitle')?.value.trim() || '';
   const repeatEndDate = normalizeIso10(document.getElementById('schRepeatEnd')?.value);
   const memo = document.getElementById('schMemo')?.value.trim() || '';
@@ -1775,20 +2084,10 @@ async function handleSaveSchedule(event) {
     return;
   }
 
-  const roundConflict = findScheduleRoundConflict({
-    id,
-    date,
-    roundLabel,
-    repeatDays,
-    repeatEndDate
-  }, id);
-  if (roundConflict) {
-    const existing = roundConflict.existing || {};
-    const existingDetail = [existing.date, existing.title].filter(Boolean).join(' · ');
-    alert(`이미 등록된 회차입니다: ${roundConflict.round}${existingDetail ? `\n기존 일정: ${existingDetail}` : ''}\n다른 회차를 선택해 주세요.`);
-    document.getElementById('schRound')?.focus();
-    return;
-  }
+  // 반복 및 일반 스터디 일정은 자동 계산되므로 시트에는 ''를 저장하고, 단일 커스텀 비숫자 라벨만 보존
+  const isStudy = isStudyScheduleItem({ category, title });
+  const keepCustomRound = isStudy && repeatDays.length === 0 && isCustomNonNumericRound(rawRoundLabel);
+  const roundLabelToSave = keepCustomRound ? rawRoundLabel : '';
 
   const btn = document.getElementById('schSaveBtn');
   if (btn) btn.disabled = true;
@@ -1802,7 +2101,7 @@ async function handleSaveSchedule(event) {
       date,
       time,
       category,
-      roundLabel,
+      roundLabel: roundLabelToSave,
       title,
       repeatDays,
       repeatEndDate,
@@ -1823,6 +2122,8 @@ async function handleSaveSchedule(event) {
         AppState.schedules.push(savedSch);
       }
     }
+
+    syncScheduleAutoRoundMetadata();
 
     const { schedulesKey } = getScopedCacheKeys();
     writeJsonStorage(schedulesKey, AppState.schedules);
@@ -1862,6 +2163,8 @@ async function deleteScheduleById(schId) {
   try {
     await callStudyApi('deleteSchedule', { id: schId });
     AppState.schedules = (AppState.schedules || []).filter(s => String(s.id) !== String(schId));
+    syncScheduleAutoRoundMetadata();
+
     const { schedulesKey } = getScopedCacheKeys();
     writeJsonStorage(schedulesKey, AppState.schedules);
 
@@ -1898,10 +2201,11 @@ function openScheduleQuestionLinker(scheduleId, occurrenceDate, roundLabel) {
   if (AppState.linkingSchedule && String(AppState.linkingSchedule.scheduleId) === String(scheduleId)) {
     AppState.linkingSchedule = null;
   } else {
+    const targetDate = normalizeIso10(occurrenceDate) || normalizeIso10(sch.date);
     AppState.linkingSchedule = {
       scheduleId: sch.id,
-      occurrenceDate: normalizeIso10(occurrenceDate) || normalizeIso10(sch.date),
-      roundLabel: normalizeRoundLabel(roundLabel || sch.roundLabel || '')
+      occurrenceDate: targetDate,
+      roundLabel: getComputedRoundForScheduleDate(sch, targetDate) || normalizeRoundLabel(roundLabel || '')
     };
   }
   renderDayScheduleList();
@@ -1929,6 +2233,8 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
 
   const existingLinkedIds = getLinkedQuestionsForSchedule(sch).map(q => String(q.id));
   const chosenIds = Array.from(new Set([...existingLinkedIds, ...newlyPickedIds]));
+  const targetDate = normalizeIso10(occurrenceDate) || getFirstOccurrenceDateForSchedule(sch) || normalizeIso10(sch.date);
+  const resolvedRound = getComputedRoundForScheduleDate(sch, targetDate) || normalizeRoundLabel(roundLabel || '');
   const panelButtons = box ? Array.from(box.querySelectorAll('button')) : [];
   panelButtons.forEach(b => { b.disabled = true; });
 
@@ -1936,8 +2242,8 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
     const res = await callStudyApi('linkQuestionsToSchedule', {
       scheduleId,
       questionIds: chosenIds,
-      targetDate: normalizeIso10(occurrenceDate) || normalizeIso10(sch.date),
-      roundLabel: normalizeRoundLabel(roundLabel || sch.roundLabel || '')
+      targetDate,
+      roundLabel: resolvedRound
     });
     sch.linkedQuestionIds = Array.isArray(res.linkedQuestionIds) ? res.linkedQuestionIds : chosenIds;
 
@@ -2012,7 +2318,6 @@ window.submitInlineQuestionLinks = submitInlineQuestionLinks;
 window.unlinkQuestionFromSchedule = unlinkQuestionFromSchedule;
 window.syncScheduleDateFromSelect = syncScheduleDateFromSelect;
 window.refreshRoundDropdowns = refreshRoundDropdowns;
-
 
 /* ==========================================================================
    바로 사용 가능한 미니 타이머 (우측 메모 동행 + 세로 화면 스크롤 상단 바)
@@ -2447,6 +2752,7 @@ function applyCachedSnapshotToUi() {
   }
 
   if (renderedAny) {
+    syncScheduleAutoRoundMetadata();
     syncQuestionClassificationMetadata();
     refreshRoundDropdowns();
     refreshPostScheduleDropdown();
@@ -2528,8 +2834,10 @@ async function refreshSchedulesOnly() {
   const res = await callStudyApi('listSchedules');
   if (isAnyRedirectingToLogin()) return;
   AppState.schedules = Array.isArray(res?.schedules) ? res.schedules : [];
+  syncScheduleAutoRoundMetadata();
   syncQuestionClassificationMetadata();
   writeJsonStorage(schedulesKey, AppState.schedules);
+  refreshPostScheduleDropdown();
   refreshRoundDropdowns();
 }
 
@@ -2616,6 +2924,7 @@ async function refreshAllData(showOverlay = false, options = {}) {
 
       AppState.posts = bundle.posts;
       AppState.schedules = bundle.schedules;
+      syncScheduleAutoRoundMetadata();
       syncQuestionClassificationMetadata();
       writeJsonStorage(postsKey, AppState.posts);
       writeJsonStorage(schedulesKey, AppState.schedules);
@@ -2711,13 +3020,27 @@ window.addEventListener('DOMContentLoaded', async function () {
   initMemoEditDelegation();
   window.installQuestionAnswerEnhancer?.();
 
-  ['schDate', 'schRepeatEnd'].forEach(elId => {
+  ['schDate', 'schTime', 'schRepeatEnd', 'schCategory'].forEach(elId => {
     const el = document.getElementById(elId);
     if (el && el.dataset.roundRefreshBound !== '1') {
       el.dataset.roundRefreshBound = '1';
       el.addEventListener('change', () => refreshRoundDropdowns());
     }
   });
+  const schTitleEl = document.getElementById('schTitle');
+  if (schTitleEl && schTitleEl.dataset.roundRefreshBound !== '1') {
+    schTitleEl.dataset.roundRefreshBound = '1';
+    schTitleEl.addEventListener('change', () => refreshRoundDropdowns());
+  }
+  const repeatChecksEl = document.getElementById('repeatWeekdayChecks');
+  if (repeatChecksEl && repeatChecksEl.dataset.roundRefreshBound !== '1') {
+    repeatChecksEl.dataset.roundRefreshBound = '1';
+    repeatChecksEl.addEventListener('change', event => {
+      if (event.target?.matches('input[type="checkbox"]')) {
+        refreshRoundDropdowns();
+      }
+    });
+  }
 
   AppState.session = cachedSession;
   renderSessionHeader();
