@@ -1,8 +1,9 @@
 /* ==========================================================================
-   study-app-features-pack.js (v3)
+   study-app-features-pack.js (v4 - Full Integrated)
    - 미답변 기준: 로그인 계정(본인) 기본 선택 + 버튼형 필터 + 브라우저 기본 스타일 제거(appearance:none)
    - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바 버튼 클릭 시 팝업 표시
-   - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (설명 문구 제거)
+   - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (헤더 드래그, 관성 미끄러짐, 화면 가장자리 충돌/반사)
+   - 플로팅 위젯 및 모바일 팝업의 이름에는 강조 효과 미적용
    - 이름 굵게 처리: "승민", "인혜", "은정", "태양" + "문/박/이/양 교사" 한정
    - 질문 분류: 제목 기반 1차 분류 + 간략 표시("초등", "중등(교과)", "중등(비교과)" 등)
    - 특정 질문 문제지 인쇄 + '개구리' 요란한 효과 유지
@@ -76,7 +77,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     1. 스타일 주입 (브라우저 기본 스타일 무력화 + 모바일/데스크톱 반응형)
+     1. 스타일 주입 (브라우저 기본 스타일 무력화 + 물리 드래그 + 모바일/데스크톱 반응형)
      ------------------------------------------------------------------------ */
   function injectFeatureStyles() {
     if (document.getElementById('studyFeaturesPackStyle')) return;
@@ -215,7 +216,7 @@
         display: flex;
       }
 
-      /* 데스크톱 플로팅 파이 위젯 */
+      /* 데스크톱 플로팅 파이 위젯 + 물리 드래그 스타일 */
       .q-floating-widget {
         position: fixed;
         right: 18px;
@@ -228,6 +229,8 @@
         box-shadow: 6px 6px 0 #22c55e, 10px 10px 0 #111827;
         border-radius: 12px;
         padding: 12px;
+        touch-action: none;
+        will-change: left, top, transform;
       }
       .q-floating-widget.is-collapsed .q-floating-body {
         display: none;
@@ -238,6 +241,15 @@
         align-items: center;
         gap: 8px;
         margin-bottom: 8px;
+        cursor: grab;
+        user-select: none;
+        touch-action: none;
+      }
+      .q-floating-widget.is-dragging .q-floating-header {
+        cursor: grabbing;
+      }
+      .q-floating-widget.is-bouncing {
+        transform: scale(0.985);
       }
       .q-graffiti-title {
         font-size: 0.86rem;
@@ -410,7 +422,7 @@
   window.classifyQuestionByTitle = classifyQuestionByTitle;
 
   /* ------------------------------------------------------------------------
-     4. 개인별 달성도 계산 + 파이 차트 HTML
+     4. 개인별 달성도 계산 + 파이 차트 HTML (이름 강조 효과 제외)
      ------------------------------------------------------------------------ */
   function computeMemberAchievement(questions) {
     const members = Array.isArray(window.STUDY_MEMBERS)
@@ -474,7 +486,202 @@
     `;
   }
 
+  /* ------------------------------------------------------------------------
+     4-B. 데스크톱 플로팅 위젯 드래그 + 관성 + 가장자리 충돌 물리
+     ------------------------------------------------------------------------ */
+  const FloatingPhysics = {
+    x: null,
+    y: null,
+    vx: 0,
+    vy: 0,
+    dragging: false,
+    pointerId: null,
+    offsetX: 0,
+    offsetY: 0,
+    lastClientX: 0,
+    lastClientY: 0,
+    lastTime: 0,
+    rafId: 0,
+    initialized: false,
+    friction: 0.92,
+    bounce: 0.45,
+    minSpeed: 0.08
+  };
 
+  function isPortraitMobileMode() {
+    return window.matchMedia('(max-width: 768px) and (orientation: portrait)').matches;
+  }
+
+  function getWidgetBounds(widget) {
+    const margin = 10;
+    const rect = widget.getBoundingClientRect();
+    const maxX = Math.max(margin, window.innerWidth - rect.width - margin);
+    const maxY = Math.max(margin, window.innerHeight - rect.height - margin);
+    return { margin, maxX, maxY, width: rect.width, height: rect.height };
+  }
+
+  function applyFloatingPosition(widget, x, y) {
+    widget.style.left = `${Math.round(x)}px`;
+    widget.style.top = `${Math.round(y)}px`;
+    widget.style.right = 'auto';
+    widget.style.bottom = 'auto';
+  }
+
+  function initFloatingPositionIfNeeded(widget) {
+    if (FloatingPhysics.initialized || isPortraitMobileMode()) return;
+    const rect = widget.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    FloatingPhysics.x = rect.left;
+    FloatingPhysics.y = rect.top;
+    FloatingPhysics.initialized = true;
+    applyFloatingPosition(widget, FloatingPhysics.x, FloatingPhysics.y);
+  }
+
+  function triggerBounceFeedback(widget) {
+    widget.classList.add('is-bouncing');
+    clearTimeout(widget._bounceTimer);
+    widget._bounceTimer = setTimeout(() => widget.classList.remove('is-bouncing'), 90);
+  }
+
+  function stepFloatingPhysics() {
+    const widget = document.getElementById('qFloatingAchievementWidget');
+    if (!widget || FloatingPhysics.dragging || isPortraitMobileMode()) {
+      FloatingPhysics.rafId = 0;
+      return;
+    }
+
+    const { margin, maxX, maxY } = getWidgetBounds(widget);
+    FloatingPhysics.x += FloatingPhysics.vx;
+    FloatingPhysics.y += FloatingPhysics.vy;
+
+    let hit = false;
+    if (FloatingPhysics.x < margin) {
+      FloatingPhysics.x = margin;
+      FloatingPhysics.vx = -FloatingPhysics.vx * FloatingPhysics.bounce;
+      hit = true;
+    } else if (FloatingPhysics.x > maxX) {
+      FloatingPhysics.x = maxX;
+      FloatingPhysics.vx = -FloatingPhysics.vx * FloatingPhysics.bounce;
+      hit = true;
+    }
+
+    if (FloatingPhysics.y < margin) {
+      FloatingPhysics.y = margin;
+      FloatingPhysics.vy = -FloatingPhysics.vy * FloatingPhysics.bounce;
+      hit = true;
+    } else if (FloatingPhysics.y > maxY) {
+      FloatingPhysics.y = maxY;
+      FloatingPhysics.vy = -FloatingPhysics.vy * FloatingPhysics.bounce;
+      hit = true;
+    }
+
+    if (hit) triggerBounceFeedback(widget);
+
+    FloatingPhysics.vx *= FloatingPhysics.friction;
+    FloatingPhysics.vy *= FloatingPhysics.friction;
+
+    applyFloatingPosition(widget, FloatingPhysics.x, FloatingPhysics.y);
+
+    const speed = Math.hypot(FloatingPhysics.vx, FloatingPhysics.vy);
+    if (speed > FloatingPhysics.minSpeed) {
+      FloatingPhysics.rafId = requestAnimationFrame(stepFloatingPhysics);
+    } else {
+      FloatingPhysics.vx = 0;
+      FloatingPhysics.vy = 0;
+      FloatingPhysics.rafId = 0;
+    }
+  }
+
+  function bindFloatingDragPhysics(widget) {
+    const header = widget.querySelector('.q-floating-header');
+    if (!header || header.dataset.physicsBound === '1') return;
+    header.dataset.physicsBound = '1';
+
+    header.addEventListener('pointerdown', (e) => {
+      if (isPortraitMobileMode()) return;
+      if (e.target.closest('button')) return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+      initFloatingPositionIfNeeded(widget);
+      if (FloatingPhysics.rafId) {
+        cancelAnimationFrame(FloatingPhysics.rafId);
+        FloatingPhysics.rafId = 0;
+      }
+
+      const rect = widget.getBoundingClientRect();
+      FloatingPhysics.dragging = true;
+      FloatingPhysics.pointerId = e.pointerId;
+      FloatingPhysics.offsetX = e.clientX - rect.left;
+      FloatingPhysics.offsetY = e.clientY - rect.top;
+      FloatingPhysics.lastClientX = e.clientX;
+      FloatingPhysics.lastClientY = e.clientY;
+      FloatingPhysics.lastTime = performance.now();
+      FloatingPhysics.vx = 0;
+      FloatingPhysics.vy = 0;
+
+      widget.classList.add('is-dragging');
+      header.setPointerCapture?.(e.pointerId);
+    });
+
+    header.addEventListener('pointermove', (e) => {
+      if (!FloatingPhysics.dragging || e.pointerId !== FloatingPhysics.pointerId) return;
+
+      const now = performance.now();
+      const dt = Math.max(8, now - FloatingPhysics.lastTime);
+      const dx = e.clientX - FloatingPhysics.lastClientX;
+      const dy = e.clientY - FloatingPhysics.lastClientY;
+
+      const { margin, maxX, maxY } = getWidgetBounds(widget);
+      let nextX = e.clientX - FloatingPhysics.offsetX;
+      let nextY = e.clientY - FloatingPhysics.offsetY;
+
+      if (nextX < margin) nextX = margin;
+      if (nextX > maxX) nextX = maxX;
+      if (nextY < margin) nextY = margin;
+      if (nextY > maxY) nextY = maxY;
+
+      FloatingPhysics.x = nextX;
+      FloatingPhysics.y = nextY;
+      applyFloatingPosition(widget, nextX, nextY);
+
+      const instVx = (dx / dt) * 16.67;
+      const instVy = (dy / dt) * 16.67;
+      FloatingPhysics.vx = FloatingPhysics.vx * 0.35 + Math.max(-42, Math.min(42, instVx)) * 0.65;
+      FloatingPhysics.vy = FloatingPhysics.vy * 0.35 + Math.max(-42, Math.min(42, instVy)) * 0.65;
+
+      FloatingPhysics.lastClientX = e.clientX;
+      FloatingPhysics.lastClientY = e.clientY;
+      FloatingPhysics.lastTime = now;
+    });
+
+    const finishDrag = (e) => {
+      if (!FloatingPhysics.dragging || e.pointerId !== FloatingPhysics.pointerId) return;
+      FloatingPhysics.dragging = false;
+      FloatingPhysics.pointerId = null;
+      widget.classList.remove('is-dragging');
+      header.releasePointerCapture?.(e.pointerId);
+
+      if (!isPortraitMobileMode() && Math.hypot(FloatingPhysics.vx, FloatingPhysics.vy) > FloatingPhysics.minSpeed) {
+        FloatingPhysics.rafId = requestAnimationFrame(stepFloatingPhysics);
+      }
+    };
+
+    header.addEventListener('pointerup', finishDrag);
+    header.addEventListener('pointercancel', finishDrag);
+  }
+
+  window.addEventListener('resize', () => {
+    const widget = document.getElementById('qFloatingAchievementWidget');
+    if (!widget || !FloatingPhysics.initialized || isPortraitMobileMode()) return;
+    const { margin, maxX, maxY } = getWidgetBounds(widget);
+    FloatingPhysics.x = Math.min(Math.max(FloatingPhysics.x, margin), maxX);
+    FloatingPhysics.y = Math.min(Math.max(FloatingPhysics.y, margin), maxY);
+    applyFloatingPosition(widget, FloatingPhysics.x, FloatingPhysics.y);
+  });
+
+  /* ------------------------------------------------------------------------
+     4-C. 상단 바 모바일 파이 팝업 & 플로팅 위젯 렌더링
+     ------------------------------------------------------------------------ */
   function ensureTopBarPieButton() {
     if (document.getElementById('qTopbarPieBtn')) return;
     const topBar = document.querySelector(
@@ -500,7 +707,7 @@
     backdrop.className = 'q-mobile-pie-backdrop q-pack-reset';
     backdrop.innerHTML = `
       <div class="q-floating-widget" style="position:static; width:min(340px, 100%); box-shadow:6px 6px 0 #22c55e;">
-        <div class="q-floating-header">
+        <div class="q-floating-header" style="cursor:default;">
           <span class="q-graffiti-title" id="qMobilePieTitle">PIE</span>
           <button type="button" class="q-pack-btn is-active-alt" onclick="window.closeMobilePiePopup()">닫기</button>
         </div>
@@ -556,6 +763,9 @@
         ${buildPieGridHtml(questions)}
       </div>
     `;
+
+    bindFloatingDragPhysics(widget);
+    initFloatingPositionIfNeeded(widget);
 
     if (FeatureState.mobilePiePopupOpen) {
       const titleEl = document.getElementById('qMobilePieTitle');
