@@ -44,6 +44,7 @@ const AppState = {
     '공통': []
   },
   commentStagedFiles: {}, // postId -> File[]
+  qAnswerStagedFiles: {}, // questionPostId -> File[]
   questionAnswerStagedFiles: {}, // `${postId}::${memberName}` -> [{ file, customName, slot }]
   modalState: {
     postId: '',
@@ -975,6 +976,37 @@ window.getAllScheduleOptions = getAllScheduleOptions;
    질문 상태 분류 유틸
    ========================================================================== */
 
+function resolveRepeatDaysSafe(raw) {
+  if (typeof getNormalizedRepeatDays === 'function') {
+    return getNormalizedRepeatDays(raw);
+  }
+  if (Array.isArray(raw)) {
+    return Array.from(
+      new Set(raw.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))
+    ).sort((a, b) => a - b);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return Array.from(
+          new Set(parsed.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))
+        ).sort((a, b) => a - b);
+      }
+    } catch (_) {}
+    return Array.from(
+      new Set(raw.split(',').map(v => Number(v.trim())).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))
+    ).sort((a, b) => a - b);
+  }
+  return [];
+}
+
+function formatRoundDisplaySafe(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  return typeof normalizeRoundLabel === 'function' ? normalizeRoundLabel(s) : s;
+}
+
 function normalizeIso10(val) {
   const s = String(val || '').trim();
   const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
@@ -1010,12 +1042,23 @@ function getLinkedScheduleIdForQuestion(question) {
 
 function resolveQuestionTargetDate(question) {
   const sch = getLinkedScheduleObjForQuestion(question);
+  const directDate = normalizeIso10(question?.scheduleDate);
+
   if (sch) {
+    const repeatDays = resolveRepeatDaysSafe(sch.repeatDays);
+    if (
+      repeatDays.length &&
+      directDate &&
+      typeof getOccurrencesForScheduleOnDate === 'function' &&
+      getOccurrencesForScheduleOnDate(sch, directDate).length > 0
+    ) {
+      return directDate;
+    }
+
     const schDate = normalizeIso10(sch.date);
     if (schDate) return schDate;
   }
 
-  const directDate = normalizeIso10(question?.scheduleDate);
   if (directDate) return directDate;
 
   return '';
@@ -1214,8 +1257,14 @@ function renderMemoEditEditors() {
   `;
 
   const ta = editor.querySelector('.js-memo-edit-textarea');
-  editor.querySelector('.js-memo-edit-save')?.addEventListener('click', () => {
-    saveEditedMemo(state.kind, state.idOrIndex, ta ? ta.value : currentText);
+  const saveBtn = editor.querySelector('.js-memo-edit-save');
+  saveBtn?.addEventListener('click', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await saveEditedMemo(state.kind, state.idOrIndex, ta ? ta.value : currentText);
+    } finally {
+      if (saveBtn && saveBtn.isConnected) saveBtn.disabled = false;
+    }
   });
   editor.querySelector('.js-memo-edit-cancel')?.addEventListener('click', () => {
     cancelEditMemo();
@@ -1310,6 +1359,7 @@ function initMemoEditDelegation() {
   });
 }
 
+window.persistPersonalMemos = persistPersonalMemos;
 window.startEditMemo = startEditMemo;
 window.cancelEditMemo = cancelEditMemo;
 window.saveEditedMemo = saveEditedMemo;
@@ -1397,8 +1447,9 @@ function renderCalendar() {
     ].filter(Boolean).join(' ');
 
     const pillsHtml = occs.slice(0, 2).map(o => {
-      const roundTag = o.computedRound ? `${o.computedRound} ` : '';
-      return `<span class="cal-dot-item">${escapeHtml(roundTag + o.schedule.title)}</span>`;
+      const roundLabel = formatRoundDisplaySafe(o.computedRound);
+      const roundTag = roundLabel ? `${roundLabel} ` : '';
+      return `<span class="cal-dot-item">${escapeHtml(roundTag + (o.schedule?.title || ''))}</span>`;
     }).join('');
 
     const moreHtml = occs.length > 2
@@ -1468,7 +1519,7 @@ function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
   const checkIdPrefix = `linkQ_${sch.id}`;
   const itemsHtml = candidates.map((q, idx) => {
     const dateInfo = q.scheduleDate ? ` (${q.scheduleDate})` : '';
-    const titleText = q.title || q.content.slice(0, 40);
+    const titleText = q.title || String(q.content || '').slice(0, 40);
     return `
       <label style="display:flex; align-items:center; gap:6px; font-size:0.76rem; font-weight:700; padding:3px 4px; background:#fff; border:1px solid #ddd; cursor:pointer;">
         <input type="checkbox" class="js-linker-q-cb" value="${escapeHtml(q.id)}" id="${escapeHtml(`${checkIdPrefix}_${idx}`)}">
@@ -1506,25 +1557,29 @@ function renderDayScheduleList() {
   listEl.innerHTML = occs.map(occ => {
     const sch = occ.schedule;
     const isEditing = AppState.editingScheduleId === sch.id;
-    const roundBadge = occ.computedRound ? `<span class="pill round">${escapeHtml(occ.computedRound)}</span>` : '';
+    const formattedRound = formatRoundDisplaySafe(occ.computedRound);
+    const roundBadge = formattedRound ? `<span class="pill round">${escapeHtml(formattedRound)}</span>` : '';
     const timeText = sch.time ? ` · ${escapeHtml(sch.time)}` : '';
-    const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
+    const repeatDays = resolveRepeatDaysSafe(sch.repeatDays);
+    const repeatEndPart = repeatDays.length && sch.repeatEndDate
+      ? ` ~ ${escapeHtml(sch.repeatEndDate)}`
+      : '';
     const repeatText = repeatDays.length
-      ? ` · 반복(${repeatDays.map(d => WEEKDAY_LABELS[d]).join(',')})`
+      ? ` · 반복(${repeatDays.map(d => WEEKDAY_LABELS[d]).join(',')}${repeatEndPart})`
       : '';
 
     const linkedQuestions = getLinkedQuestionsForSchedule(sch);
-    const inlineLinkerHtml = buildInlineLinkerPanelHtml(sch, occ.occurrenceDate, occ.computedRound);
+    const inlineLinkerHtml = buildInlineLinkerPanelHtml(sch, occ.occurrenceDate, formattedRound);
 
     const linkedHtml = `
       <div class="sch-linked-questions-box">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
           <strong style="font-size:0.75rem; color:#0b5394;">연결된 면접 질문 (${linkedQuestions.length}개)</strong>
-          <button type="button" class="btn sm cyan" style="padding:2px 6px; font-size:0.68rem;" onclick="openScheduleQuestionLinker('${escapeHtml(sch.id)}', '${escapeHtml(occ.occurrenceDate)}', '${escapeHtml(occ.computedRound || '')}')">+ 질문 연결</button>
+          <button type="button" class="btn sm cyan" style="padding:2px 6px; font-size:0.68rem;" onclick="openScheduleQuestionLinker('${escapeHtml(sch.id)}', '${escapeHtml(occ.occurrenceDate)}', '${escapeHtml(formattedRound)}')">+ 질문 연결</button>
         </div>
         ${linkedQuestions.length ? linkedQuestions.map(q => `
           <div class="sch-linked-q-item">
-            <button type="button" class="sch-linked-q-link" onclick="jumpToPost('${escapeHtml(q.id)}', 'questions')">Q. ${escapeHtml(q.title || q.content.slice(0, 40))}</button>
+            <button type="button" class="sch-linked-q-link" onclick="jumpToPost('${escapeHtml(q.id)}', 'questions')">Q. ${escapeHtml(q.title || String(q.content || '').slice(0, 40))}</button>
             <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.66rem;" onclick="unlinkQuestionFromSchedule('${escapeHtml(sch.id)}', '${escapeHtml(q.id)}')">해제</button>
           </div>
         `).join('') : '<span style="font-size:0.72rem; font-weight:700; color:#666;">이 일정에 연결된 질문이 아직 없습니다.</span>'}
@@ -1538,7 +1593,7 @@ function renderDayScheduleList() {
           <div style="min-width:0;">
             <span class="pill" style="background:var(--green);">${escapeHtml(sch.category || '스터디')}</span>
             ${roundBadge}
-            <strong style="font-size:0.88rem; margin-left:4px; overflow-wrap:anywhere;">${escapeHtml(sch.title)}</strong>
+            <strong style="font-size:0.88rem; margin-left:4px; overflow-wrap:anywhere;">${escapeHtml(sch.title || '')}</strong>
             <div style="font-size:0.73rem; font-weight:700; color:#444; margin-top:2px;">${escapeHtml(occ.occurrenceDate)}${timeText}${repeatText}</div>
           </div>
           <div class="row-actions" style="gap:4px;">
