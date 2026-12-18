@@ -1,7 +1,8 @@
 /* ==========================================================================
    study-app-feed.js
+- 공용 중첩 안전 블러 로딩 오버레이 폴백 (core / feed / questions-media 공유)
 - 피드 및 피드 모아보기 렌더링, 게시물 작성/인라인 수정/삭제
-- 연결 일정 기준 자동 회차·반복 발생일 실시간 반영 (linkedQuestionIds 포함)
+- 1:N 연결 일정 기준 자동 회차·반복 발생일 실시간 반영 (linkedQuestionIds 포함)
 - 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
 - 뷰별 고유 ID·데이터 속성 분리 (인라인 수정 / 댓글 / @멘션 / OCR 연동)
 - 작성자별 개인 메모 및 개인별 임시 메모
@@ -9,6 +10,117 @@
 
 const MYBOX_FOLDER_DEFAULT = '/study';
 const PERSONAL_MEMOS_DATA_KEY = 'personal_memos_v1';
+
+/* ==========================================================================
+   공용 중첩 안전 블러 로딩 오버레이 폴백 (core / feed / questions-media 공유)
+   ========================================================================== */
+
+if (typeof window.__screenLoadingCount !== 'number') {
+  window.__screenLoadingCount = 0;
+}
+
+function ensureSharedLoadingOverlayDom() {
+  if (!document.getElementById('qSavingOverlayStyle')) {
+    const style = document.createElement('style');
+    style.id = 'qSavingOverlayStyle';
+    style.textContent = `
+      #qSaveLoadingOverlay {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(255, 255, 255, 0.42);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        cursor: wait;
+      }
+      #qSaveLoadingOverlay.is-active {
+        display: flex;
+      }
+      .q-save-spinner-box {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 20px 28px;
+        background: #fff;
+        border: 2.5px solid #111;
+        box-shadow: 5px 5px 0 #111;
+        border-radius: 10px;
+        color: #111;
+        font-weight: 800;
+        font-size: 0.92rem;
+      }
+      .q-save-spinner {
+        width: 34px;
+        height: 34px;
+        border: 4px solid rgba(17, 17, 17, 0.16);
+        border-top-color: #111;
+        border-radius: 50%;
+        animation: qSpin 0.75s linear infinite;
+      }
+      @keyframes qSpin {
+        to { transform: rotate(360deg); }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+  let overlay = document.getElementById('qSaveLoadingOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'qSaveLoadingOverlay';
+    overlay.setAttribute('role', 'status');
+    overlay.setAttribute('aria-live', 'polite');
+    overlay.innerHTML = `
+      <div class="q-save-spinner-box">
+        <div class="q-save-spinner"></div>
+        <span id="qSaveLoadingText">처리 중...</span>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+  }
+  return overlay;
+}
+
+if (typeof window.updateScreenLoadingText !== 'function') {
+  window.updateScreenLoadingText = function updateScreenLoadingText(labelText = '처리 중...') {
+    ensureSharedLoadingOverlayDom();
+    const textEl = document.getElementById('qSaveLoadingText');
+    if (textEl) textEl.textContent = String(labelText || '처리 중...');
+  };
+}
+
+if (typeof window.setSaveScreenBlurLoading !== 'function') {
+  window.setSaveScreenBlurLoading = function setSaveScreenBlurLoading(isLoading, labelText = '처리 중...', force = false) {
+    const overlay = ensureSharedLoadingOverlayDom();
+    const curCount = Number(window.__screenLoadingCount || 0);
+    if (isLoading) {
+      window.__screenLoadingCount = curCount + 1;
+      const textEl = document.getElementById('qSaveLoadingText');
+      if (textEl) textEl.textContent = String(labelText || '처리 중...');
+      overlay.classList.add('is-active');
+    } else {
+      const nextCount = force ? 0 : Math.max(0, curCount - 1);
+      window.__screenLoadingCount = nextCount;
+      if (nextCount === 0) {
+        overlay.classList.remove('is-active');
+      }
+    }
+  };
+}
+
+if (typeof window.withScreenLoading !== 'function') {
+  window.withScreenLoading = async function withScreenLoading(labelText, asyncFn) {
+    window.setSaveScreenBlurLoading(true, labelText);
+    try {
+      return await asyncFn();
+    } finally {
+      window.setSaveScreenBlurLoading(false);
+    }
+  };
+}
 
 function isElementVisibleInFeedView(el) {
   if (!el || !el.isConnected) return false;
@@ -53,66 +165,180 @@ function openQuestionComposer() {
   }
 }
 
-function resolvePostScheduleDisplay(post) {
-  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
-  const linkedSchId = window.getLinkedScheduleIdForQuestion?.(post) || String(post?.scheduleId || '').trim();
-  let linkedSch = linkedSchId
-    ? (schedules.find(s => String(s?.id || '') === String(linkedSchId)) || null)
-    : null;
+function getLocalTodayIsoForFeed() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Seoul',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date());
+    const y = parts.find(p => p.type === 'year')?.value || '2026';
+    const m = parts.find(p => p.type === 'month')?.value || '01';
+    const d = parts.find(p => p.type === 'day')?.value || '01';
+    return `${y}-${m}-${d}`;
+  } catch (_) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+}
 
-  if (!linkedSch) {
+function parseLinkedQuestionIdsFallback(rawIds) {
+  if (typeof window.parseLinkedQuestionIds === 'function') {
+    return window.parseLinkedQuestionIds(rawIds);
+  }
+  if (Array.isArray(rawIds)) {
+    return Array.from(new Set(rawIds.map(id => String(id ?? '').trim()).filter(Boolean)));
+  }
+  if (typeof rawIds === 'string' && rawIds.trim()) {
+    const trimmed = rawIds.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return Array.from(new Set(parsed.map(id => String(id ?? '').trim()).filter(Boolean)));
+        }
+      } catch (_) {}
+    }
+    return Array.from(new Set(trimmed.split(',').map(s => s.trim()).filter(Boolean)));
+  }
+  return [];
+}
+
+function resolvePostLinkedSchedules(post) {
+  const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
+  const savedDate = String(post?.scheduleDate || '').trim().slice(0, 10);
+  const savedRound = String(post?.sessionRound || '').trim();
+  const directSchIds = String(post?.scheduleId || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  let matchedSchedules = [];
+  if (typeof window.getLinkedSchedulesForQuestion === 'function') {
+    matchedSchedules = window.getLinkedSchedulesForQuestion(post) || [];
+  } else {
+    const seen = new Set();
+    const pushUnique = (sch) => {
+      if (!sch) return;
+      const sId = String(sch.id || '').trim();
+      if (!sId || seen.has(sId)) return;
+      seen.add(sId);
+      matchedSchedules.push(sch);
+    };
+
+    directSchIds.forEach(dirId => {
+      pushUnique(schedules.find(s => String(s?.id || '').trim() === dirId));
+    });
+
     const postIdStr = String(post?.id || '').trim();
     if (postIdStr) {
-      linkedSch = schedules.find(s =>
-        Array.isArray(s?.linkedQuestionIds) && s.linkedQuestionIds.map(String).includes(postIdStr)
-      ) || null;
+      schedules.forEach(s => {
+        if (parseLinkedQuestionIdsFallback(s?.linkedQuestionIds).includes(postIdStr)) {
+          pushUnique(s);
+        }
+      });
     }
   }
 
+  const entries = matchedSchedules.map(linkedSch => {
+    const schId = String(linkedSch?.id || '').trim();
+    const isDirectMatch = directSchIds.includes(schId);
+    const repeatDays = window.getNormalizedRepeatDays?.(linkedSch.repeatDays) || [];
+    const hasValidSavedOcc = Boolean(
+      isDirectMatch &&
+      repeatDays.length &&
+      savedDate &&
+      (window.getOccurrencesForScheduleOnDate?.(linkedSch, savedDate) || []).length > 0
+    );
+    const firstOccDate = window.getFirstOccurrenceDateForSchedule?.(linkedSch) || '';
+    const schStartDate = String(linkedSch.date || '').trim().slice(0, 10);
+    const displayDate = hasValidSavedOcc
+      ? savedDate
+      : (firstOccDate || schStartDate || (isDirectMatch ? savedDate : ''));
+
+    const isAuto = Boolean(window.isAutoRoundSchedule?.(linkedSch));
+    const computedRound = (
+      (displayDate && window.getComputedRoundForScheduleDate?.(linkedSch, displayDate)) ||
+      window.getFirstOccurrenceRoundForSchedule?.(linkedSch) ||
+      ''
+    );
+
+    return {
+      linkedSch,
+      scheduleId: schId,
+      displayDate,
+      displayRound: computedRound || (isDirectMatch ? savedRound : ''),
+      isAutoRound: Boolean(isAuto && computedRound),
+      savedRound
+    };
+  });
+
+  entries.sort((a, b) => {
+    if (a.displayDate && b.displayDate) {
+      const cmp = a.displayDate.localeCompare(b.displayDate);
+      if (cmp !== 0) return cmp;
+    } else if (a.displayDate && !b.displayDate) {
+      return -1;
+    } else if (!a.displayDate && b.displayDate) {
+      return 1;
+    }
+    return a.scheduleId.localeCompare(b.scheduleId);
+  });
+
+  return entries;
+}
+
+function resolvePostScheduleDisplay(post) {
   const savedDate = String(post?.scheduleDate || '').trim().slice(0, 10);
   const savedRound = String(post?.sessionRound || '').trim();
+  const entries = resolvePostLinkedSchedules(post);
 
-  if (!linkedSch) {
+  if (!entries.length) {
     return {
       linkedSch: null,
       displayDate: savedDate,
       displayRound: savedRound,
       isAutoRound: false,
-      savedRound
+      savedRound,
+      linkedEntries: []
     };
   }
 
-  const repeatDays = window.getNormalizedRepeatDays?.(linkedSch.repeatDays) || [];
-  const hasValidSavedOcc = Boolean(
-    repeatDays.length &&
-    savedDate &&
-    (window.getOccurrencesForScheduleOnDate?.(linkedSch, savedDate) || []).length > 0
-  );
-  const firstOccDate = window.getFirstOccurrenceDateForSchedule?.(linkedSch) || '';
-  const schStartDate = String(linkedSch.date || '').trim().slice(0, 10);
-  const displayDate = hasValidSavedOcc
-    ? savedDate
-    : (firstOccDate || schStartDate || savedDate);
+  const todayStr = getLocalTodayIsoForFeed();
+  const futureEntries = entries.filter(e => e.displayDate && e.displayDate.localeCompare(todayStr) > 0);
+  const pastEntries = entries.filter(e => e.displayDate && e.displayDate.localeCompare(todayStr) <= 0);
+  const rep = futureEntries.length
+    ? futureEntries[0]
+    : (pastEntries.length ? pastEntries[pastEntries.length - 1] : entries[0]);
 
-  const isAuto = Boolean(window.isAutoRoundSchedule?.(linkedSch));
-  const computedRound = (
-    (displayDate && window.getComputedRoundForScheduleDate?.(linkedSch, displayDate)) ||
-    window.getFirstOccurrenceRoundForSchedule?.(linkedSch) ||
-    ''
-  );
+  return Object.assign({}, rep, { linkedEntries: entries });
+}
 
-  return {
-    linkedSch,
-    displayDate,
-    displayRound: computedRound || savedRound,
-    isAutoRound: Boolean(isAuto && computedRound),
-    savedRound
-  };
+function renderPostScheduleBadgesHtml(post) {
+  const { linkedEntries, displayDate } = resolvePostScheduleDisplay(post);
+  if (!linkedEntries || !linkedEntries.length) {
+    return displayDate
+      ? `<button type="button" class="schedule-link-badge" onclick="selectCalendarDate('${escapeHtml(displayDate)}')">📅 ${escapeHtml(displayDate)}</button>`
+      : '';
+  }
+
+  const isMulti = linkedEntries.length > 1;
+  return linkedEntries.map(entry => {
+    const d = String(entry.displayDate || '').trim();
+    const title = String(entry.linkedSch?.title || '').trim();
+    const roundPrefix = (isMulti && entry.displayRound) ? `[${entry.displayRound}] ` : '';
+    const label = `${roundPrefix}${d || '날짜 미지정'}${title ? ` · ${title}` : ''}`;
+    const titleAttr = entry.isAutoRound ? ' title="연결 일정 기준 자동 계산 회차"' : '';
+    return `<button type="button" class="schedule-link-badge"${titleAttr} ${d ? `onclick="selectCalendarDate('${escapeHtml(d)}')"` : 'disabled'}>📅 ${escapeHtml(label)}</button>`;
+  }).join('');
 }
 
 window.onPostCategoryChange = onPostCategoryChange;
 window.openQuestionComposer = openQuestionComposer;
+window.resolvePostLinkedSchedules = resolvePostLinkedSchedules;
 window.resolvePostScheduleDisplay = resolvePostScheduleDisplay;
+window.renderPostScheduleBadgesHtml = renderPostScheduleBadgesHtml;
 
 /* ==========================================================================
    파일 스테이징 & 멤버 구분 5칸 & 즉석 녹음 연결
@@ -300,31 +526,38 @@ function readFileAsBase64(file) {
 }
 
 async function uploadStagedItemsToMybox(stagedItems, category, isAnonymous) {
-  const uploadedRecords = [];
-  for (const item of stagedItems) {
-    const fileObj = item.file;
-    const finalName = String(item.customName || fileObj.name || 'file').trim();
-    const mimeType = fileObj.type || 'application/octet-stream';
-    const base64Data = await readFileAsBase64(fileObj);
+  if (!Array.isArray(stagedItems) || !stagedItems.length) return [];
 
-    const upRes = await window.callStudyApi('proxyMyboxUpload', {
-      fileName: finalName,
-      mimeType,
-      base64Data,
-      folderPath: MYBOX_FOLDER_DEFAULT,
-      isAnonymous: Boolean(isAnonymous),
-      category: category || '스터디',
-      slot: item.slot || ''
-    });
+  return window.withScreenLoading(`파일 업로드 중... (0/${stagedItems.length})`, async () => {
+    const uploadedRecords = [];
+    for (let i = 0; i < stagedItems.length; i++) {
+      const item = stagedItems[i];
+      const fileObj = item.file;
+      const finalName = String(item.customName || fileObj.name || 'file').trim();
+      const mimeType = fileObj.type || 'application/octet-stream';
 
-    uploadedRecords.push(Object.assign({}, upRes, {
-      name: finalName,
-      size: fileObj.size,
-      mimeType,
-      slot: item.slot || ''
-    }));
-  }
-  return uploadedRecords;
+      window.updateScreenLoadingText?.(`파일 업로드 중... (${i + 1}/${stagedItems.length})`);
+      const base64Data = await readFileAsBase64(fileObj);
+
+      const upRes = await window.callStudyApi('proxyMyboxUpload', {
+        fileName: finalName,
+        mimeType,
+        base64Data,
+        folderPath: MYBOX_FOLDER_DEFAULT,
+        isAnonymous: Boolean(isAnonymous),
+        category: category || '스터디',
+        slot: item.slot || ''
+      });
+
+      uploadedRecords.push(Object.assign({}, upRes, {
+        name: finalName,
+        size: fileObj.size,
+        mimeType,
+        slot: item.slot || ''
+      }));
+    }
+    return uploadedRecords;
+  });
 }
 
 window.triggerPostFilePicker = triggerPostFilePicker;
@@ -393,48 +626,52 @@ async function handleCreatePost(event) {
   if (submitBtn) submitBtn.disabled = true;
 
   try {
-    const allStaged = [...AppState.stagedPostFiles];
-    if (memberSplit) {
-      MEMBER_SLOTS.forEach(slot => {
-        (AppState.memberSplitFiles[slot] || []).forEach(it => {
-          allStaged.push(Object.assign({}, it, { slot }));
+    await window.withScreenLoading('게시물 등록 중...', async () => {
+      const allStaged = [...AppState.stagedPostFiles];
+      if (memberSplit) {
+        MEMBER_SLOTS.forEach(slot => {
+          (AppState.memberSplitFiles[slot] || []).forEach(it => {
+            allStaged.push(Object.assign({}, it, { slot }));
+          });
         });
+      }
+
+      const uploadedFiles = allStaged.length
+        ? await uploadStagedItemsToMybox(allStaged, category, isAnonymous)
+        : [];
+
+      window.updateScreenLoadingText?.('게시물 등록 중...');
+      await window.callStudyApi('createPost', {
+        category,
+        sessionRound,
+        title,
+        content,
+        scheduleId,
+        scheduleDate,
+        memberSplit,
+        isAnonymous,
+        files: uploadedFiles
       });
-    }
 
-    const uploadedFiles = allStaged.length
-      ? await uploadStagedItemsToMybox(allStaged, category, isAnonymous)
-      : [];
+      if (titleInput) titleInput.value = '';
+      if (contentInput) contentInput.value = '';
+      if (roundEl) roundEl.value = '';
+      const schSel = document.getElementById('postScheduleSelect');
+      const schDate = document.getElementById('postScheduleDate');
+      const anonEl = document.getElementById('postAnon');
+      const splitEl = document.getElementById('postMemberSplit');
+      if (schSel) schSel.value = '';
+      if (schDate) schDate.value = '';
+      if (anonEl) anonEl.checked = false;
+      if (splitEl) splitEl.checked = false;
+      onTogglePostMemberSplit(false);
+      clearStagedPostFiles();
+      clearAllMemberSplitFiles();
 
-    await window.callStudyApi('createPost', {
-      category,
-      sessionRound,
-      title,
-      content,
-      scheduleId,
-      scheduleDate,
-      memberSplit,
-      isAnonymous,
-      files: uploadedFiles
+      window.updateScreenLoadingText?.('목록 새로고침 중...');
+      await window.refreshPostsOnly();
+      rerenderActivePostViews();
     });
-
-    if (titleInput) titleInput.value = '';
-    if (contentInput) contentInput.value = '';
-    if (roundEl) roundEl.value = '';
-    const schSel = document.getElementById('postScheduleSelect');
-    const schDate = document.getElementById('postScheduleDate');
-    const anonEl = document.getElementById('postAnon');
-    const splitEl = document.getElementById('postMemberSplit');
-    if (schSel) schSel.value = '';
-    if (schDate) schDate.value = '';
-    if (anonEl) anonEl.checked = false;
-    if (splitEl) splitEl.checked = false;
-    onTogglePostMemberSplit(false);
-    clearStagedPostFiles();
-    clearAllMemberSplitFiles();
-
-    await window.refreshPostsOnly();
-    rerenderActivePostViews();
   } catch (err) {
     alert(err.message || '게시물 등록에 실패했습니다.');
   } finally {
@@ -528,30 +765,41 @@ async function submitInlinePostEdit(postId, triggerEl = null) {
     }
   }
 
-  try {
-    await window.callStudyApi('updatePost', {
-      postId: post.id,
-      title: nextTitle,
-      content: nextContent,
-      sessionRound: nextRound,
-      scheduleId: nextScheduleId,
-      scheduleDate: nextScheduleDate
-    });
+  const editorButtons = editorBox ? Array.from(editorBox.querySelectorAll('button')) : [];
+  editorButtons.forEach(b => { b.disabled = true; });
 
-    AppState.editingPostId = null;
-    await window.refreshPostsOnly();
-    rerenderActivePostViews();
+  try {
+    await window.withScreenLoading('게시물 수정 중...', async () => {
+      await window.callStudyApi('updatePost', {
+        postId: post.id,
+        title: nextTitle,
+        content: nextContent,
+        sessionRound: nextRound,
+        scheduleId: nextScheduleId,
+        scheduleDate: nextScheduleDate
+      });
+
+      AppState.editingPostId = null;
+      window.updateScreenLoadingText?.('목록 새로고침 중...');
+      await window.refreshPostsOnly();
+      rerenderActivePostViews();
+    });
   } catch (err) {
     alert(err.message || '게시물 수정에 실패했습니다.');
+  } finally {
+    editorButtons.forEach(b => { if (b.isConnected) b.disabled = false; });
   }
 }
 
 function buildInlinePostEditorHtml(post, viewContext = '') {
   const domId = escapeHtml(String(post.id));
   const ctxPrefix = viewContext && viewContext !== 'feed' ? `${escapeHtml(String(viewContext))}__` : '';
-  const { linkedSch } = resolvePostScheduleDisplay(post);
+  const { linkedSch, linkedEntries } = resolvePostScheduleDisplay(post);
   const effectiveSchId = linkedSch ? String(linkedSch.id || '') : String(post.scheduleId || '');
   const schOptions = window.getAllScheduleOptions?.() || [];
+  const multiSchNote = linkedEntries && linkedEntries.length > 1
+    ? ` (현재 ${linkedEntries.length}개 일정에 연결됨 — 개별 일정 연결/해제는 캘린더에서 관리하세요)`
+    : '';
   const schSelectHtml = `
     <select id="editPostSch_${ctxPrefix}${domId}" data-edit-field="schedule" style="font-size:0.78rem; padding:5px 8px;">
       <option value="">연결 일정 없음</option>
@@ -570,7 +818,7 @@ function buildInlinePostEditorHtml(post, viewContext = '') {
         <input type="text" id="editPostRound_${ctxPrefix}${domId}" data-edit-field="round" value="${escapeHtml(post.sessionRound || '')}" placeholder="회차 (예: 1회차)" style="width:130px; font-size:0.78rem; padding:5px 8px;">
         ${schSelectHtml}
       </div>
-      <div style="font-size:0.72rem; color:#555; font-weight:700;">※ 스터디 일정이 연결된 게시물은 화면의 회차 배지가 연결 일정의 자동 계산 회차에 맞춰 표시됩니다.</div>
+      <div style="font-size:0.72rem; color:#555; font-weight:700;">※ 스터디 일정이 연결된 게시물은 화면의 회차 배지가 연결 일정의 자동 계산 회차에 맞춰 표시됩니다.${escapeHtml(multiSchNote)}</div>
       <div class="row-actions" style="gap:6px; justify-content:flex-end;">
         <button type="button" class="btn sm green" style="padding:4px 10px; font-size:0.75rem;" onclick="submitInlinePostEdit('${escapeHtml(post.id)}', this)">수정 저장</button>
         <button type="button" class="btn sm" style="padding:4px 10px; font-size:0.75rem;" onclick="cancelEditPostById()">취소</button>
@@ -582,12 +830,15 @@ function buildInlinePostEditorHtml(post, viewContext = '') {
 async function deletePostById(postId) {
   if (!confirm('이 게시물을 삭제하시겠습니까? 연결된 댓글도 함께 삭제됩니다.')) return;
   try {
-    await window.callStudyApi('deletePost', { postId });
-    if (String(AppState.editingPostId) === String(postId)) {
-      AppState.editingPostId = null;
-    }
-    await window.refreshPostsOnly();
-    rerenderActivePostViews();
+    await window.withScreenLoading('게시물 삭제 중...', async () => {
+      await window.callStudyApi('deletePost', { postId });
+      if (String(AppState.editingPostId) === String(postId)) {
+        AppState.editingPostId = null;
+      }
+      window.updateScreenLoadingText?.('목록 새로고침 중...');
+      await window.refreshPostsOnly();
+      rerenderActivePostViews();
+    });
   } catch (err) {
     alert(err.message || '게시물 삭제에 실패했습니다.');
   }
@@ -724,16 +975,18 @@ async function downloadMyboxFile(encodedStr) {
   if (!file) return;
   const resId = getFileResourceId(file);
   try {
-    const res = await window.callStudyApi('proxyMyboxDownloadUrl', { fileId: resId });
-    if (res.downloadUrl) {
-      const a = document.createElement('a');
-      a.href = res.downloadUrl;
-      a.download = file.name || 'download';
-      a.target = '_blank';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    }
+    await window.withScreenLoading('다운로드 링크 준비 중...', async () => {
+      const res = await window.callStudyApi('proxyMyboxDownloadUrl', { fileId: resId });
+      if (res.downloadUrl) {
+        const a = document.createElement('a');
+        a.href = res.downloadUrl;
+        a.download = file.name || 'download';
+        a.target = '_blank';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    });
   } catch (err) {
     alert(err.message || '다운로드 URL 생성에 실패했습니다.');
   }
@@ -778,18 +1031,17 @@ async function renameAttachedFile(postId, commentId, fileIdx) {
   if (!nextName || !nextName.trim() || nextName.trim() === target.name) return;
 
   try {
-    await window.callStudyApi('proxyMyboxRename', {
-      resourceId: resId,
-      name: nextName.trim()
+    await window.withScreenLoading('파일 이름 변경 중...', async () => {
+      await window.callStudyApi('proxyMyboxRename', {
+        resourceId: resId,
+        name: nextName.trim()
+      });
+      files[fileIdx] = Object.assign({}, target, { name: nextName.trim() });
+      await window.callStudyApi('updatePostFiles', { postId, commentId, files });
+      window.updateScreenLoadingText?.('목록 새로고침 중...');
+      await window.refreshPostsOnly();
+      rerenderActivePostViews();
     });
-    files[fileIdx] = Object.assign({}, target, { name: nextName.trim() });
-    await window.callStudyApi('updatePostFiles', { postId, commentId, files });
-    await window.refreshPostsOnly();
-    renderFeed();
-    renderFeedOnly();
-    window.renderQuestionsOnly?.();
-    window.updateUnansweredBadge?.();
-    requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
   } catch (err) {
     alert(err.message || '파일 이름 변경에 실패했습니다.');
   }
@@ -803,17 +1055,16 @@ async function removeAttachedFile(postId, commentId, fileIdx) {
 
   const resId = getFileResourceId(target);
   try {
-    if (resId) {
-      await window.callStudyApi('proxyMyboxDelete', { resourceId: resId });
-    }
-    files.splice(fileIdx, 1);
-    await window.callStudyApi('updatePostFiles', { postId, commentId, files });
-    await window.refreshPostsOnly();
-    renderFeed();
-    renderFeedOnly();
-    window.renderQuestionsOnly?.();
-    window.updateUnansweredBadge?.();
-    requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
+    await window.withScreenLoading('파일 삭제 중...', async () => {
+      if (resId) {
+        await window.callStudyApi('proxyMyboxDelete', { resourceId: resId });
+      }
+      files.splice(fileIdx, 1);
+      await window.callStudyApi('updatePostFiles', { postId, commentId, files });
+      window.updateScreenLoadingText?.('목록 새로고침 중...');
+      await window.refreshPostsOnly();
+      rerenderActivePostViews();
+    });
   } catch (err) {
     alert(err.message || '파일 삭제에 실패했습니다.');
   }
@@ -827,17 +1078,17 @@ function triggerAppendPostFiles(postId, slot = '') {
     const selected = Array.from(inp.files || []);
     if (!selected.length) return;
     try {
-      const staged = selected.map(f => ({ file: f, customName: f.name, slot }));
-      const newlyUploaded = await uploadStagedItemsToMybox(staged, '스터디', false);
-      const currentFiles = getTargetFilesArray(postId, '');
-      const merged = currentFiles.concat(newlyUploaded);
-      await window.callStudyApi('updatePostFiles', { postId, commentId: '', files: merged });
-      await window.refreshPostsOnly();
-      renderFeed();
-      renderFeedOnly();
-      window.renderQuestionsOnly?.();
-      window.updateUnansweredBadge?.();
-      requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
+      await window.withScreenLoading('파일 추가 업로드 중...', async () => {
+        const staged = selected.map(f => ({ file: f, customName: f.name, slot }));
+        const newlyUploaded = await uploadStagedItemsToMybox(staged, '스터디', false);
+        const currentFiles = getTargetFilesArray(postId, '');
+        const merged = currentFiles.concat(newlyUploaded);
+        window.updateScreenLoadingText?.('첨부 목록 저장 중...');
+        await window.callStudyApi('updatePostFiles', { postId, commentId: '', files: merged });
+        window.updateScreenLoadingText?.('목록 새로고침 중...');
+        await window.refreshPostsOnly();
+        rerenderActivePostViews();
+      });
     } catch (err) {
       alert(err.message || '파일 추가 업로드에 실패했습니다.');
     }
@@ -953,6 +1204,7 @@ async function handleAddComment(event, postId) {
     || document.getElementById(`cmtAnon_${key}`);
   const secretEl = formEl?.querySelector('input[data-cmt-role="secret"]')
     || document.getElementById(`cmtSecret_${key}`);
+  const submitBtn = formEl?.querySelector('button[type="submit"]');
   const text = String(inp?.value ?? '').trim();
   if (!text) return;
 
@@ -960,34 +1212,37 @@ async function handleAddComment(event, postId) {
   const isSecret = Boolean(secretEl?.checked);
   const staged = AppState.commentStagedFiles[postId] || [];
 
+  if (submitBtn) submitBtn.disabled = true;
+
   try {
-    const uploadedFiles = staged.length
-      ? await uploadStagedItemsToMybox(staged, '댓글첨부', isAnonymous)
-      : [];
+    await window.withScreenLoading('댓글 등록 중...', async () => {
+      const uploadedFiles = staged.length
+        ? await uploadStagedItemsToMybox(staged, '댓글첨부', isAnonymous)
+        : [];
 
-    await window.callStudyApi('addComment', {
-      postId,
-      text,
-      isAnonymous,
-      isSecret,
-      files: uploadedFiles
+      window.updateScreenLoadingText?.('댓글 등록 중...');
+      await window.callStudyApi('addComment', {
+        postId,
+        text,
+        isAnonymous,
+        isSecret,
+        files: uploadedFiles
+      });
+
+      if (inp) inp.value = '';
+      if (anonEl) anonEl.checked = false;
+      if (secretEl) secretEl.checked = false;
+      AppState.commentStagedFiles[postId] = [];
+      renderCommentStagedChip(postId);
+
+      window.updateScreenLoadingText?.('목록 새로고침 중...');
+      await window.refreshPostsOnly();
+      rerenderActivePostViews();
     });
-
-    if (inp) inp.value = '';
-    if (anonEl) anonEl.checked = false;
-    if (secretEl) secretEl.checked = false;
-    AppState.commentStagedFiles[postId] = [];
-    renderCommentStagedChip(postId);
-
-    await window.refreshPostsOnly();
-    renderFeed();
-    renderFeedOnly();
-    window.renderQuestionsOnly?.();
-    window.renderMyFeedback?.();
-    window.updateUnansweredBadge?.();
-    requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
   } catch (err) {
     alert(err.message || '댓글 등록에 실패했습니다.');
+  } finally {
+    if (submitBtn && submitBtn.isConnected) submitBtn.disabled = false;
   }
 }
 
@@ -1008,7 +1263,7 @@ function buildStandardPostCardHtml(post, options = {}) {
   const isEditingThisPost = String(AppState.editingPostId || '') === String(post.id);
 
   const catClass = category === '질문' ? 'question' : (category === '스터디' ? 'study' : '');
-  const { linkedSch, displayDate, displayRound, isAutoRound, savedRound } = resolvePostScheduleDisplay(post);
+  const { displayRound, isAutoRound, savedRound } = resolvePostScheduleDisplay(post);
   const roundTitleAttr = (isAutoRound && savedRound && savedRound !== displayRound)
     ? ` title="연결 일정 기준 자동 계산 (저장값: ${escapeHtml(savedRound)})"`
     : (isAutoRound ? ' title="연결 일정 기준 자동 계산됨"' : '');
@@ -1018,9 +1273,7 @@ function buildStandardPostCardHtml(post, options = {}) {
   const splitPill = post.memberSplit ? `<span class="pill split">멤버구분</span>` : '';
   const anonPill = post.isAnonymous ? `<span class="pill anon">익명</span>` : '';
 
-  const schBadgeHtml = (linkedSch || displayDate)
-    ? `<button type="button" class="schedule-link-badge" ${displayDate ? `onclick="selectCalendarDate('${escapeHtml(displayDate)}')"` : 'disabled'}>📅 ${escapeHtml(displayDate || '날짜 미지정')}${linkedSch?.title ? ` · ${escapeHtml(linkedSch.title)}` : ''}</button>`
-    : '';
+  const schBadgeHtml = renderPostScheduleBadgesHtml(post);
 
   const comments = Array.isArray(post.comments) ? post.comments : [];
   const commentsHtml = comments.map(c => {
