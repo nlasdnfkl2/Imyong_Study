@@ -464,7 +464,7 @@
       <div class="q-floating-grid">
         ${stats.map((s) => `
           <div class="q-pie-item">
-            <div class="q-pie-name">${decorateStudyRichText(s.member)}</div>
+            <div class="q-pie-name">${escapeForRichText(s.member)}</div>
             ${buildPieSvg(s.rateNum, s.color)}
             <div class="q-graffiti-pct">${s.rateText}%</div>
             <div class="q-pie-sub">${s.done}/${s.total}</div>
@@ -473,6 +473,7 @@
       </div>
     `;
   }
+
 
   function ensureTopBarPieButton() {
     if (document.getElementById('qTopbarPieBtn')) return;
