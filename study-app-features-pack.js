@@ -1,10 +1,11 @@
 /* ==========================================================================
-   study-app-features-pack.js (v9 - Full Integrated)
-   - 문제 인쇄 개편: 문제별 선택 체크박스 + 상단 일괄 인쇄 버튼 + 진짜 문제(제목/본문)만 깔끔하게 배치
-   - 미답변 본인 계정 인식: 임의 폴백 제거(미인식 시 ''), 폴백 상황에서는 미답변 필터 미작동(전체 표시)
-   - 개구리 파인더 이동 강화: 앱 탭/뷰 전환 훅 + 텍스트/속성 다중 매칭 + 내부 스크롤 컨테이너 지원
+   study-app-features-pack.js (v10 - Full Integrated)
+   - 인쇄 레이아웃: A4 가로 용지 1페이지 3문제(세로로 긴 3단 문제지) + 점선 테두리/구분선/필기선
+   - 개구리 파인더 제거 (본문/입력 중 '개구리' 실시간 초록 강조 효과는 유지)
+   - 선택 문제 인쇄 버튼: 필터 영역에서 제거 -> 상단 메뉴 모음 및 고정 상단 바에 배치
+   - 네오 브루탈리즘 스타일: 분류 버튼/필터 툴바/배지/상단 버튼/선택 체크박스 전체 적용
+   - 미답변 본인 계정 인식: 임의 폴백 제거(미인식 시 ''), 폴백 상황에서는 필터 미작동(전체 표시)
    - "글꼴 및 보기 설정": 글꼴 버튼(각 글꼴 적용 표시) + 글자/화면 배율 조정(슬라이더 + 숫자 입력)
-   - 입력 중 '개구리' 실시간 초록 이펙트 자동 강조 (textarea/input 미러 하이라이트)
    - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바 버튼 클릭 시 팝업 표시
    - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (헤더 드래그, 관성 미끄러짐, 화면 가장자리 충돌/반사)
    ========================================================================== */
@@ -213,7 +214,6 @@
     textScale: savedTextScale,
     viewScale: savedViewScale,
     fontPopupOpen: false,
-    frogFinderOpen: false,
     statusFilter: 'ALL',
     typeFilter: 'ALL',
     roundFilter: 'ALL',
@@ -233,7 +233,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     1. 스타일 주입
+     1. 스타일 주입 (네오 브루탈리즘 + 가로 A4 3단 점선 문제지)
      ------------------------------------------------------------------------ */
   function injectFeatureStyles() {
     if (document.getElementById('studyFeaturesPackStyle')) return;
@@ -252,89 +252,190 @@
         font-family: inherit;
         outline: none;
       }
+
+      /* 상단 고정 바 보강 */
+      .q-pack-sticky-topbar {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 9980 !important;
+      }
+      .q-topbar-print-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: nowrap;
+      }
+      .q-sticky-fixed-bar {
+        display: none;
+        position: fixed;
+        top: 10px;
+        right: 12px;
+        z-index: 9995;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        background: #fffdf5;
+        border: 2.5px solid #111827;
+        box-shadow: 4px 4px 0 #111827;
+      }
+      .q-sticky-fixed-bar.is-visible {
+        display: inline-flex;
+      }
+
+      /* 네오 브루탈리즘 필터 툴바 */
       .q-feature-toolbar {
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 9px;
         padding: 12px;
-        margin-bottom: 12px;
-        background: #ffffff;
-        border: 2px solid #111827;
-        box-shadow: 3px 3px 0 #111827;
+        margin-bottom: 14px;
+        background: #fffdf5;
+        border: 3px solid #111827;
+        border-radius: 0;
+        box-shadow: 5px 5px 0 #111827;
       }
       .q-filter-row {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 7px;
         align-items: center;
       }
+      .q-filter-tag {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 48px;
+        padding: 4px 7px;
+        font-size: 0.7rem;
+        font-weight: 900;
+        letter-spacing: 0.02em;
+        color: #ffffff;
+        background: #111827;
+        border: 2px solid #111827;
+        border-radius: 0;
+        user-select: none;
+      }
+
+      /* 네오 브루탈리즘 공통 버튼 */
       .q-pack-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         padding: 5px 10px;
         font-size: 0.76rem;
-        font-weight: 800;
+        font-weight: 900;
         line-height: 1.2;
+        letter-spacing: -0.01em;
         color: #111827;
-        background: #f3f4f6;
-        border: 1.5px solid #111827;
-        border-radius: 6px;
+        background: #ffffff;
+        border: 2px solid #111827;
+        border-radius: 0;
+        box-shadow: 2.5px 2.5px 0 #111827;
         cursor: pointer;
         user-select: none;
-        transition: background-color 0.12s ease, transform 0.12s ease;
+        white-space: nowrap;
+        transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
       }
-      .q-pack-btn:hover {
-        background: #e5e7eb;
+      .q-pack-btn:hover:not(:disabled) {
+        background: #fef9c3;
+        transform: translate(-1px, -1px);
+        box-shadow: 3.5px 3.5px 0 #111827;
+      }
+      .q-pack-btn:active:not(:disabled) {
+        transform: translate(2px, 2px);
+        box-shadow: 0 0 0 #111827;
       }
       .q-pack-btn.is-active {
-        background: #16a34a;
-        color: #ffffff;
-        box-shadow: 2px 2px 0 #111827;
+        background: #22c55e;
+        color: #052e16;
+        box-shadow: 3px 3px 0 #111827;
+        transform: translate(-0.5px, -0.5px);
       }
       .q-pack-btn.is-active-alt {
         background: #facc15;
         color: #111827;
-        box-shadow: 2px 2px 0 #111827;
+        box-shadow: 3px 3px 0 #111827;
+        transform: translate(-0.5px, -0.5px);
       }
+
+      /* 분류 버튼 강조 변형 (네오 브루탈리즘) */
+      .q-pack-btn.q-cat-btn {
+        background: #ffffff;
+        border-width: 2.5px;
+        box-shadow: 3px 3px 0 #111827;
+      }
+      .q-pack-btn.q-cat-btn:hover:not(:disabled) {
+        background: #e0f2fe;
+        transform: translate(-1px, -1px);
+        box-shadow: 4px 4px 0 #111827;
+      }
+      .q-pack-btn.q-cat-btn.is-active-alt {
+        background: #facc15;
+        color: #111827;
+        box-shadow: 3px 3px 0 #111827;
+      }
+      .q-pack-btn.q-cat-btn.is-active-round {
+        background: #7dd3fc;
+        color: #0f172a;
+        box-shadow: 3px 3px 0 #111827;
+      }
+
       .q-pack-btn.is-print-primary {
         background: #111827;
-        color: #ffffff;
-        box-shadow: 2px 2px 0 #22c55e;
+        color: #fef08a;
+        border: 2px solid #111827;
+        box-shadow: 3px 3px 0 #22c55e;
+      }
+      .q-pack-btn.is-print-primary:hover:not(:disabled) {
+        background: #1f2937;
+        color: #fde047;
+        box-shadow: 4px 4px 0 #22c55e;
       }
       .q-pack-btn:disabled {
         opacity: 0.45;
         cursor: not-allowed;
         box-shadow: none;
+        transform: none;
       }
+
       .q-pack-search {
         flex: 1 1 170px;
         min-width: 140px;
         padding: 5px 10px;
         font-size: 0.78rem;
-        font-weight: 700;
+        font-weight: 800;
         color: #111827;
         background: #ffffff;
-        border: 1.5px solid #111827;
-        border-radius: 6px;
+        border: 2.5px solid #111827;
+        border-radius: 0;
+        box-shadow: 2.5px 2.5px 0 #111827;
+      }
+      .q-pack-search:focus {
+        background: #fefce8;
+        box-shadow: 3.5px 3.5px 0 #111827;
       }
       .q-pack-search::-webkit-search-cancel-button {
         -webkit-appearance: none;
         appearance: none;
       }
+
       .q-print-select-label {
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        padding: 4px 8px;
-        font-size: 0.75rem;
-        font-weight: 800;
+        gap: 6px;
+        padding: 4px 9px;
+        font-size: 0.74rem;
+        font-weight: 900;
         color: #111827;
-        background: #fef9c3;
-        border: 1.5px solid #111827;
-        border-radius: 6px;
+        background: #fef08a;
+        border: 2px solid #111827;
+        border-radius: 0;
+        box-shadow: 2.5px 2.5px 0 #111827;
         cursor: pointer;
         user-select: none;
+      }
+      .q-print-select-label:hover {
+        background: #fde047;
       }
       .q-print-select-label input[type="checkbox"] {
         width: 14px;
@@ -343,17 +444,19 @@
         accent-color: #111827;
         cursor: pointer;
       }
+
       .q-type-badge {
         display: inline-flex;
         align-items: center;
         padding: 2px 7px;
         margin-right: 6px;
-        font-size: 0.72rem;
+        font-size: 0.71rem;
         font-weight: 900;
-        border: 1.5px solid #111827;
-        background: #e0f2fe;
+        border: 2px solid #111827;
+        border-radius: 0;
+        box-shadow: 2px 2px 0 #111827;
+        background: #bae6fd;
         color: #0f172a;
-        border-radius: 4px;
         vertical-align: middle;
       }
       .teacher-name-bold {
@@ -385,12 +488,7 @@
         100% { background-position: 100% 50%; }
       }
 
-      .frog-jump-highlight {
-        outline: 4px solid #22c55e !important;
-        box-shadow: 0 0 24px rgba(34, 197, 94, 0.95) !important;
-        transition: box-shadow 0.25s ease, outline-color 0.25s ease;
-      }
-
+      /* 입력 중 '개구리' 실시간 강조 미러 */
       .frog-input-wrap {
         position: relative;
         display: block;
@@ -421,6 +519,7 @@
         background-color: transparent !important;
       }
 
+      /* 글꼴 및 보기 설정 모달 */
       .q-pack-modal-backdrop {
         display: none;
         position: fixed;
@@ -438,11 +537,11 @@
         width: min(580px, 100%);
         max-height: 85vh;
         overflow: auto;
-        background: #ffffff;
+        background: #fffdf5;
         color: #111827;
         border: 3px solid #111827;
         box-shadow: 8px 8px 0 #111827;
-        border-radius: 10px;
+        border-radius: 0;
         padding: 16px;
       }
 
@@ -452,9 +551,10 @@
         gap: 10px;
         margin: 12px 0;
         padding: 12px;
-        background: #f8fafc;
-        border: 2px solid #111827;
-        border-radius: 8px;
+        background: #ffffff;
+        border: 2.5px solid #111827;
+        border-radius: 0;
+        box-shadow: 3px 3px 0 #111827;
       }
       .q-scale-row {
         display: flex;
@@ -473,9 +573,9 @@
         -webkit-appearance: none;
         appearance: none;
         height: 8px;
-        border-radius: 999px;
-        background: #cbd5e1;
-        border: 1.5px solid #111827;
+        border-radius: 0;
+        background: #e2e8f0;
+        border: 2px solid #111827;
         cursor: pointer;
       }
       .q-scale-slider::-webkit-slider-thumb {
@@ -483,16 +583,16 @@
         appearance: none;
         width: 18px;
         height: 18px;
-        border-radius: 50%;
-        background: #16a34a;
+        border-radius: 0;
+        background: #22c55e;
         border: 2px solid #111827;
         cursor: pointer;
       }
       .q-scale-slider::-moz-range-thumb {
         width: 18px;
         height: 18px;
-        border-radius: 50%;
-        background: #16a34a;
+        border-radius: 0;
+        background: #22c55e;
         border: 2px solid #111827;
         cursor: pointer;
       }
@@ -500,24 +600,24 @@
         width: 68px;
         padding: 4px 6px;
         font-size: 0.82rem;
-        font-weight: 800;
+        font-weight: 900;
         text-align: right;
         color: #111827;
         background: #ffffff;
-        border: 1.5px solid #111827;
-        border-radius: 6px;
+        border: 2px solid #111827;
+        border-radius: 0;
       }
 
       .q-font-group-title {
         font-size: 0.74rem;
         font-weight: 900;
-        color: #475569;
-        margin: 10px 0 6px;
+        color: #111827;
+        margin: 12px 0 6px;
       }
       .q-font-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-        gap: 6px;
+        gap: 7px;
       }
       .q-font-choice {
         display: flex;
@@ -526,35 +626,21 @@
         gap: 2px;
         padding: 8px 10px;
         text-align: left;
-        background: #f8fafc;
-        border: 1.5px solid #111827;
-        border-radius: 6px;
+        background: #ffffff;
+        border: 2px solid #111827;
+        border-radius: 0;
+        box-shadow: 2.5px 2.5px 0 #111827;
         cursor: pointer;
+        transition: transform 0.1s ease, box-shadow 0.1s ease;
+      }
+      .q-font-choice:hover {
+        transform: translate(-1px, -1px);
+        box-shadow: 3.5px 3.5px 0 #111827;
       }
       .q-font-choice.is-selected {
-        background: #dcfce7;
-        border-width: 2px;
-        box-shadow: 2px 2px 0 #111827;
-      }
-      .q-frog-list {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        margin-top: 10px;
-      }
-      .q-frog-hit {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        text-align: left;
-        padding: 10px;
-        background: #f0fdf4;
-        border: 2px solid #14532d;
-        border-radius: 8px;
-        cursor: pointer;
-      }
-      .q-frog-hit:hover {
-        background: #dcfce7;
+        background: #bbf7d0;
+        border-width: 2.5px;
+        box-shadow: 3px 3px 0 #111827;
       }
 
       .q-topbar-pie-btn {
@@ -571,7 +657,7 @@
         color: #f8fafc;
         border: 3px solid #111827;
         box-shadow: 6px 6px 0 #22c55e, 10px 10px 0 #111827;
-        border-radius: 12px;
+        border-radius: 0;
         padding: 12px;
         touch-action: none;
         will-change: left, top, transform;
@@ -611,7 +697,7 @@
       .q-pie-item {
         background: rgba(255, 255, 255, 0.06);
         border: 1.5px solid rgba(255, 255, 255, 0.16);
-        border-radius: 8px;
+        border-radius: 0;
         padding: 8px 6px;
         display: flex;
         flex-direction: column;
@@ -646,48 +732,104 @@
         }
       }
 
-      /* 일괄 문제 인쇄 전용 컨테이너 */
+      /* 일괄 문제 인쇄 전용 컨테이너: 가로 용지 + 세로로 긴 3단 점선 문제지 */
       #qBatchPrintContainer {
         display: none;
       }
+      .q-print-page {
+        width: 100%;
+        height: 191mm;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4.5mm;
+        page-break-after: always;
+        break-after: page;
+        overflow: hidden;
+        background: #ffffff;
+      }
+      .q-print-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
       .q-batch-print-item {
-        padding: 14px 0;
-        border-bottom: 1.5px solid #111827;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 4mm 4.5mm;
+        border: 1.4pt dashed #111827;
+        background: #ffffff;
+        color: #111827;
+        overflow: hidden;
         page-break-inside: avoid;
         break-inside: avoid;
       }
-      .q-batch-print-item:last-child {
-        border-bottom: none;
+      .q-batch-print-empty {
+        visibility: hidden;
+      }
+      .q-batch-print-head {
+        padding-bottom: 2.8mm;
+        margin-bottom: 3mm;
+        border-bottom: 1.1pt dashed #334155;
       }
       .q-batch-print-meta {
-        font-size: 0.78rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 4px;
+        font-size: 7.4pt;
         font-weight: 800;
         color: #334155;
-        margin-bottom: 4px;
+        margin-bottom: 1.8mm;
       }
       .q-batch-print-title {
-        font-size: 1.12rem;
+        font-size: 10.2pt;
         font-weight: 900;
+        line-height: 1.35;
         color: #111827;
-        margin: 0 0 8px;
+        margin: 0;
+        word-break: keep-all;
+        overflow-wrap: break-word;
       }
       .q-batch-print-body {
-        font-size: 0.96rem;
-        line-height: 1.65;
+        flex: 0 0 auto;
+        font-size: 9pt;
+        line-height: 1.5;
         color: #111827;
         white-space: pre-line;
+        word-break: keep-all;
+        overflow-wrap: break-word;
+      }
+      .q-batch-print-memo {
+        flex: 1 1 auto;
+        min-height: 14mm;
+        margin-top: 3.5mm;
+        padding-top: 1.5mm;
+        border-top: 1pt dashed #64748b;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .q-batch-print-memo-line {
+        flex: 0 0 7.5mm;
+        border-bottom: 0.75pt dashed #94a3b8;
       }
 
       @media print {
+        body.q-printing-batch-questions {
+          zoom: 1 !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #ffffff !important;
+        }
         body.q-printing-batch-questions > *:not(#qBatchPrintContainer) {
           display: none !important;
         }
         body.q-printing-batch-questions #qBatchPrintContainer {
           display: block !important;
-          width: 100%;
-          padding: 0;
-          margin: 0;
-          background: #ffffff;
+          width: 100% !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #ffffff !important;
         }
       }
     `;
@@ -728,11 +870,13 @@
 
     const zoomVal = (viewScale / 100).toFixed(2);
     scaleStyle.textContent = `
-      html {
-        font-size: ${textScale}% !important;
-      }
-      body {
-        zoom: ${zoomVal};
+      @media screen {
+        html {
+          font-size: ${textScale}% !important;
+        }
+        body {
+          zoom: ${zoomVal};
+        }
       }
     `;
 
@@ -800,8 +944,8 @@
     backdrop.className = 'q-pack-modal-backdrop q-pack-reset';
     backdrop.innerHTML = `
       <div class="q-pack-modal-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2px solid #111827;">
-          <strong style="font-size:1rem;">글꼴 및 보기 설정</strong>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2.5px solid #111827;">
+          <strong style="font-size:1rem; font-weight:900;">글꼴 및 보기 설정</strong>
           <button type="button" class="q-pack-btn is-active-alt" onclick="window.closeFontPackModal()">닫기</button>
         </div>
         <div id="qFontPackModalBody"></div>
@@ -829,7 +973,7 @@
           <input id="qTextScaleNumber" class="q-scale-number" type="number" min="70" max="160" step="1"
             value="${FeatureState.textScale}"
             onchange="window.setDisplayScale('text', this.value)">
-          <span style="font-size:0.78rem; font-weight:800;">%</span>
+          <span style="font-size:0.78rem; font-weight:900;">%</span>
         </div>
         <div class="q-scale-row">
           <span class="q-scale-label">화면 배율</span>
@@ -839,7 +983,7 @@
           <input id="qViewScaleNumber" class="q-scale-number" type="number" min="70" max="150" step="1"
             value="${FeatureState.viewScale}"
             onchange="window.setDisplayScale('view', this.value)">
-          <span style="font-size:0.78rem; font-weight:800;">%</span>
+          <span style="font-size:0.78rem; font-weight:900;">%</span>
         </div>
         <div style="display:flex; justify-content:flex-end;">
           <button type="button" class="q-pack-btn" onclick="window.resetDisplayScales()">배율 100% 초기화</button>
@@ -881,320 +1025,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     1-C. 개구리 파인더 (전체 조회 + 뷰 전환 + 다중 매칭 + 접힘 해제 + 스크롤)
-     ------------------------------------------------------------------------ */
-  function collectFrogHits() {
-    const hits = [];
-    const seen = new Set();
-
-    const posts = Array.isArray(window.AppState?.posts) ? window.AppState.posts : [];
-    posts.forEach((post) => {
-      const postId = String(post.id || '');
-      const title = String(post.title || '');
-      const content = String(post.content || '');
-      if (title.includes('개구리') || content.includes('개구리')) {
-        const key = `post:${postId}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          hits.push({
-            kind: '질문/게시글',
-            postId,
-            member: '',
-            title: title || '(제목 없음)',
-            snippet: (title.includes('개구리') ? title : content).slice(0, 140)
-          });
-        }
-      }
-
-      if (typeof window.parseQuestionAnswersAndFeedback === 'function') {
-        const parsed = window.parseQuestionAnswersAndFeedback(post);
-        const answersByMember = parsed.answersByMember || {};
-        Object.keys(answersByMember).forEach((member) => {
-          const text = String(answersByMember[member]?.text || '');
-          if (text.includes('개구리')) {
-            const key = `ans:${postId}:${member}`;
-            if (!seen.has(key)) {
-              seen.add(key);
-              hits.push({
-                kind: `답변 (${member})`,
-                postId,
-                member,
-                title: title || '(질문)',
-                snippet: text.slice(0, 140)
-              });
-            }
-          }
-        });
-      }
-    });
-
-    document.querySelectorAll('.post-card[data-post-card-id]').forEach((card) => {
-      const postId = String(card.dataset.postCardId || '');
-      const text = card.textContent || '';
-      if (!text.includes('개구리')) return;
-      const key = `post:${postId}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        const titleEl = card.querySelector('.post-title');
-        hits.push({
-          kind: '화면 항목',
-          postId,
-          member: '',
-          title: (titleEl?.textContent || '').trim() || '(항목)',
-          snippet: text.trim().slice(0, 140)
-        });
-      }
-    });
-
-    return hits;
-  }
-
-  function expandCollapsedAncestors(el) {
-    let curr = el;
-    while (curr && curr !== document.body) {
-      if (curr.tagName === 'DETAILS' && !curr.open) {
-        curr.open = true;
-      }
-      if (curr.classList?.contains('is-collapsed')) {
-        curr.classList.remove('is-collapsed');
-      }
-      if (curr.hidden) {
-        curr.hidden = false;
-      }
-      if (curr.style && curr.style.display === 'none') {
-        curr.style.display = '';
-      }
-      curr = curr.parentElement;
-    }
-  }
-
-  function findPostCardElement(postId) {
-    const id = String(postId || '').trim();
-    if (!id) return null;
-
-    const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '\\"');
-    const selectors = [
-      `article.post-card[data-post-card-id="${esc}"]`,
-      `[data-post-card-id="${esc}"]`,
-      `[data-post-id="${esc}"]`,
-      `[data-id="${esc}"]`,
-      `#post-${esc}`
-    ];
-    for (const sel of selectors) {
-      const el = document.querySelector(sel);
-      if (el) return el;
-    }
-
-    const post = (window.AppState?.posts || []).find((p) => String(p.id) === id);
-    if (post) {
-      const titleNeedle = String(post.title || '').trim().slice(0, 30);
-      const cards = Array.from(document.querySelectorAll('article.post-card, .post-card, [data-post-card-id], [data-post-id]'));
-      if (titleNeedle) {
-        const matched = cards.find((c) => (c.textContent || '').includes(titleNeedle));
-        if (matched) return matched;
-      }
-    }
-    return null;
-  }
-
-  function ensureQuestionsTabVisible() {
-    const hookNames = ['showQuestionsView', 'openQuestionsTab', 'switchMainTab', 'switchTab', 'setActiveTab'];
-    for (const fnName of hookNames) {
-      if (typeof window[fnName] === 'function') {
-        try {
-          window[fnName]('questions');
-        } catch (_) {}
-      }
-    }
-
-    const listEl = document.getElementById('questionsOnlyList');
-    if (listEl && listEl.offsetParent !== null) return;
-
-    const tabCandidates = Array.from(document.querySelectorAll('button, [role="tab"], a'));
-    const qTab = tabCandidates.find((el) => {
-      const txt = (el.textContent || '').trim();
-      return /질문/.test(txt) && el.closest('nav, .tabs, .tab-bar, .sub-tabs, header, .topbar');
-    });
-    if (qTab) qTab.click();
-  }
-
-  function expandMemberAnswerSection(card, member) {
-    expandCollapsedAncestors(card);
-
-    const toggleSelectors = [
-      '[aria-expanded="false"]',
-      '.q-toggle-btn',
-      '.answer-toggle',
-      '.accordion-trigger',
-      'summary'
-    ];
-    card.querySelectorAll(toggleSelectors.join(',')).forEach((btn) => {
-      const scopeText = btn.closest('[data-member], .q-member-block, details, .post-card')?.textContent || '';
-      if (!member || scopeText.includes(member) || (btn.textContent || '').includes('개구리')) {
-        if (btn.tagName === 'SUMMARY') {
-          const d = btn.closest('details');
-          if (d) d.open = true;
-        } else if (btn.getAttribute('aria-expanded') === 'false') {
-          btn.click();
-        }
-      }
-    });
-
-    card.querySelectorAll('*').forEach((el) => {
-      if (el === card) return;
-      const cls = String(el.className || '');
-      if (/(collapsed|is-closed|is-hidden|folded|accordion-collapse)/i.test(cls)) {
-        el.classList.remove('collapsed', 'is-collapsed', 'is-closed', 'is-hidden', 'folded', 'show');
-        if (/accordion-collapse/i.test(cls)) el.classList.add('show');
-      }
-      if (el.style && (el.style.display === 'none' || el.style.maxHeight === '0px')) {
-        if (!member || (el.textContent || '').includes(member) || (el.textContent || '').includes('개구리')) {
-          el.style.display = '';
-          el.style.maxHeight = 'none';
-        }
-      }
-    });
-  }
-
-  function scrollElementIntoViewAnywhere(target) {
-    if (!target) return;
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-    let parent = target.parentElement;
-    while (parent && parent !== document.body && parent !== document.documentElement) {
-      const cs = window.getComputedStyle(parent);
-      const canScrollY = /(auto|scroll|overlay)/.test(cs.overflowY) && parent.scrollHeight > parent.clientHeight;
-      if (canScrollY) {
-        const pRect = parent.getBoundingClientRect();
-        const tRect = target.getBoundingClientRect();
-        const offset = tRect.top - pRect.top - (pRect.height / 2) + (tRect.height / 2);
-        parent.scrollBy({ top: offset, behavior: 'smooth' });
-      }
-      parent = parent.parentElement;
-    }
-  }
-
-  function jumpToFrogHit(postId, member) {
-    window.closeFrogFinderModal();
-    ensureQuestionsTabVisible();
-
-    const needsReset =
-      FeatureState.statusFilter !== 'ALL' ||
-      FeatureState.typeFilter !== 'ALL' ||
-      FeatureState.roundFilter !== 'ALL' ||
-      Boolean(FeatureState.searchQuery);
-
-    if (needsReset) {
-      FeatureState.statusFilter = 'ALL';
-      FeatureState.typeFilter = 'ALL';
-      FeatureState.roundFilter = 'ALL';
-      FeatureState.searchQuery = '';
-      window.renderQuestionsOnly?.();
-    }
-
-    let attempts = 0;
-    const maxAttempts = 16;
-
-    const tryScroll = () => {
-      attempts += 1;
-      const card = findPostCardElement(postId);
-
-      if (!card) {
-        if (attempts === 2) ensureQuestionsTabVisible();
-        if (attempts < maxAttempts) {
-          requestAnimationFrame(() => setTimeout(tryScroll, 90));
-        }
-        return;
-      }
-
-      card.style.display = '';
-      expandMemberAnswerSection(card, member);
-
-      let target = card;
-      if (member) {
-        const answerEls = Array.from(
-          card.querySelectorAll('.q-member-answer, .q-member-answer-text, [data-member], .q-member-block, details')
-        );
-        const matched = answerEls.find(
-          (el) => (el.textContent || '').includes(member) && (el.textContent || '').includes('개구리')
-        );
-        if (matched) {
-          target = matched;
-          expandCollapsedAncestors(target);
-        }
-      }
-
-      scrollElementIntoViewAnywhere(target);
-      target.classList.remove('frog-jump-highlight');
-      void target.offsetWidth;
-      target.classList.add('frog-jump-highlight');
-      setTimeout(() => target.classList.remove('frog-jump-highlight'), 2400);
-    };
-
-    requestAnimationFrame(() => setTimeout(tryScroll, 60));
-  }
-
-  window.jumpToFrogHit = jumpToFrogHit;
-
-  function ensureFrogFinderModal() {
-    let backdrop = document.getElementById('qFrogFinderBackdrop');
-    if (backdrop) return backdrop;
-
-    backdrop = document.createElement('div');
-    backdrop.id = 'qFrogFinderBackdrop';
-    backdrop.className = 'q-pack-modal-backdrop q-pack-reset';
-    backdrop.innerHTML = `
-      <div class="q-pack-modal-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2px solid #14532d;">
-          <strong style="font-size:1rem; color:#14532d;">🐸 개구리 파인더</strong>
-          <button type="button" class="q-pack-btn is-active-alt" onclick="window.closeFrogFinderModal()">닫기</button>
-        </div>
-        <div id="qFrogFinderBody"></div>
-      </div>
-    `;
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) window.closeFrogFinderModal();
-    });
-    document.body.appendChild(backdrop);
-    return backdrop;
-  }
-
-  window.openFrogFinderModal = function openFrogFinderModal() {
-    FeatureState.frogFinderOpen = true;
-    const backdrop = ensureFrogFinderModal();
-    const bodyEl = document.getElementById('qFrogFinderBody');
-    const hits = collectFrogHits();
-
-    if (bodyEl) {
-      if (!hits.length) {
-        bodyEl.innerHTML = `<div style="padding:18px 0; text-align:center; font-weight:800; color:#475569;">개구리가 포함된 문장이나 답변이 아직 없습니다.</div>`;
-      } else {
-        bodyEl.innerHTML = `
-          <div style="margin-top:8px; font-size:0.78rem; font-weight:800; color:#15803d;">총 ${hits.length}건 발견 (클릭하면 접힌 답변도 자동으로 펼쳐 이동합니다)</div>
-          <div class="q-frog-list">
-            ${hits.map((h) => `
-              <button type="button" class="q-frog-hit"
-                onclick="window.jumpToFrogHit('${escapeForRichText(h.postId)}', '${escapeForRichText(h.member)}')">
-                <div style="font-size:0.72rem; font-weight:900; color:#166534;">[${escapeForRichText(h.kind)}] ${escapeForRichText(h.title)}</div>
-                <div style="font-size:0.82rem; line-height:1.45; color:#111827;">${decorateStudyRichText(h.snippet)}</div>
-              </button>
-            `).join('')}
-          </div>
-        `;
-      }
-    }
-
-    backdrop.classList.add('is-open');
-  };
-
-  window.closeFrogFinderModal = function closeFrogFinderModal() {
-    FeatureState.frogFinderOpen = false;
-    const backdrop = document.getElementById('qFrogFinderBackdrop');
-    if (backdrop) backdrop.classList.remove('is-open');
-  };
-
-  /* ------------------------------------------------------------------------
-     1-D. 입력 중 '개구리' 실시간 초록 이펙트 강조 (textarea / input)
+     1-C. 입력 중 '개구리' 실시간 초록 이펙트 강조 (textarea / input)
      ------------------------------------------------------------------------ */
   function syncFrogLiveBackdrop(el, backdrop) {
     const cs = window.getComputedStyle(el);
@@ -1566,13 +1397,99 @@
   });
 
   /* ------------------------------------------------------------------------
-     4-C. 상단 바 버튼 (글꼴 및 보기 설정 / 개구리 파인더 / 모바일 달성도)
+     4-C. 상단 바 및 고정 상단 바 (선택 문제 인쇄 / 글꼴 및 보기 설정 / 모바일 달성도)
      ------------------------------------------------------------------------ */
+  function ensureStickyFixedBar() {
+    let bar = document.getElementById('qStickyFixedPrintBar');
+    if (bar) return bar;
+
+    bar = document.createElement('div');
+    bar.id = 'qStickyFixedPrintBar';
+    bar.className = 'q-sticky-fixed-bar q-pack-reset';
+    bar.innerHTML = `
+      <button type="button" id="qStickyPrintBtn" class="q-pack-btn is-print-primary" disabled
+        onclick="window.printSelectedQuestions()">선택 문제 인쇄</button>
+      <button type="button" id="qStickyClearBtn" class="q-pack-btn" style="display:none;"
+        onclick="window.clearQuestionPrintSelection()">해제</button>
+      <button type="button" id="qStickyFontBtn" class="q-pack-btn"
+        onclick="window.openFontPackModal()">글꼴 및 보기 설정</button>
+    `;
+    document.body.appendChild(bar);
+    return bar;
+  }
+
+  function updateStickyPrintBarVisibility() {
+    const fixedBar = document.getElementById('qStickyFixedPrintBar');
+    if (!fixedBar) return;
+
+    const topBtn = document.getElementById('qTopbarPrintBtn');
+    if (!topBtn || !topBtn.isConnected) {
+      fixedBar.classList.add('is-visible');
+      return;
+    }
+
+    const rect = topBtn.getBoundingClientRect();
+    const isOffscreen = rect.width === 0 || rect.height === 0 || rect.bottom < 4 || rect.top > window.innerHeight;
+    fixedBar.classList.toggle('is-visible', isOffscreen);
+  }
+
   function ensureTopBarButtons() {
+    ensureStickyFixedBar();
+
+    const stickyHost = document.querySelector('header, .topbar, .app-header');
+    if (stickyHost && !stickyHost.dataset.qStickyChecked) {
+      stickyHost.dataset.qStickyChecked = '1';
+      const cs = window.getComputedStyle(stickyHost);
+      if (cs.position === 'static' || cs.position === 'relative') {
+        stickyHost.classList.add('q-pack-sticky-topbar');
+        if (!cs.backgroundColor || cs.backgroundColor === 'rgba(0, 0, 0, 0)' || cs.backgroundColor === 'transparent') {
+          stickyHost.style.backgroundColor = '#ffffff';
+        }
+      }
+    }
+
     const topBar = document.querySelector(
-      'header .row-actions, .topbar .row-actions, .app-header .row-actions, header, .topbar'
+      'header .row-actions, .topbar .row-actions, .app-header .row-actions, header, .topbar, .app-header'
     );
-    if (!topBar) return;
+    if (!topBar) {
+      updateStickyPrintBarVisibility();
+      return;
+    }
+
+    if (!document.getElementById('qTopbarPrintGroup')) {
+      const group = document.createElement('div');
+      group.id = 'qTopbarPrintGroup';
+      group.className = 'q-topbar-print-group q-pack-reset';
+
+      const printBtn = document.createElement('button');
+      printBtn.type = 'button';
+      printBtn.id = 'qTopbarPrintBtn';
+      printBtn.className = 'q-pack-btn is-print-primary';
+      printBtn.textContent = '선택 문제 인쇄';
+      printBtn.disabled = true;
+      printBtn.onclick = () => window.printSelectedQuestions();
+
+      const selectAllBtn = document.createElement('button');
+      selectAllBtn.type = 'button';
+      selectAllBtn.id = 'qTopbarSelectAllBtn';
+      selectAllBtn.className = 'q-pack-btn';
+      selectAllBtn.textContent = '전체 선택';
+      selectAllBtn.style.display = 'none';
+      selectAllBtn.onclick = () => window.selectAllVisibleQuestionsForPrint();
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.id = 'qTopbarClearBtn';
+      clearBtn.className = 'q-pack-btn';
+      clearBtn.textContent = '해제';
+      clearBtn.style.display = 'none';
+      clearBtn.onclick = () => window.clearQuestionPrintSelection();
+
+      group.appendChild(printBtn);
+      group.appendChild(selectAllBtn);
+      group.appendChild(clearBtn);
+      topBar.appendChild(group);
+    }
 
     if (!document.getElementById('qTopbarFontBtn')) {
       const fontBtn = document.createElement('button');
@@ -1584,16 +1501,6 @@
       topBar.appendChild(fontBtn);
     }
 
-    if (!document.getElementById('qTopbarFrogBtn')) {
-      const frogBtn = document.createElement('button');
-      frogBtn.type = 'button';
-      frogBtn.id = 'qTopbarFrogBtn';
-      frogBtn.className = 'q-pack-btn is-active';
-      frogBtn.textContent = '🐸 개구리 파인더';
-      frogBtn.onclick = () => window.openFrogFinderModal();
-      topBar.appendChild(frogBtn);
-    }
-
     if (!document.getElementById('qTopbarPieBtn')) {
       const pieBtn = document.createElement('button');
       pieBtn.type = 'button';
@@ -1603,7 +1510,13 @@
       pieBtn.onclick = () => window.openMobilePiePopup();
       topBar.appendChild(pieBtn);
     }
+
+    updateBatchPrintButtons();
+    updateStickyPrintBarVisibility();
   }
+
+  window.addEventListener('scroll', updateStickyPrintBarVisibility, { passive: true });
+  window.addEventListener('resize', updateStickyPrintBarVisibility);
 
   function ensureMobilePiePopup() {
     let backdrop = document.getElementById('qMobilePieBackdrop');
@@ -1691,7 +1604,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     5. 질문 분류 툴바(버튼형 + 일괄 인쇄 버튼) & 필터링
+     5. 질문 분류 툴바(순수 필터 + 네오 브루탈리즘 버튼) & 필터링
      ------------------------------------------------------------------------ */
   function getQuestionRoundLabel(q) {
     if (typeof window.resolveQuestionComputedRound === 'function') {
@@ -1725,13 +1638,30 @@
     });
   }
 
-  function updateBatchPrintToolbarButton() {
-    const printBtn = document.getElementById('qBatchPrintBtn');
+  function updateBatchPrintButtons() {
     const count = FeatureState.selectedPrintIds.size;
-    if (printBtn) {
-      printBtn.textContent = count > 0 ? `선택 문제 인쇄 (${count})` : '선택 문제 인쇄';
-      printBtn.disabled = count === 0;
+    const label = count > 0 ? `선택 문제 인쇄 (${count})` : '선택 문제 인쇄';
+    const hasQuestionsList = Boolean(document.getElementById('questionsOnlyList'));
+
+    const topBtn = document.getElementById('qTopbarPrintBtn');
+    const stickyBtn = document.getElementById('qStickyPrintBtn');
+    const topSelectAllBtn = document.getElementById('qTopbarSelectAllBtn');
+    const topClearBtn = document.getElementById('qTopbarClearBtn');
+    const stickyClearBtn = document.getElementById('qStickyClearBtn');
+
+    [topBtn, stickyBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.textContent = label;
+      btn.disabled = count === 0;
+    });
+
+    if (topSelectAllBtn) {
+      topSelectAllBtn.style.display = hasQuestionsList ? 'inline-flex' : 'none';
     }
+    [topClearBtn, stickyClearBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.style.display = count > 0 ? 'inline-flex' : 'none';
+    });
   }
 
   window.toggleQuestionPrintSelection = function toggleQuestionPrintSelection(postId, checked) {
@@ -1742,7 +1672,7 @@
     } else {
       FeatureState.selectedPrintIds.delete(id);
     }
-    updateBatchPrintToolbarButton();
+    updateBatchPrintButtons();
   };
 
   window.selectAllVisibleQuestionsForPrint = function selectAllVisibleQuestionsForPrint() {
@@ -1756,7 +1686,7 @@
       const chk = card.querySelector('.js-q-print-chk');
       if (chk) chk.checked = true;
     });
-    updateBatchPrintToolbarButton();
+    updateBatchPrintButtons();
   };
 
   window.clearQuestionPrintSelection = function clearQuestionPrintSelection() {
@@ -1764,7 +1694,7 @@
     document.querySelectorAll('.js-q-print-chk').forEach((chk) => {
       chk.checked = false;
     });
-    updateBatchPrintToolbarButton();
+    updateBatchPrintButtons();
   };
 
   function ensureQuestionToolbar(listEl, allQuestions) {
@@ -1777,6 +1707,13 @@
       toolbar.className = 'q-feature-toolbar q-pack-reset';
       listEl.parentNode.insertBefore(toolbar, listEl);
     }
+
+    const prevSearch = document.activeElement?.classList?.contains('q-pack-search')
+      ? {
+          start: document.activeElement.selectionStart,
+          end: document.activeElement.selectionEnd
+        }
+      : null;
 
     const rounds = Array.from(new Set(
       allQuestions.map(getQuestionRoundLabel).filter(Boolean)
@@ -1800,55 +1737,56 @@
       ['기타', '기타']
     ];
 
-    const selectedCount = FeatureState.selectedPrintIds.size;
-
     toolbar.innerHTML = `
-      <div class="q-filter-row" style="justify-content:space-between; border-bottom:1.5px dashed #cbd5e1; padding-bottom:8px;">
-        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-          <button type="button" id="qBatchPrintBtn" class="q-pack-btn is-print-primary"
-            ${selectedCount === 0 ? 'disabled' : ''}
-            onclick="window.printSelectedQuestions()">
-            ${selectedCount > 0 ? `선택 문제 인쇄 (${selectedCount})` : '선택 문제 인쇄'}
-          </button>
-          <button type="button" class="q-pack-btn" onclick="window.selectAllVisibleQuestionsForPrint()">보이는 문제 전체 선택</button>
-          <button type="button" class="q-pack-btn" onclick="window.clearQuestionPrintSelection()">선택 해제</button>
-        </div>
-        ${FeatureState.statusFilter === 'unanswered' && !FeatureState.memberFilter
-          ? `<span style="font-size:0.72rem; font-weight:800; color:#b45309;">※ 로그인 계정 미인식: 미답변 필터 미적용(전체 표시)</span>`
-          : ''}
-      </div>
+      ${FeatureState.statusFilter === 'unanswered' && !FeatureState.memberFilter
+        ? `<div style="font-size:0.74rem; font-weight:900; color:#92400e; background:#fef3c7; border:2px solid #111827; padding:5px 8px;">※ 로그인 계정 미인식: 미답변 필터 미적용 (전체 표시)</div>`
+        : ''}
       <div class="q-filter-row">
+        <span class="q-filter-tag">상태</span>
         ${statusButtons.map(([key, label]) => `
-          <button type="button" class="q-pack-btn ${FeatureState.statusFilter === key ? 'is-active' : ''}"
+          <button type="button" class="q-pack-btn q-cat-btn ${FeatureState.statusFilter === key ? 'is-active' : ''}"
             onclick="window.setQuestionFeatureFilter('status', '${key}')">${label}</button>
         `).join('')}
       </div>
       <div class="q-filter-row">
+        <span class="q-filter-tag">분류</span>
         ${typeButtons.map(([key, label]) => `
-          <button type="button" class="q-pack-btn ${FeatureState.typeFilter === key ? 'is-active-alt' : ''}"
+          <button type="button" class="q-pack-btn q-cat-btn ${FeatureState.typeFilter === key ? 'is-active-alt' : ''}"
             onclick="window.setQuestionFeatureFilter('type', '${escapeForRichText(key)}')">${escapeForRichText(label)}</button>
         `).join('')}
       </div>
       <div class="q-filter-row">
+        <span class="q-filter-tag">미답변</span>
         ${members.map((m) => `
-          <button type="button" class="q-pack-btn ${FeatureState.memberFilter === m ? 'is-active' : ''}"
+          <button type="button" class="q-pack-btn q-cat-btn ${FeatureState.memberFilter === m ? 'is-active' : ''}"
             onclick="window.setQuestionFeatureFilter('member', '${escapeForRichText(m)}')">미답변:${escapeForRichText(m)}</button>
         `).join('')}
-        <button type="button" class="q-pack-btn ${FeatureState.memberFilter === 'ALL' ? 'is-active' : ''}"
+        <button type="button" class="q-pack-btn q-cat-btn ${FeatureState.memberFilter === 'ALL' ? 'is-active' : ''}"
           onclick="window.setQuestionFeatureFilter('member', 'ALL')">미답변:전체</button>
       </div>
       <div class="q-filter-row">
-        <button type="button" class="q-pack-btn ${FeatureState.roundFilter === 'ALL' ? 'is-active-alt' : ''}"
+        <span class="q-filter-tag">회차</span>
+        <button type="button" class="q-pack-btn q-cat-btn ${FeatureState.roundFilter === 'ALL' ? 'is-active-round' : ''}"
           onclick="window.setQuestionFeatureFilter('round', 'ALL')">전체 회차</button>
         ${rounds.map((r) => `
-          <button type="button" class="q-pack-btn ${FeatureState.roundFilter === r ? 'is-active-alt' : ''}"
+          <button type="button" class="q-pack-btn q-cat-btn ${FeatureState.roundFilter === r ? 'is-active-round' : ''}"
             onclick="window.setQuestionFeatureFilter('round', '${escapeForRichText(r)}')">${escapeForRichText(r)}</button>
         `).join('')}
         <input type="search" class="q-pack-search" value="${escapeForRichText(FeatureState.searchQuery)}"
-          placeholder="검색"
+          placeholder="질문 검색"
           oninput="window.setQuestionFeatureFilter('search', this.value)">
       </div>
     `;
+
+    if (prevSearch) {
+      const newSearch = toolbar.querySelector('.q-pack-search');
+      if (newSearch) {
+        newSearch.focus();
+        try {
+          newSearch.setSelectionRange(prevSearch.start, prevSearch.end);
+        } catch (_) {}
+      }
+    }
   }
 
   window.setQuestionFeatureFilter = function setQuestionFeatureFilter(kind, value) {
@@ -1864,7 +1802,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     6. 선택한 진짜 문제만 일괄 인쇄
+     6. 선택한 진짜 문제만 일괄 인쇄 (A4 가로 + 1페이지 3단 세로 문제지 + 점선)
      ------------------------------------------------------------------------ */
   function ensureBatchPrintContainer() {
     let container = document.getElementById('qBatchPrintContainer');
@@ -1875,6 +1813,10 @@
       document.body.appendChild(container);
     }
     return container;
+  }
+
+  function buildMemoLinesHtml(count) {
+    return Array.from({ length: count }, () => '<div class="q-batch-print-memo-line"></div>').join('');
   }
 
   window.printSelectedQuestions = function printSelectedQuestions() {
@@ -1893,27 +1835,60 @@
       return;
     }
 
-    const container = ensureBatchPrintContainer();
-    container.innerHTML = targets.map((post, idx) => {
-      const typeInfo = classifyQuestionByTitle(post);
-      const roundLabel = getQuestionRoundLabel(post);
-      const dateLabel = typeof window.getEffectiveQuestionDate === 'function'
-        ? window.getEffectiveQuestionDate(post)
-        : (post.scheduleDate || '');
+    const totalCount = targets.length;
+    const pagesHtml = [];
+    const memoLines = buildMemoLinesHtml(22);
 
-      return `
-        <article class="q-batch-print-item">
-          <div class="q-batch-print-meta">
-            [${escapeForRichText(typeInfo.label)}]${roundLabel ? ` · ${escapeForRichText(roundLabel)}` : ''}${dateLabel ? ` · ${escapeForRichText(dateLabel)}` : ''}
-          </div>
-          <h2 class="q-batch-print-title">${idx + 1}. ${escapeForRichText(post.title || '')}</h2>
-          <div class="q-batch-print-body">${escapeForRichText(post.content || '')}</div>
-        </article>
-      `;
-    }).join('');
+    for (let i = 0; i < totalCount; i += 3) {
+      const slice = targets.slice(i, i + 3);
+      const colsHtml = slice.map((post, localIdx) => {
+        const globalIdx = i + localIdx + 1;
+        const typeInfo = classifyQuestionByTitle(post);
+        const roundLabel = getQuestionRoundLabel(post);
+        const dateLabel = typeof window.getEffectiveQuestionDate === 'function'
+          ? window.getEffectiveQuestionDate(post)
+          : (post.scheduleDate || '');
+        const metaText = `[${escapeForRichText(typeInfo.label)}]${roundLabel ? ` · ${escapeForRichText(roundLabel)}` : ''}${dateLabel ? ` · ${escapeForRichText(dateLabel)}` : ''}`;
+
+        return `
+          <article class="q-batch-print-item">
+            <div class="q-batch-print-head">
+              <div class="q-batch-print-meta">
+                <span>${metaText}</span>
+                <span>#${globalIdx}/${totalCount}</span>
+              </div>
+              <h2 class="q-batch-print-title">${globalIdx}. ${escapeForRichText(post.title || '')}</h2>
+            </div>
+            <div class="q-batch-print-body">${escapeForRichText(post.content || '')}</div>
+            <div class="q-batch-print-memo" aria-hidden="true">${memoLines}</div>
+          </article>
+        `;
+      });
+
+      // 마지막 페이지가 3문제 미만이어도 세로 1/3 폭을 동일하게 유지
+      while (colsHtml.length < 3) {
+        colsHtml.push('<div class="q-batch-print-item q-batch-print-empty" aria-hidden="true"></div>');
+      }
+
+      pagesHtml.push(`<div class="q-print-page">${colsHtml.join('')}</div>`);
+    }
+
+    const container = ensureBatchPrintContainer();
+    container.innerHTML = pagesHtml.join('');
+
+    // 인쇄 시에만 가로 A4 @page 규칙 동적 주입
+    let pageStyle = document.getElementById('qBatchPageOrientationStyle');
+    if (!pageStyle) {
+      pageStyle = document.createElement('style');
+      pageStyle.id = 'qBatchPageOrientationStyle';
+      document.head.appendChild(pageStyle);
+    }
+    pageStyle.textContent = '@page { size: A4 landscape; margin: 7mm 8mm; }';
 
     const cleanup = () => {
       document.body.classList.remove('q-printing-batch-questions');
+      const ps = document.getElementById('qBatchPageOrientationStyle');
+      if (ps) ps.remove();
       window.removeEventListener('afterprint', cleanup);
     };
     window.addEventListener('afterprint', cleanup);
@@ -1933,7 +1908,10 @@
     enhanceFrogLiveInputs();
 
     const listEl = document.getElementById('questionsOnlyList');
-    if (!listEl) return;
+    if (!listEl) {
+      updateBatchPrintButtons();
+      return;
+    }
 
     ensureQuestionToolbar(listEl, allQuestions);
 
@@ -2000,7 +1978,8 @@
       card.style.display = matches ? '' : 'none';
     });
 
-    updateBatchPrintToolbarButton();
+    updateBatchPrintButtons();
+    updateStickyPrintBarVisibility();
 
     const targets = document.querySelectorAll(
       '#questionsOnlyList .post-title, #questionsOnlyList .post-body, #questionsOnlyList .q-member-answer-text, #feedList .post-title, #feedList .post-body, #feedOnlyList .post-title, #feedOnlyList .post-body'
