@@ -6,11 +6,11 @@
    - 유저별 미답변 필터 수정: 미답변:OOO 클릭 시 statusFilter='unanswered' 연동 + 활성 표시 정확화
    - 인쇄 레이아웃: A4 가로 용지 1페이지 3문제(세로로 긴 3단 문제지) + 점선 테두리/구분선/필기선
    - 개구리 파인더 제거 (본문/입력 중 '개구리' 실시간 초록 강조 효과는 유지)
-   - 선택 문제 인쇄 버튼: 필터 영역에서 제거 -> 상단 메뉴 모음 및 고정 상단 바에 배치
+   - 선택 문제 인쇄 버튼: 상단 메뉴 팝오버(#topbarPackSlot) 및 단일 고정 상단 바 연동
    - 네오 브루탈리즘 스타일: 분류 버튼/필터 툴바/배지/상단 버튼/선택 체크박스/관리자 UI 전체 적용
    - 미답변 본인 계정 인식: 임의 폴백 제거(미인식 시 ''), 폴백 상황에서는 필터 미작동(전체 표시)
    - "글꼴 및 보기 설정": 글꼴 버튼(각 글꼴 적용 표시) + 글자/화면 배율 조정(슬라이더 + 숫자 입력)
-   - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바 버튼 클릭 시 팝업 표시
+   - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바/메뉴 버튼 클릭 시 팝업 표시
    - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (헤더 드래그, 관성 미끄러짐, 화면 가장자리 충돌/반사)
    ========================================================================== */
 
@@ -632,33 +632,13 @@
         outline: none;
       }
 
-      /* 상단 고정 바 보강 */
-      .q-pack-sticky-topbar {
-        position: sticky !important;
-        top: 0 !important;
-        z-index: 9980 !important;
-      }
+      /* 상단 메뉴 팝오버 내부 버튼 그룹 (세로 배치) */
       .q-topbar-print-group {
-        display: inline-flex;
-        align-items: center;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
         gap: 6px;
-        flex-wrap: nowrap;
-      }
-      .q-sticky-fixed-bar {
-        display: none;
-        position: fixed;
-        top: 10px;
-        right: 12px;
-        z-index: 9995;
-        align-items: center;
-        gap: 6px;
-        padding: 6px 8px;
-        background: #fffdf5;
-        border: 2.5px solid #111827;
-        box-shadow: 4px 4px 0 #111827;
-      }
-      .q-sticky-fixed-bar.is-visible {
-        display: inline-flex;
+        width: 100%;
       }
 
       /* 네오 브루탈리즘 필터 툴바 */
@@ -1405,14 +1385,14 @@
     }
 
     const zoomVal = (viewScale / 100).toFixed(2);
+    const zoomRule = viewScale !== 100
+      ? `\n        body {\n          zoom: ${zoomVal};\n        }`
+      : '';
     scaleStyle.textContent = `
       @media screen {
         html {
           font-size: ${textScale}% !important;
-        }
-        body {
-          zoom: ${zoomVal};
-        }
+        }${zoomRule}
       }
     `;
 
@@ -1464,7 +1444,7 @@
     `;
 
     const btn = document.getElementById('qTopbarFontBtn');
-    if (btn) btn.textContent = '글꼴 및 보기 설정';
+    if (btn) btn.textContent = '보기 설정';
 
     renderFontPackModalBody();
   }
@@ -1589,6 +1569,7 @@
   function enhanceFrogLiveInputs() {
     const candidates = document.querySelectorAll('textarea, input[type="text"]');
     candidates.forEach((el) => {
+      if (document.activeElement === el) return;
       if (el.dataset.frogLiveBound === '1') return;
       if (el.closest('#qFontPackBackdrop, #qMobilePieBackdrop, #qFeatureToolbar')) return;
       el.dataset.frogLiveBound = '1';
@@ -1642,7 +1623,7 @@
     );
 
     text = text.replace(/개구리/g, (match) =>
-      stash(`<span class="frog-loud-effect">🐸 ${escapeForRichText(match)}</span>`)
+      stash(`<span class="frog-loud-effect">${escapeForRichText(match)}</span>`)
     );
 
     text = text.replace(/(문\s*교사|박\s*교사|이\s*교사|양\s*교사)/g, (match) =>
@@ -1932,64 +1913,24 @@
   });
 
   /* ------------------------------------------------------------------------
-     4-C. 상단 바 및 고정 상단 바 (선택 문제 인쇄 / 글꼴 및 보기 설정 / 모바일 달성도)
+     4-C. 상단 메뉴 팝오버 버튼 삽입 (이중 고정 상단 바 제거)
      ------------------------------------------------------------------------ */
   function ensureStickyFixedBar() {
-    let bar = document.getElementById('qStickyFixedPrintBar');
-    if (bar) return bar;
-
-    bar = document.createElement('div');
-    bar.id = 'qStickyFixedPrintBar';
-    bar.className = 'q-sticky-fixed-bar q-pack-reset';
-    bar.innerHTML = `
-      <button type="button" id="qStickyPrintBtn" class="q-pack-btn is-print-primary" disabled
-        onclick="window.printSelectedQuestions()">선택 문제 인쇄</button>
-      <button type="button" id="qStickyClearBtn" class="q-pack-btn" style="display:none;"
-        onclick="window.clearQuestionPrintSelection()">해제</button>
-      <button type="button" id="qStickyFontBtn" class="q-pack-btn"
-        onclick="window.openFontPackModal()">글꼴 및 보기 설정</button>
-    `;
-    document.body.appendChild(bar);
-    return bar;
+    document.getElementById('qStickyFixedPrintBar')?.remove();
+    return null;
   }
 
   function updateStickyPrintBarVisibility() {
-    const fixedBar = document.getElementById('qStickyFixedPrintBar');
-    if (!fixedBar) return;
-
-    const topBtn = document.getElementById('qTopbarPrintBtn');
-    if (!topBtn || !topBtn.isConnected) {
-      fixedBar.classList.add('is-visible');
-      return;
-    }
-
-    const rect = topBtn.getBoundingClientRect();
-    const isOffscreen = rect.width === 0 || rect.height === 0 || rect.bottom < 4 || rect.top > window.innerHeight;
-    fixedBar.classList.toggle('is-visible', isOffscreen);
+    document.getElementById('qStickyFixedPrintBar')?.remove();
   }
 
   function ensureTopBarButtons() {
     ensureStickyFixedBar();
 
-    const stickyHost = document.querySelector('header, .topbar, .app-header');
-    if (stickyHost && !stickyHost.dataset.qStickyChecked) {
-      stickyHost.dataset.qStickyChecked = '1';
-      const cs = window.getComputedStyle(stickyHost);
-      if (cs.position === 'static' || cs.position === 'relative') {
-        stickyHost.classList.add('q-pack-sticky-topbar');
-        if (!cs.backgroundColor || cs.backgroundColor === 'rgba(0, 0, 0, 0)' || cs.backgroundColor === 'transparent') {
-          stickyHost.style.backgroundColor = '#ffffff';
-        }
-      }
-    }
-
-    const topBar = document.querySelector(
+    const topBar = document.getElementById('topbarPackSlot') || document.querySelector(
       'header .row-actions, .topbar .row-actions, .app-header .row-actions, header, .topbar, .app-header'
     );
-    if (!topBar) {
-      updateStickyPrintBarVisibility();
-      return;
-    }
+    if (!topBar) return;
 
     if (!document.getElementById('qTopbarPrintGroup')) {
       const group = document.createElement('div');
@@ -2000,9 +1941,12 @@
       printBtn.type = 'button';
       printBtn.id = 'qTopbarPrintBtn';
       printBtn.className = 'q-pack-btn is-print-primary';
-      printBtn.textContent = '선택 문제 인쇄';
+      printBtn.textContent = '선택 인쇄';
       printBtn.disabled = true;
-      printBtn.onclick = () => window.printSelectedQuestions();
+      printBtn.onclick = () => {
+        window.closeTopbarMoreMenu?.();
+        window.printSelectedQuestions();
+      };
 
       const selectAllBtn = document.createElement('button');
       selectAllBtn.type = 'button';
@@ -2010,15 +1954,21 @@
       selectAllBtn.className = 'q-pack-btn';
       selectAllBtn.textContent = '전체 선택';
       selectAllBtn.style.display = 'none';
-      selectAllBtn.onclick = () => window.selectAllVisibleQuestionsForPrint();
+      selectAllBtn.onclick = () => {
+        window.closeTopbarMoreMenu?.();
+        window.selectAllVisibleQuestionsForPrint();
+      };
 
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.id = 'qTopbarClearBtn';
       clearBtn.className = 'q-pack-btn';
-      clearBtn.textContent = '해제';
+      clearBtn.textContent = '선택 해제';
       clearBtn.style.display = 'none';
-      clearBtn.onclick = () => window.clearQuestionPrintSelection();
+      clearBtn.onclick = () => {
+        window.closeTopbarMoreMenu?.();
+        window.clearQuestionPrintSelection();
+      };
 
       group.appendChild(printBtn);
       group.appendChild(selectAllBtn);
@@ -2031,8 +1981,11 @@
       fontBtn.type = 'button';
       fontBtn.id = 'qTopbarFontBtn';
       fontBtn.className = 'q-pack-btn';
-      fontBtn.textContent = '글꼴 및 보기 설정';
-      fontBtn.onclick = () => window.openFontPackModal();
+      fontBtn.textContent = '보기 설정';
+      fontBtn.onclick = () => {
+        window.closeTopbarMoreMenu?.();
+        window.openFontPackModal();
+      };
       topBar.appendChild(fontBtn);
     }
 
@@ -2042,16 +1995,15 @@
       pieBtn.id = 'qTopbarPieBtn';
       pieBtn.className = 'q-pack-btn is-active-alt q-topbar-pie-btn';
       pieBtn.textContent = '달성도';
-      pieBtn.onclick = () => window.openMobilePiePopup();
+      pieBtn.onclick = () => {
+        window.closeTopbarMoreMenu?.();
+        window.openMobilePiePopup();
+      };
       topBar.appendChild(pieBtn);
     }
 
     updateBatchPrintButtons();
-    updateStickyPrintBarVisibility();
   }
-
-  window.addEventListener('scroll', updateStickyPrintBarVisibility, { passive: true });
-  window.addEventListener('resize', updateStickyPrintBarVisibility);
 
   function ensureMobilePiePopup() {
     let backdrop = document.getElementById('qMobilePieBackdrop');
@@ -2173,28 +2125,34 @@
 
   function updateBatchPrintButtons() {
     const count = FeatureState.selectedPrintIds.size;
-    const label = count > 0 ? `선택 문제 인쇄 (${count})` : '선택 문제 인쇄';
+    const label = count > 0 ? `선택 인쇄 (${count})` : '선택 인쇄';
     const hasQuestionsList = Boolean(document.getElementById('questionsOnlyList'));
 
     const topBtn = document.getElementById('qTopbarPrintBtn');
-    const stickyBtn = document.getElementById('qStickyPrintBtn');
+    if (topBtn) {
+      topBtn.textContent = label;
+      topBtn.disabled = count === 0;
+    }
+
     const topSelectAllBtn = document.getElementById('qTopbarSelectAllBtn');
-    const topClearBtn = document.getElementById('qTopbarClearBtn');
-    const stickyClearBtn = document.getElementById('qStickyClearBtn');
-
-    [topBtn, stickyBtn].forEach((btn) => {
-      if (!btn) return;
-      btn.textContent = label;
-      btn.disabled = count === 0;
-    });
-
     if (topSelectAllBtn) {
       topSelectAllBtn.style.display = hasQuestionsList ? 'inline-flex' : 'none';
     }
-    [topClearBtn, stickyClearBtn].forEach((btn) => {
-      if (!btn) return;
-      btn.style.display = count > 0 ? 'inline-flex' : 'none';
-    });
+    const topClearBtn = document.getElementById('qTopbarClearBtn');
+    if (topClearBtn) {
+      topClearBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+    }
+
+    const barPrintBtn = document.getElementById('portraitBarPrintBtn');
+    if (barPrintBtn) {
+      barPrintBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+      barPrintBtn.textContent = `인쇄 ${count}`;
+    }
+
+    const moreBtn = document.getElementById('topbarMoreBtn');
+    if (moreBtn) {
+      moreBtn.textContent = count > 0 ? `메뉴 (${count})` : '메뉴';
+    }
   }
 
   window.toggleQuestionPrintSelection = function toggleQuestionPrintSelection(postId, checked) {
@@ -2314,7 +2272,7 @@
     if (prevSearch) {
       const newSearch = toolbar.querySelector('.q-pack-search');
       if (newSearch) {
-        newSearch.focus();
+        newSearch.focus({ preventScroll: true });
         try {
           newSearch.setSelectionRange(prevSearch.start, prevSearch.end);
         } catch (_) {}
@@ -2513,7 +2471,7 @@
       ta.value = '';
       AdminModalState.dirty = true;
       ta._updateFrogBackdrop?.();
-      ta.focus();
+      ta.focus({ preventScroll: true });
     });
     document.getElementById('qAdminModalRestoreBtn').addEventListener('click', () => restoreAdminAnswerOriginal());
     document.getElementById('qAdminModalSaveBtn').addEventListener('click', () => saveAdminAnswerEdit());
@@ -2682,7 +2640,7 @@
     requestAnimationFrame(() => {
       const ta = document.getElementById('qAdminAnswerTextarea');
       ta?._updateFrogBackdrop?.();
-      ta?.focus();
+      ta?.focus({ preventScroll: true });
     });
   };
 
