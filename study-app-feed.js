@@ -160,7 +160,7 @@ function openQuestionComposer() {
   }
   const titleInput = document.getElementById('postTitle');
   if (titleInput) {
-    titleInput.focus();
+    titleInput.focus({ preventScroll: true });
     titleInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 }
@@ -319,7 +319,7 @@ function renderPostScheduleBadgesHtml(post) {
   const { linkedEntries, displayDate } = resolvePostScheduleDisplay(post);
   if (!linkedEntries || !linkedEntries.length) {
     return displayDate
-      ? `<button type="button" class="schedule-link-badge" onclick="selectCalendarDate('${escapeHtml(displayDate)}')">📅 ${escapeHtml(displayDate)}</button>`
+      ? `<button type="button" class="schedule-link-badge" onclick="selectCalendarDate('${escapeHtml(displayDate)}')">${escapeHtml(displayDate)}</button>`
       : '';
   }
 
@@ -330,7 +330,7 @@ function renderPostScheduleBadgesHtml(post) {
     const roundPrefix = (isMulti && entry.displayRound) ? `[${entry.displayRound}] ` : '';
     const label = `${roundPrefix}${d || '날짜 미지정'}${title ? ` · ${title}` : ''}`;
     const titleAttr = entry.isAutoRound ? ' title="연결 일정 기준 자동 계산 회차"' : '';
-    return `<button type="button" class="schedule-link-badge"${titleAttr} ${d ? `onclick="selectCalendarDate('${escapeHtml(d)}')"` : 'disabled'}>📅 ${escapeHtml(label)}</button>`;
+    return `<button type="button" class="schedule-link-badge"${titleAttr} ${d ? `onclick="selectCalendarDate('${escapeHtml(d)}')"` : 'disabled'}>${escapeHtml(label)}</button>`;
   }).join('');
 }
 
@@ -458,7 +458,7 @@ function renderMemberSplitSlots() {
           <span class="member-slot-badge">${escapeHtml(slotName)}</span>
           <div class="row-actions" style="gap:4px;">
             <button type="button" class="custom-file-btn" style="padding:3px 8px; font-size:0.72rem;" onclick="document.getElementById('${escapeHtml(safeId)}').click()">+ 파일</button>
-            <button type="button" class="custom-file-btn rec" style="padding:3px 8px; font-size:0.72rem;" onclick="openVoiceRecorderModal({ targetType: 'post', slot: '${escapeHtml(slotName)}' })">🎙️ 녹음</button>
+            <button type="button" class="custom-file-btn rec" style="padding:3px 8px; font-size:0.72rem;" onclick="openVoiceRecorderModal({ targetType: 'post', slot: '${escapeHtml(slotName)}' })">녹음</button>
             <input type="file" id="${escapeHtml(safeId)}" class="sr-file-input" multiple onchange="onMemberSplitFilesSelected(this, '${escapeHtml(slotName)}')">
           </div>
         </div>
@@ -946,7 +946,7 @@ async function previewMyboxFile(encodedStr) {
       bodyEl.innerHTML = `
         <div class="nb-audio-player">
           <div class="nb-audio-top">
-            <span class="nb-audio-title">🎧 ${escapeHtml(file.name)}</span>
+            <span class="nb-audio-title">${escapeHtml(file.name)}</span>
             <span class="nb-audio-time">${escapeHtml(formatFileSize(file.size))}</span>
           </div>
           <audio controls autoplay src="${dataUrl}" style="width:100%;"></audio>
@@ -1155,7 +1155,7 @@ function applyMentionToComment(postId, memberName, btnEl = null) {
     inp.value = `${val}${val && !val.endsWith(' ') ? ' ' : ''}@${memberName} `;
   }
   if (bar) bar.classList.remove('is-show');
-  inp.focus();
+  inp.focus({ preventScroll: true });
 }
 
 function onCommentFileSelected(inputEl, postId) {
@@ -1315,7 +1315,7 @@ function buildStandardPostCardHtml(post, options = {}) {
   const appendAndCommentHtml = showComposerTools ? `
     <div class="post-append-box">
       <button type="button" class="btn sm" onclick="triggerAppendPostFiles('${escapeHtml(post.id)}', '')">+ 파일 추가</button>
-      <button type="button" class="btn sm" style="background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'post', postId: '${escapeHtml(post.id)}' })">🎙️ 즉석 녹음 추가</button>
+      <button type="button" class="btn sm" style="background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'post', postId: '${escapeHtml(post.id)}' })">녹음 추가</button>
     </div>
     <div class="comments-box">
       ${commentsHtml || '<span style="font-size:0.76rem; color:#666; font-weight:700;">아직 댓글이 없습니다.</span>'}
@@ -1326,7 +1326,7 @@ function buildStandardPostCardHtml(post, options = {}) {
         <button type="submit" class="btn sm cyan">등록</button>
         <div class="comment-file-row">
           <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="this.closest('form')?.querySelector('input[type=file]')?.click()">+ 파일</button>
-          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'comment', postId: '${escapeHtml(post.id)}' })">🎙️ 녹음</button>
+          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'comment', postId: '${escapeHtml(post.id)}' })">녹음</button>
           <input type="file" id="cmtFileInp_${escapeHtml(cmtDomKey)}" class="sr-file-input" multiple onchange="onCommentFileSelected(this, '${escapeHtml(post.id)}')">
           <span id="cmtStaged_${escapeHtml(cmtDomKey)}" data-cmt-staged="${escapeHtml(post.id)}" style="display:inline-flex; flex-wrap:wrap; gap:4px;"></span>
         </div>
