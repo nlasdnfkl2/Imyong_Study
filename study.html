@@ -386,44 +386,111 @@
     .modal-card { background: #fff; border: 4px solid #111; box-shadow: 10px 10px 0 #111; width: 100%; max-height: 92vh; overflow-y: auto; }
     .modal-card.q-modal-card { overflow: hidden; }
 
-    /* 상단 기능 바(3버튼: 캘린더, 타이머/스톱워치 통합, 개인별 메모) */
+    /* 단일 상단 고정 바 (레이아웃 밀림 없는 슬라이드 방식) */
     #portraitTopUtilityBar {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
       height: 44px;
-      z-index: 950;
-      display: none;
+      z-index: 9990;
+      display: flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: 6px;
       padding: 4px 10px;
-      background: rgba(255, 255, 255, 0.88);
+      background: rgba(255, 255, 255, 0.94);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       border-bottom: 2px solid var(--black, #111);
       box-sizing: border-box;
+      overflow-x: auto;
+      scrollbar-width: none;
+      transform: translateY(-100%);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: transform 0.16s ease, opacity 0.16s ease, visibility 0.16s ease;
     }
+    #portraitTopUtilityBar::-webkit-scrollbar { display: none; }
     body.has-portrait-top-bar #portraitTopUtilityBar,
     body.show-top-utility-bar #portraitTopUtilityBar {
-      display: flex;
-    }
-    body.has-portrait-top-bar,
-    body.show-top-utility-bar {
-      padding-top: 50px;
+      transform: translateY(0);
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
     }
     .top-utility-btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
       background: var(--yellow); color: var(--black);
       border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black);
-      padding: 4px 11px; font-family: inherit; font-size: 0.78rem; font-weight: 900;
+      padding: 4px 10px; font-family: inherit; font-size: 0.76rem; font-weight: 900;
       cursor: pointer; white-space: nowrap;
-      transition: transform 0.08s ease, background 0.1s ease;
     }
-    .top-utility-btn:hover { background: var(--cyan); transform: translate(-1px, -1px); }
+    .top-utility-btn:hover { background: var(--cyan); }
     .top-utility-btn[data-top-modal="clock"] { background: var(--cyan); }
     .top-utility-btn[data-top-modal="memo"] { background: var(--green); }
+
+    /* 상단 메뉴 팝오버 (더보기) */
+    .topbar-more-wrap { position: relative; display: inline-flex; }
+    .topbar-more-menu {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      min-width: 170px;
+      max-width: calc(100vw - 24px);
+      background: #fff;
+      border: 3px solid var(--black);
+      box-shadow: 6px 6px 0 var(--black);
+      padding: 8px;
+      z-index: 9995;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .topbar-more-menu.is-open { display: flex; }
+    .topbar-more-menu .btn,
+    .topbar-more-menu .q-pack-btn {
+      width: 100%;
+      justify-content: flex-start;
+    }
+    #topbarPackSlot {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #topbarPackSlot:empty { display: none; }
+    .only-mobile-portrait { display: none; }
+    @media (max-width: 768px) and (orientation: portrait) {
+      .only-mobile-portrait { display: inline-flex; }
+    }
+
+    /* 자동 백그라운드 새로고침 우하단 토스트 */
+    #bgRefreshToast {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      z-index: 99998;
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 11px;
+      background: #fff;
+      color: #111;
+      border: 2px solid #111;
+      box-shadow: 3px 3px 0 #111;
+      font-size: 0.75rem;
+      font-weight: 800;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    #bgRefreshToast.is-show { opacity: 1; transform: translateY(0); }
+    #bgRefreshToast.is-ok { background: #d3f9d8; }
+    #bgRefreshToast.is-err { background: #ffe3e3; color: #7f1d1d; }
+
+    /* 브라우저 자동 스크롤 앵커링으로 인한 급격한 위치 점프 방지 */
+    body { overflow-anchor: none; }
 
     @media (max-width: 640px) {
       .page-wrap { padding: 10px; }
@@ -461,7 +528,7 @@
       .modal-card textarea { font-size: 1rem; min-height: 40px; }
       .page-wrap textarea,
       .modal-card textarea { min-height: 76px; }
-      .top-utility-btn { padding: 4px 8px; font-size: 0.73rem; }
+      .top-utility-btn { padding: 4px 7px; font-size: 0.72rem; }
     }
 
     .page-loading-overlay {
@@ -483,19 +550,23 @@
   </style>
 </head>
 <body>
-  <div id="pageLoadingOverlay" class="page-loading-overlay" role="status" aria-live="polite" aria-label="스터디 피드 불러오는 중">
+  <div id="pageLoadingOverlay" class="page-loading-overlay" role="status" aria-live="polite" aria-label="불러오는 중">
     <div class="page-loading-card">
       <div class="page-loading-spinner" aria-hidden="true"></div>
-      <div class="page-loading-text" id="pageLoadingText">피드를 불러오는 중...</div>
+      <div class="page-loading-text" id="pageLoadingText">불러오는 중...</div>
     </div>
   </div>
 
-  <!-- 상단 고정 기능 바 (버튼 3개: 캘린더, 타이머/스톱워치 통합, 개인별 메모) -->
-  <div id="portraitTopUtilityBar" role="region" aria-label="상단 빠른 기능 바">
-    <button type="button" class="top-utility-btn" data-top-modal="calendar" onclick="openTopPopup('calendar')">📅 캘린더</button>
-    <button type="button" class="top-utility-btn" data-top-modal="clock" onclick="openTopPopup('clock')">⏱️ 타이머/스톱워치</button>
-    <button type="button" class="top-utility-btn" data-top-modal="memo" onclick="openTopPopup('memo')">📝 개인별 메모</button>
+  <!-- 단일 상단 고정 바 -->
+  <div id="portraitTopUtilityBar" role="region" aria-label="상단 메뉴">
+    <button type="button" class="top-utility-btn" data-top-modal="calendar" onclick="openTopPopup('calendar')">캘린더</button>
+    <button type="button" class="top-utility-btn" data-top-modal="clock" onclick="openTopPopup('clock')">타이머</button>
+    <button type="button" class="top-utility-btn" data-top-modal="memo" onclick="openTopPopup('memo')">메모</button>
+    <button type="button" class="top-utility-btn" id="portraitBarPrintBtn" style="display:none; background:#111; color:#fef08a;" onclick="window.printSelectedQuestions?.()">인쇄</button>
+    <button type="button" class="top-utility-btn" style="background:#fff;" onclick="window.openFontPackModal?.()">보기</button>
+    <button type="button" class="top-utility-btn only-mobile-portrait" style="background:#facc15;" onclick="window.openMobilePiePopup?.()">달성도</button>
   </div>
+  <div id="bgRefreshToast" role="status" aria-live="polite"></div>
 
   <div class="lib-grid-bg" aria-hidden="true"></div>
 
@@ -506,20 +577,18 @@
         <div class="topbar-sub" id="sessionInfoText">세션 확인 중...</div>
       </div>
       <div class="row-actions">
-        <!-- 상단 기능 버튼 3개 (캘린더 / 타이머·스톱워치 통합 / 개인별 메모) -->
-        <button type="button" class="btn sm yellow" onclick="openTopPopup('calendar')">📅 캘린더</button>
-        <button type="button" class="btn sm cyan" onclick="openTopPopup('clock')">⏱️ 타이머/스톱워치</button>
-        <button type="button" class="btn sm green" onclick="openTopPopup('memo')">📝 개인별 메모</button>
+        <button type="button" class="btn sm yellow" onclick="openTopPopup('calendar')">캘린더</button>
+        <button type="button" class="btn sm cyan" onclick="openTopPopup('clock')">타이머</button>
+        <button type="button" class="btn sm green" onclick="openTopPopup('memo')">메모</button>
 
-        <!-- 답변 안 한 질문 알림 버튼 + 개수 배지 -->
         <div class="unanswered-notif-wrap" id="unansweredNotifWrap">
-          <button type="button" class="unanswered-notif-btn" id="unansweredNotifBtn" onclick="toggleUnansweredPopover(event)" aria-label="미답변 질문 알림">
-            <span>🔔 미답변 질문</span>
+          <button type="button" class="unanswered-notif-btn" id="unansweredNotifBtn" onclick="toggleUnansweredPopover(event)" aria-label="미답변 질문">
+            <span>미답변</span>
             <span class="unanswered-badge is-zero" id="unansweredCountBadge">0</span>
           </button>
           <div class="unanswered-popover" id="unansweredPopover" onclick="event.stopPropagation()">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; border-bottom:2px solid var(--black); padding-bottom:7px;">
-              <strong style="font-size:0.86rem;">답변 안 한 질문 모아보기</strong>
+              <strong style="font-size:0.86rem;">미답변 질문</strong>
               <button type="button" class="btn sm red" style="padding:2px 7px; font-size:0.72rem;" onclick="closeUnansweredPopover()">닫기</button>
             </div>
             <div class="row-actions" style="gap:5px;">
@@ -530,10 +599,15 @@
           </div>
         </div>
 
-        <button type="button" class="btn sm" onclick="refreshAllData()">전체 새로고침</button>
-        <button type="button" class="btn green sm" onclick="openPasswordModal(false)">비밀번호 변경</button>
-        <button type="button" class="btn orange sm" onclick="window.location.href='myeonjeob_login.html'">임용 면접 바로가기</button>
-        <button type="button" class="btn sm" onclick="handleStudyLogout()">로그아웃</button>
+        <div class="topbar-more-wrap" id="topbarMoreWrap">
+          <button type="button" class="btn sm" id="topbarMoreBtn" onclick="toggleTopbarMoreMenu(event)">메뉴</button>
+          <div class="topbar-more-menu" id="topbarMoreMenu" onclick="event.stopPropagation()">
+            <div id="topbarPackSlot"></div>
+            <button type="button" class="btn green sm" onclick="closeTopbarMoreMenu(); openPasswordModal(false)">비밀번호</button>
+            <button type="button" class="btn orange sm" onclick="window.location.href='myeonjeob_login.html'">면접 이동</button>
+            <button type="button" class="btn sm" onclick="handleStudyLogout()">로그아웃</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -541,17 +615,17 @@
     <div id="calendarPopupAnchor">
       <section class="calendar-panel" id="mainCalendarSection">
         <div class="panel-head">
-          <h2>스터디 캘린더 (일정 저장·편집 · 특정 요일 반복 · 회차 자동 증가)</h2>
+          <h2>캘린더</h2>
           <span style="font-size:0.78rem; font-weight:800;" id="selectedDateLabel">선택일: -</span>
         </div>
         <div class="cal-layout">
           <div>
             <div class="cal-header">
-              <button type="button" class="btn sm" onclick="shiftMonth(-1)">◀ 이전 달</button>
+              <button type="button" class="btn sm" onclick="shiftMonth(-1)">이전</button>
               <span class="cal-month-label" id="calMonthTitle">2026년 12월</span>
               <div class="row-actions">
                 <button type="button" class="btn sm yellow" onclick="goToday()">오늘</button>
-                <button type="button" class="btn sm" onclick="shiftMonth(1)">다음 달 ▶</button>
+                <button type="button" class="btn sm" onclick="shiftMonth(1)">다음</button>
               </div>
             </div>
             <div class="cal-weekdays">
@@ -563,7 +637,7 @@
           <div class="cal-side-box">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
               <strong style="font-size:0.9rem; overflow-wrap:anywhere;" id="dayScheduleHeading">선택 날짜 일정</strong>
-              <button type="button" class="btn sm" onclick="startNewSchedule()">+ 새 일정</button>
+              <button type="button" class="btn sm" onclick="startNewSchedule()">새 일정</button>
             </div>
             <div id="dayScheduleList" style="display:flex; flex-direction:column; gap:7px;"></div>
 
@@ -579,7 +653,7 @@
                 <input type="text" id="schTitle" placeholder="일정 제목" required>
               </div>
               <div style="min-width:0;">
-                <div style="font-size:0.75rem; font-weight:900; margin-bottom:4px; overflow-wrap:anywhere;">특정 요일 반복 (매주 선택 요일마다 1, 2, 3회차… 순으로 자동 증가)</div>
+                <div style="font-size:0.75rem; font-weight:900; margin-bottom:4px; overflow-wrap:anywhere;">요일 반복 (회차 자동)</div>
                 <div class="weekday-checks" id="repeatWeekdayChecks">
                   <label class="wd-chip"><input type="checkbox" value="0"><span>일</span></label>
                   <label class="wd-chip"><input type="checkbox" value="1"><span>월</span></label>
@@ -607,19 +681,19 @@
 
     <nav class="nav-strip" aria-label="주요 메뉴">
       <button type="button" class="nav-card-btn is-active" data-view="feed" onclick="switchView('feed', this)">
-        <span class="nav-card-title">1. 피드 작성·목록</span><span class="nav-card-desc">OCR·즉석녹음·다중첨부·@멘션</span>
+        <span class="nav-card-title">피드</span><span class="nav-card-desc">작성·목록</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="feedonly" onclick="switchView('feedonly', this)">
-        <span class="nav-card-title">2. 피드 모아보기</span><span class="nav-card-desc">피드 게시글·댓글만 집중 열람</span>
+        <span class="nav-card-title">피드 보기</span><span class="nav-card-desc">게시글·댓글</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="questions" onclick="switchView('questions', this)">
-        <span class="nav-card-title">3. 질문만 모아보기</span><span class="nav-card-desc">면접 질문·4인 답변·첨부/녹음</span>
+        <span class="nav-card-title">질문</span><span class="nav-card-desc">질문·답변</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="myfeedback" onclick="switchView('myfeedback', this)">
-        <span class="nav-card-title">4. 내 피드백 모음</span><span class="nav-card-desc">받은·남긴·@멘션 피드백 링크</span>
+        <span class="nav-card-title">피드백</span><span class="nav-card-desc">내 피드백</span>
       </button>
       <button type="button" class="nav-card-btn" data-view="timer" onclick="switchView('timer', this)">
-        <span class="nav-card-title">5. 타이머·스톱워치</span><span class="nav-card-desc">답변/실연 시간 측정</span>
+        <span class="nav-card-title">타이머</span><span class="nav-card-desc">시간 측정</span>
       </button>
     </nav>
 
@@ -634,7 +708,7 @@
               <button type="button" class="btn sm" data-cat="수업실연" onclick="filterFeed('수업실연', this)">수업실연</button>
               <button type="button" class="btn sm" data-cat="스터디" onclick="filterFeed('스터디', this)">스터디</button>
               <button type="button" class="btn sm" data-cat="질문" onclick="filterFeed('질문', this)">질문</button>
-              <button type="button" class="btn sm cyan" onclick="switchView('questions', document.querySelector('.nav-card-btn[data-view=&quot;questions&quot;]'))">질문만 모아보기</button>
+              <button type="button" class="btn sm cyan" onclick="switchView('questions', document.querySelector('.nav-card-btn[data-view=&quot;questions&quot;]'))">질문만 보기</button>
             </div>
           </div>
 
@@ -647,24 +721,24 @@
               <input type="text" id="postTitle" placeholder="임용 스터디">
             </div>
             <div id="questionComposerHint" class="question-composer-hint">
-              [질문 탭 안내] 임용 면접 질문을 등록하면 본문에 멤버 4명(양승민 · 박은정 · 이인혜 · 문태양) 각자의 답변·첨부/녹음 칸과 개별 익명 피드백 칸이 생성됩니다.
+              질문을 등록하면 멤버 4명(양승민 · 박은정 · 이인혜 · 문태양)별 답변·첨부·피드백 칸이 생성됩니다.
             </div>
             <div class="row-actions" style="justify-content:space-between; margin-bottom:6px;">
-              <span style="font-size:0.75rem; font-weight:800; color:#444;">이미지 속 텍스트를 OCR로 자동 추출해 입력 후 편집할 수 있습니다</span>
-              <button type="button" class="btn sm yellow" onclick="openOcrModal('post')">📷 OCR로 텍스트 입력</button>
+              <span style="font-size:0.75rem; font-weight:800; color:#444;">이미지 텍스트 OCR 추출 지원</span>
+              <button type="button" class="btn sm yellow" onclick="openOcrModal('post')">OCR 입력</button>
             </div>
             <textarea id="postContent" rows="3" placeholder="연습 내용, 질문, 공유할 생각을 입력하세요." required></textarea>
             <div class="composer-link-row">
-              <select id="postScheduleSelect" onchange="syncScheduleDateFromSelect()"><option value="">연결할 스터디 일정 선택 (선택)</option></select>
+              <select id="postScheduleSelect" onchange="syncScheduleDateFromSelect()"><option value="">연결 일정 선택 (선택)</option></select>
               <input type="date" id="postScheduleDate" title="스터디 일정 날짜">
             </div>
 
             <div class="custom-dropzone" id="postDropzone">
               <div class="custom-dropzone-top">
-                <span style="font-size:0.8rem; font-weight:900; overflow-wrap:anywhere;">본문 파일 첨부 · 즉석 녹음 (기본 파일명 유지 · '이름 지정'으로 수정 가능)</span>
+                <span style="font-size:0.8rem; font-weight:900; overflow-wrap:anywhere;">파일·녹음 첨부</span>
                 <div class="row-actions">
-                  <button type="button" class="custom-file-btn" onclick="triggerPostFilePicker()">+ 파일 추가 선택</button>
-                  <button type="button" class="custom-file-btn rec" onclick="openVoiceRecorderModal({ targetType: 'post' })">🎙️ 즉석 녹음</button>
+                  <button type="button" class="custom-file-btn" onclick="triggerPostFilePicker()">파일 선택</button>
+                  <button type="button" class="custom-file-btn rec" onclick="openVoiceRecorderModal({ targetType: 'post' })">녹음</button>
                   <button type="button" class="btn sm" onclick="clearStagedPostFiles()">선택 비우기</button>
                 </div>
               </div>
@@ -674,8 +748,8 @@
 
             <div class="custom-dropzone" id="memberSplitDropzone" style="display:none; background:#eef7ff;">
               <div class="custom-dropzone-top">
-                <span style="font-size:0.8rem; font-weight:900; overflow-wrap:anywhere;">멤버 구분 첨부 · 즉석 녹음 (양승민 · 박은정 · 이인혜 · 문태양 · 공통 — 5칸 구분)</span>
-                <button type="button" class="btn sm" onclick="clearAllMemberSplitFiles()">5칸 전체 비우기</button>
+                <span style="font-size:0.8rem; font-weight:900; overflow-wrap:anywhere;">멤버별 첨부</span>
+                <button type="button" class="btn sm" onclick="clearAllMemberSplitFiles()">전체 비우기</button>
               </div>
               <div class="member-slots-grid" id="memberSplitSlotsGrid"></div>
             </div>
@@ -683,13 +757,13 @@
             <div class="composer-options">
               <div class="chk-group">
                 <label class="chk-label"><input type="checkbox" id="postMemberSplit" onchange="onTogglePostMemberSplit(this.checked)"><span>멤버 구분</span></label>
-                <label class="chk-label"><input type="checkbox" id="postAnon"><span>익명으로 올리기</span></label>
+                <label class="chk-label"><input type="checkbox" id="postAnon"><span>익명</span></label>
               </div>
-              <button type="submit" class="btn primary" id="postSubmitBtn">게시물 올리기</button>
+              <button type="submit" class="btn primary" id="postSubmitBtn">등록</button>
             </div>
           </form>
 
-          <div class="feed-list" id="feedList"><div class="post-card">게시물을 불러오는 중입니다...</div></div>
+          <div class="feed-list" id="feedList"><div class="post-card">불러오는 중...</div></div>
         </section>
 
         <section class="panel hidden-view" id="view-feedonly">
@@ -709,9 +783,9 @@
 
         <section class="panel hidden-view" id="view-questions">
           <div class="panel-head">
-            <h2>질문만 모아보기 (임용 면접 질문 · 4인 답변 & 첨부/녹음 & 개별 익명 피드백)</h2>
+            <h2>질문 목록</h2>
             <div class="row-actions">
-              <button type="button" class="btn sm green" onclick="openQuestionComposer()">+ 새 면접 질문 작성</button>
+              <button type="button" class="btn sm green" onclick="openQuestionComposer()">질문 작성</button>
               <button type="button" class="btn sm" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=&quot;feed&quot;]'))">전체 피드로</button>
             </div>
           </div>
@@ -764,24 +838,21 @@
       <div id="memoPopupAnchor">
         <div class="memo-floating-col" id="memoFloatingCol">
           <section class="panel">
-            <div class="panel-head"><h2>피드백 메모 (개인 저장용)</h2><span style="font-size:0.75rem; font-weight:800;">개인 저장용 · 나만 보기</span></div>
-            <div style="font-size:0.75rem; font-weight:700; color:#444; background:var(--bg-subtle); border:1.5px solid var(--black); padding:6px 8px; margin-bottom:10px; overflow-wrap:anywhere;">
-              이 메모는 다른 스터디원에게 공개되지 않는 <strong>개인 저장용</strong> 메모입니다.
-            </div>
+            <div class="panel-head"><h2>개인 메모</h2><span style="font-size:0.75rem; font-weight:800;">나만 보기</span></div>
             <form onsubmit="handleAddMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px; min-width:0;">
-              <input type="text" id="memoTitle" placeholder="개인 저장용 메모 제목" required>
-              <textarea id="memoBody" rows="3" placeholder="개인 저장용 피드백 메모를 적으세요..." required></textarea>
-              <button type="submit" class="btn orange">개인 메모 저장</button>
+              <input type="text" id="memoTitle" placeholder="제목" required>
+              <textarea id="memoBody" rows="3" placeholder="개인 메모를 적으세요..." required></textarea>
+              <button type="submit" class="btn orange">저장</button>
             </form>
             <div id="memoList"></div>
           </section>
 
           <section class="panel">
-            <div class="panel-head"><h2>개인별 임시 메모</h2><span style="font-size:0.75rem; font-weight:800;">개인 저장용 · 빠른 초안</span></div>
+            <div class="panel-head"><h2>임시 메모</h2><span style="font-size:0.75rem; font-weight:800;">빠른 초안</span></div>
             <form onsubmit="handleAddTempMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px; min-width:0;">
-              <textarea id="tempMemoInput" rows="2" placeholder="임시로 적어둘 키워드나 답변 초안..." required></textarea>
+              <textarea id="tempMemoInput" rows="2" placeholder="키워드나 답변 초안..." required></textarea>
               <div class="row-actions">
-                <button type="submit" class="btn yellow sm">임시 메모 추가</button>
+                <button type="submit" class="btn yellow sm">추가</button>
                 <button type="button" class="btn sm" onclick="clearAllTempMemos()">전체 비우기</button>
               </div>
             </form>
@@ -796,7 +867,7 @@
   <div id="topCalendarModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'calendar')">
     <div class="modal-card" style="max-width:1120px; padding:18px 20px; display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
-        <strong style="font-size:1.08rem;">📅 스터디 캘린더 팝업</strong>
+        <strong style="font-size:1.08rem;">캘린더</strong>
         <button type="button" class="btn sm red" onclick="closeTopPopup('calendar')">닫기</button>
       </div>
       <div id="topCalendarModalBody"></div>
@@ -808,7 +879,7 @@
     <div class="modal-card" style="max-width:780px; padding:22px; display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
         <div class="row-actions">
-          <strong style="font-size:1.08rem; margin-right:6px;">⏱️ 타이머 · 스톱워치 통합</strong>
+          <strong style="font-size:1.08rem; margin-right:6px;">타이머</strong>
           <button type="button" class="btn sm is-active" id="topModalModeTimerBtn" onclick="setClockMode('timer')">타이머</button>
           <button type="button" class="btn sm" id="topModalModeStopwatchBtn" onclick="setClockMode('stopwatch')">스톱워치</button>
         </div>
@@ -839,7 +910,7 @@
   <div id="topMemoModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'memo')">
     <div class="modal-card" style="max-width:740px; padding:18px 20px; display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
-        <strong style="font-size:1.08rem;">📝 개인별 메모 팝업</strong>
+        <strong style="font-size:1.08rem;">메모</strong>
         <button type="button" class="btn sm red" onclick="closeTopPopup('memo')">닫기</button>
       </div>
       <div id="topMemoModalBody"></div>
@@ -873,7 +944,7 @@
           </div>
 
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:0.76rem; font-weight:900; color:#333;">A. 작성 답변 및 첨부·녹음</span>
+            <span style="font-size:0.76rem; font-weight:900; color:#333;">A. 답변 및 첨부·녹음</span>
             <div class="row-actions" id="qAnsModalAttachActions" style="gap:5px;"></div>
           </div>
 
@@ -884,19 +955,18 @@
 
         <div class="q-modal-side-col">
           <div class="row-actions" style="gap:5px;">
-            <button type="button" class="btn sm is-active" id="qSideTabAll" onclick="setQuestionModalSideTab('all')">전체 보기</button>
-            <button type="button" class="btn sm" id="qSideTabFb" onclick="setQuestionModalSideTab('fb')">피드백만</button>
-            <button type="button" class="btn sm" id="qSideTabMemo" onclick="setQuestionModalSideTab('memo')">내 메모만</button>
+            <button type="button" class="btn sm is-active" id="qSideTabAll" onclick="setQuestionModalSideTab('all')">전체</button>
+            <button type="button" class="btn sm" id="qSideTabFb" onclick="setQuestionModalSideTab('fb')">피드백</button>
+            <button type="button" class="btn sm" id="qSideTabMemo" onclick="setQuestionModalSideTab('memo')">내 메모</button>
           </div>
 
           <div class="q-modal-side-panel" id="qModalSideFbPanel">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
               <strong style="font-size:0.86rem;" id="qAnsModalFbCount">피드백 (0)</strong>
-              <span style="font-size:0.71rem; font-weight:700; color:#555;">스크롤 시에도 따라다님</span>
             </div>
             <div class="q-modal-fb-list" id="qAnsModalFeedbackList"></div>
             <form class="q-modal-fb-form" id="qAnsModalFeedbackForm" onsubmit="handleAddQuestionFeedbackFromModal(event)">
-              <textarea id="qAnsModalFbInput" rows="2" placeholder="답변에 대한 피드백을 작성하세요..." style="font-size:0.82rem; padding:7px 9px;" required></textarea>
+              <textarea id="qAnsModalFbInput" rows="2" placeholder="피드백을 작성하세요..." style="font-size:0.82rem; padding:7px 9px;" required></textarea>
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                 <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="qAnsModalFbAnon" checked><span>익명</span></label>
                 <button type="submit" class="btn sm cyan" id="qAnsModalFbSubmitBtn">피드백 등록</button>
@@ -905,20 +975,20 @@
           </div>
 
           <div class="q-modal-side-panel" id="qModalSideMemoPanel">
-            <strong style="font-size:0.86rem;">피드백 메모 (개인 저장용)</strong>
+            <strong style="font-size:0.86rem;">개인 메모</strong>
             <form id="qModalMemoForm" onsubmit="handleAddMemoFromModal(event)" style="display:flex; flex-direction:column; gap:6px;">
-              <input type="text" id="qModalMemoTitle" placeholder="개인 메모 제목" style="font-size:0.8rem; padding:5px 8px;" required>
-              <textarea id="qModalMemoBody" rows="2" placeholder="답변을 보며 개인 메모 작성..." style="font-size:0.8rem; padding:5px 8px;" required></textarea>
-              <button type="submit" class="btn sm orange">개인 메모 저장</button>
+              <input type="text" id="qModalMemoTitle" placeholder="제목" style="font-size:0.8rem; padding:5px 8px;" required>
+              <textarea id="qModalMemoBody" rows="2" placeholder="개인 메모 작성..." style="font-size:0.8rem; padding:5px 8px;" required></textarea>
+              <button type="submit" class="btn sm orange">저장</button>
             </form>
             <div id="qModalMemoList" style="max-height:20vh; overflow-y:auto;"></div>
           </div>
 
           <div class="q-modal-side-panel" id="qModalSideTempMemoPanel">
-            <strong style="font-size:0.86rem;">개인별 임시 메모 (빠른 초안)</strong>
+            <strong style="font-size:0.86rem;">임시 메모</strong>
             <form id="qModalTempMemoForm" onsubmit="handleAddTempMemoFromModal(event)" style="display:flex; flex-direction:column; gap:6px;">
-              <textarea id="qModalTempMemoInput" rows="2" placeholder="키워드·초안 빠르게 메모..." style="font-size:0.8rem; padding:5px 8px;" required></textarea>
-              <button type="submit" class="btn sm yellow">임시 메모 추가</button>
+              <textarea id="qModalTempMemoInput" rows="2" placeholder="빠른 메모..." style="font-size:0.8rem; padding:5px 8px;" required></textarea>
+              <button type="submit" class="btn sm yellow">추가</button>
             </form>
             <div id="qModalTempMemoList" style="max-height:18vh; overflow-y:auto;"></div>
           </div>
@@ -932,7 +1002,7 @@
     <div class="modal-card" style="max-width:740px; padding:20px; display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
         <div>
-          <strong style="font-size:1.05rem;">📷 OCR 이미지 글자 인식 & 편집</strong>
+          <strong style="font-size:1.05rem;">OCR 입력</strong>
           <div style="font-size:0.76rem; font-weight:800; color:#444;" id="ocrTargetLabel">적용 대상: 스터디 피드 본문</div>
         </div>
         <button type="button" class="btn sm red" onclick="closeOcrModal()">닫기</button>
@@ -940,7 +1010,7 @@
 
       <div class="row-actions" style="justify-content:space-between;">
         <div class="row-actions">
-          <button type="button" class="custom-file-btn" onclick="document.getElementById('ocrImageFileInput').click()">+ 이미지 선택</button>
+          <button type="button" class="custom-file-btn" onclick="document.getElementById('ocrImageFileInput').click()">이미지 선택</button>
           <input type="file" id="ocrImageFileInput" class="sr-file-input" accept="image/*" onchange="onOcrImageFileSelected(this)">
           <select id="ocrLangSelect" onchange="rerunOcrIfReady()" style="width:auto; padding:5px 8px; font-size:0.8rem;">
             <option value="kor+eng" selected>한국어 + 영어</option>
@@ -948,30 +1018,30 @@
             <option value="eng">영어 전용</option>
           </select>
         </div>
-        <span style="font-size:0.74rem; font-weight:800; color:#555;">드래그 앤 드롭 / Ctrl+V 붙여넣기 지원</span>
+        <span style="font-size:0.74rem; font-weight:800; color:#555;">드래그 / Ctrl+V 지원</span>
       </div>
 
       <div class="ocr-preview-box" id="ocrImagePreviewBox" ondragover="event.preventDefault()" ondrop="onOcrImageDrop(event)">
-        <span style="font-size:0.8rem; font-weight:800; color:#555;">이미지를 선택하거나 여기에 드래그 / Ctrl+V 붙여넣기 하세요.</span>
+        <span style="font-size:0.8rem; font-weight:800; color:#555;">이미지를 선택하거나 드래그 / Ctrl+V 하세요.</span>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:5px;">
         <div style="display:flex; justify-content:space-between; font-size:0.76rem; font-weight:800;">
-          <span id="ocrStatusText">이미지를 선택하면 자동으로 글자를 인식합니다.</span>
+          <span id="ocrStatusText">이미지 선택 시 자동 인식합니다.</span>
           <span id="ocrPercentText">0%</span>
         </div>
         <div class="ocr-progress-bar"><div class="ocr-progress-fill" id="ocrProgressBarFill"></div></div>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:5px;">
-        <label for="ocrResultTextarea" style="font-size:0.8rem; font-weight:900;">추출된 텍스트 (적용 전 자유롭게 오탈자 수정·편집 가능)</label>
-        <textarea id="ocrResultTextarea" rows="6" placeholder="OCR 인식 결과가 이곳에 표시되며, 직접 수정한 뒤 아래 버튼으로 입력칸에 반영할 수 있습니다."></textarea>
+        <label for="ocrResultTextarea" style="font-size:0.8rem; font-weight:900;">추출된 텍스트 (편집 가능)</label>
+        <textarea id="ocrResultTextarea" rows="6" placeholder="OCR 인식 결과가 표시됩니다."></textarea>
       </div>
 
       <div class="row-actions" style="justify-content:flex-end;">
         <button type="button" class="btn sm" onclick="closeOcrModal()">취소</button>
-        <button type="button" class="btn sm cyan" onclick="applyOcrText('append')">기존 내용 뒤에 이어붙이기</button>
-        <button type="button" class="btn sm green" onclick="applyOcrText('replace')">입력칸에 적용하기</button>
+        <button type="button" class="btn sm cyan" onclick="applyOcrText('append')">이어붙이기</button>
+        <button type="button" class="btn sm green" onclick="applyOcrText('replace')">적용</button>
       </div>
     </div>
   </div>
@@ -981,7 +1051,7 @@
     <div class="modal-card" style="max-width:520px; padding:20px; display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
         <div>
-          <strong style="font-size:1.05rem;">🎙️ 즉석 음성 녹음 첨부</strong>
+          <strong style="font-size:1.05rem;">음성 녹음</strong>
           <div style="font-size:0.76rem; font-weight:800; color:#444;" id="recTargetLabel">첨부 대상: 스터디 피드</div>
         </div>
         <button type="button" class="btn sm red" onclick="closeVoiceRecorderModal()">닫기</button>
@@ -995,20 +1065,20 @@
       <div class="rec-meter-bar"><div class="rec-meter-fill" id="recMeterFill"></div></div>
 
       <div class="row-actions" style="justify-content:center;">
-        <button type="button" class="btn green" id="recStartBtn" onclick="startVoiceRecording()">● 녹음 시작</button>
+        <button type="button" class="btn green" id="recStartBtn" onclick="startVoiceRecording()">시작</button>
         <button type="button" class="btn yellow" id="recPauseBtn" onclick="togglePauseVoiceRecording()" disabled>일시정지</button>
-        <button type="button" class="btn red" id="recStopBtn" onclick="stopVoiceRecording()" disabled>■ 녹음 완료</button>
+        <button type="button" class="btn red" id="recStopBtn" onclick="stopVoiceRecording()" disabled>완료</button>
       </div>
 
       <div id="recResultSection" style="display:none; flex-direction:column; gap:10px; border-top:2px solid var(--black); padding-top:10px;">
         <div id="recPreviewPlayerWrap"></div>
         <div style="display:flex; flex-direction:column; gap:4px;">
-          <label for="recFileNameInput" style="font-size:0.78rem; font-weight:900;">저장할 녹음 파일 이름</label>
+          <label for="recFileNameInput" style="font-size:0.78rem; font-weight:900;">파일 이름</label>
           <input type="text" id="recFileNameInput" placeholder="예: 면접답변_녹음.webm">
         </div>
         <div class="row-actions" style="justify-content:flex-end;">
           <button type="button" class="btn sm" onclick="resetVoiceRecorderState()">다시 녹음</button>
-          <button type="button" class="btn sm green" id="recAttachConfirmBtn" onclick="confirmAttachVoiceRecording()">첨부파일로 등록</button>
+          <button type="button" class="btn sm green" id="recAttachConfirmBtn" onclick="confirmAttachVoiceRecording()">첨부</button>
         </div>
       </div>
     </div>
@@ -1168,7 +1238,7 @@
         if (isInsert && yearPart.length === 4) {
           requestAnimationFrame(() => {
             try {
-              inputEl.focus();
+              inputEl.focus({ preventScroll: true });
               inputEl.dispatchEvent(new KeyboardEvent('keydown', {
                 key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, which: 39, bubbles: true
               }));
@@ -1180,7 +1250,31 @@
 
     window.attachBirthdateDateInputGuards = attachBirthdateDateInputGuards;
 
-    /* 상단 3버튼 팝업 제어 (캘린더 / 타이머·스톱워치 통합 / 개인별 메모) */
+    /* 상단 메뉴 팝오버 (더보기) 제어 */
+    function toggleTopbarMoreMenu(event) {
+      event?.stopPropagation?.();
+      if (typeof window.closeUnansweredPopover === 'function') {
+        window.closeUnansweredPopover();
+      }
+      const menu = document.getElementById('topbarMoreMenu');
+      if (menu) menu.classList.toggle('is-open');
+    }
+
+    function closeTopbarMoreMenu() {
+      const menu = document.getElementById('topbarMoreMenu');
+      if (menu) menu.classList.remove('is-open');
+    }
+
+    window.toggleTopbarMoreMenu = toggleTopbarMoreMenu;
+    window.closeTopbarMoreMenu = closeTopbarMoreMenu;
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#topbarMoreWrap')) {
+        closeTopbarMoreMenu();
+      }
+    });
+
+    /* 상단 3버튼 팝업 제어 (캘린더 / 타이머 / 메모) */
     function syncTopClockModalDisplay() {
       const srcDisplay = document.getElementById('clockDisplay');
       const srcMode = document.getElementById('clockModeLabel');
@@ -1203,7 +1297,8 @@
     }
 
     function openTopPopup(kind) {
-      closeUnansweredPopover();
+      closeTopbarMoreMenu();
+      window.closeUnansweredPopover?.();
       if (kind === 'calendar') {
         const calSec = document.getElementById('mainCalendarSection');
         const calBody = document.getElementById('topCalendarModalBody');
@@ -1333,13 +1428,6 @@
       });
     }
 
-    function updateScrollTopBarVisibility() {
-      const isPortrait = window.matchMedia('(max-width: 768px), (max-aspect-ratio: 10/11.5)').matches;
-      const scrolled = window.scrollY > 90;
-      document.body.classList.toggle('has-portrait-top-bar', isPortrait && scrolled);
-      document.body.classList.toggle('show-top-utility-bar', !isPortrait && scrolled);
-    }
-
     window.addEventListener('DOMContentLoaded', function () {
       // 스크립트 로드 실패나 네트워크 지연으로 인한 무한 로딩 방지 안전장치
       setTimeout(() => {
@@ -1374,10 +1462,6 @@
         });
         obs.observe(target, { childList: true, subtree: true });
       });
-
-      updateScrollTopBarVisibility();
-      window.addEventListener('scroll', updateScrollTopBarVisibility, { passive: true });
-      window.addEventListener('resize', updateScrollTopBarVisibility, { passive: true });
 
       if (typeof window.renderCalendar === 'function') {
         window.renderCalendar();
