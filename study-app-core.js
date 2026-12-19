@@ -3085,26 +3085,6 @@ function applyCachedSnapshotToUi() {
 
 async function fetchInitialBundle() {
   const ownerKey = getCurrentMemoOwnerKey();
-  try {
-    const boot = await callStudyApi('initStudyBootstrap', {
-      category: 'ALL',
-      dataKey: 'personal_memos_v1',
-      ownerUserId: ownerKey
-    });
-    if (boot && (Array.isArray(boot.posts) || Array.isArray(boot.schedules) || boot.items)) {
-      return {
-        posts: Array.isArray(boot.posts) ? boot.posts : [],
-        schedules: Array.isArray(boot.schedules) ? boot.schedules : [],
-        itemsMap: (boot.items && typeof boot.items === 'object') ? boot.items : {}
-      };
-    }
-  } catch (err) {
-    if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
-      forceRedirectToLogin();
-      return new Promise(() => {});
-    }
-    // GAS에 initStudyBootstrap 미구현 시 개별 API 병렬 호출로 폴백
-  }
 
   const [postsRes, schRes, memoRes] = await Promise.all([
     callStudyApi('listPosts', { category: 'ALL' }),
@@ -3124,6 +3104,7 @@ async function fetchInitialBundle() {
     itemsMap: (memoRes && typeof memoRes.items === 'object') ? memoRes.items : {}
   };
 }
+
 
 async function refreshPostsOnly() {
   if (isAnyRedirectingToLogin()) return;
