@@ -200,10 +200,22 @@ function getQuestionMemberUiState(postId, memberName) {
 }
 
 function rerenderAllPostAndQuestionViews() {
+  const prevX = window.scrollX || window.pageXOffset || 0;
+  const prevY = window.scrollY || window.pageYOffset || 0;
   renderQuestionsOnly();
   window.renderFeed?.();
   window.renderFeedOnly?.();
-  requestAnimationFrame(() => window.expandAllAnswerTextareas?.());
+  if (Math.abs((window.scrollY || window.pageYOffset || 0) - prevY) > 1) {
+    window.scrollTo({ left: prevX, top: prevY, behavior: 'auto' });
+  }
+  requestAnimationFrame(() => {
+    const beforeExpandX = window.scrollX || window.pageXOffset || 0;
+    const beforeExpandY = window.scrollY || window.pageYOffset || 0;
+    window.expandAllAnswerTextareas?.();
+    if (Math.abs((window.scrollY || window.pageYOffset || 0) - beforeExpandY) > 1) {
+      window.scrollTo({ left: beforeExpandX, top: beforeExpandY, behavior: 'auto' });
+    }
+  });
 }
 
 function setQuestionMemberUiState(postId, memberName, patch, shouldRender = true) {
@@ -750,6 +762,9 @@ function updateUnansweredBadge() {
 
 function toggleUnansweredPopover(event) {
   if (event) event.stopPropagation();
+  if (typeof window.closeTopbarMoreMenu === 'function') {
+    window.closeTopbarMoreMenu();
+  }
   const pop = document.getElementById('unansweredPopover');
   if (!pop) return;
   pop.classList.toggle('is-open');
@@ -773,7 +788,7 @@ function renderUnansweredPopoverList() {
   if (!listEl) return;
   const items = getUnansweredQuestions(AppState.unansweredMode);
   if (!items.length) {
-    listEl.innerHTML = '<div style="font-size:0.78rem; font-weight:800; color:#555; padding:8px;">미답변 질문이 없습니다. 🎉</div>';
+    listEl.innerHTML = '<div style="font-size:0.78rem; font-weight:800; color:#555; padding:8px;">미답변 질문이 없습니다.</div>';
     return;
   }
   listEl.innerHTML = items.map(q => {
@@ -792,7 +807,11 @@ function renderUnansweredPopoverList() {
   }).join('');
 }
 
-document.addEventListener('click', () => closeUnansweredPopover());
+document.addEventListener('click', (e) => {
+  if (!e.target?.closest?.('#unansweredNotifWrap')) {
+    closeUnansweredPopover();
+  }
+});
 
 window.parseQuestionAnswersAndFeedback = parseQuestionAnswersAndFeedback;
 window.getEffectiveQuestionDates = getEffectiveQuestionDates;
@@ -830,7 +849,7 @@ function buildQuestionCardHtml(post, viewContext = 'questions') {
   const schBadgeHtml = renderedMultiBadgesHtml
     ? renderedMultiBadgesHtml
     : ((scheduleMeta.linkedSch || qDate)
-      ? `<button type="button" class="schedule-link-badge" ${qDate ? `onclick="window.selectCalendarDate('${escapeHtml(qDate)}')"` : 'disabled'}>📅 ${escapeHtml(qDate || '날짜 미지정')}${scheduleMeta.linkedSch?.title ? ` · ${escapeHtml(scheduleMeta.linkedSch.title)}` : ''}</button>`
+      ? `<button type="button" class="schedule-link-badge" ${qDate ? `onclick="window.selectCalendarDate('${escapeHtml(qDate)}')"` : 'disabled'}>${escapeHtml(qDate || '날짜 미지정')}${scheduleMeta.linkedSch?.title ? ` · ${escapeHtml(scheduleMeta.linkedSch.title)}` : ''}</button>`
       : '<span class="pill anon">일정 미지정</span>');
 
   const memberCardsHtml = STUDY_MEMBERS.map(member => {
@@ -857,7 +876,7 @@ function buildQuestionCardHtml(post, viewContext = 'questions') {
         <div class="q-member-answer-text" style="border:none; background:transparent; padding:0;">${escapeHtml(ansObj.text || '(첨부/녹음 답변)')}</div>
         ${window.renderAttachedFilesHtml?.(ansObj.files || [], postId, ansObj.id || '', !canEditAnswer) || ''}
         <div class="row-actions" style="justify-content:space-between; gap:6px; border-top:1px dashed #ccc; padding-top:8px;">
-          <span style="font-size:0.7rem; color:#666; font-weight:700;">${ansObj.updatedAt ? `수정일: ${escapeHtml(ansObj.updatedAt)}` : ''}</span>
+          <span style="font-size:0.7rem; color:#666; font-weight:700;">${ansObj.updatedAt ? `수정: ${escapeHtml(ansObj.updatedAt)}` : ''}</span>
           <div class="row-actions" style="gap:4px;">
             <button type="button" class="btn sm cyan" style="padding:3px 8px; font-size:0.72rem;" onclick="openQuestionAnswerModal('${escapeHtml(postId)}', '${escapeHtml(member)}')">크게 보기</button>
             ${canEditAnswer ? `<button type="button" class="btn sm yellow" style="padding:3px 8px; font-size:0.72rem;" onclick="startEditingQuestionAnswer('${escapeHtml(postId)}', '${escapeHtml(member)}')">답변 수정</button>` : ''}
@@ -881,9 +900,9 @@ function buildQuestionCardHtml(post, viewContext = 'questions') {
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
           <strong style="font-size:0.78rem;">${escapeHtml(member)} ${hasAnswer ? '답변 수정' : '답변 작성'}</strong>
           <div class="row-actions" style="gap:4px;">
-            <button type="button" class="btn sm yellow" style="padding:2px 7px; font-size:0.7rem;" onclick="openOcrModal('q_answer', '${escapeHtml(postId)}', '${escapeHtml(member)}')">📷 OCR</button>
+            <button type="button" class="btn sm yellow" style="padding:2px 7px; font-size:0.7rem;" onclick="openOcrModal('q_answer', '${escapeHtml(postId)}', '${escapeHtml(member)}')">OCR</button>
             <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.7rem;" onclick="document.getElementById('${fileInpId}').click()">+ 파일</button>
-            <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.7rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(postId)}', memberName: '${escapeHtml(member)}' })">🎙️ 녹음</button>
+            <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.7rem; background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(postId)}', memberName: '${escapeHtml(member)}' })">녹음</button>
             <input type="file" id="${fileInpId}" class="sr-file-input" multiple onchange="onQuestionAnswerFilesSelected(this, '${escapeHtml(postId)}', '${escapeHtml(member)}')">
           </div>
         </div>
@@ -983,8 +1002,8 @@ function buildQuestionCardHtml(post, viewContext = 'questions') {
 
       <div class="q-members-wrap">
         <div class="q-members-header">
-          <span>스터디원 4인 답변 및 개별 피드백</span>
-          <span style="font-size:0.73rem; color:#555;">현재 기준일: ${escapeHtml(getTodayKstDateStr())}</span>
+          <span>4인 답변·피드백</span>
+          <span style="font-size:0.73rem; color:#555;">기준일: ${escapeHtml(getTodayKstDateStr())}</span>
         </div>
         <div class="q-members-grid">${memberCardsHtml}</div>
       </div>
@@ -1145,8 +1164,15 @@ async function saveMemberQuestionAnswer(postId, memberName, event = null, trigge
       reopenedEditor.value = rawSnapshot;
     }
     setQuestionAnswerEmptyError(postId, memberName, emptyMsg, reopenedEditor);
-    reopenedEditor?.focus();
-    reopenedEditor?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    if (reopenedEditor) {
+      reopenedEditor.focus({ preventScroll: true });
+      if (!fromModal) {
+        const rect = reopenedEditor.getBoundingClientRect();
+        if (rect.top < 56 || rect.bottom > window.innerHeight - 16) {
+          reopenedEditor.scrollIntoView?.({ behavior: 'auto', block: 'nearest' });
+        }
+      }
+    }
     return;
   }
 
@@ -1443,7 +1469,7 @@ function renderQuestionAnswerModal() {
   if (attachActionsEl) {
     attachActionsEl.innerHTML = canEdit ? `
       <button type="button" class="btn sm ${AppState.modalState.editingInModal ? '' : 'yellow'}" onclick="toggleQuestionModalAnswerEdit()">${AppState.modalState.editingInModal ? '편집 취소' : (hasAns ? '답변 수정' : '답변 작성')}</button>
-      <button type="button" class="btn sm" style="background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(post.id)}', memberName: '${escapeHtml(activeMember)}' })">🎙️ 즉석 녹음</button>
+      <button type="button" class="btn sm" style="background:#ffd8a8;" onclick="openVoiceRecorderModal({ targetType: 'q_answer', postId: '${escapeHtml(post.id)}', memberName: '${escapeHtml(activeMember)}' })">녹음</button>
     ` : '';
   }
 
@@ -1491,7 +1517,7 @@ function renderQuestionAnswerModal() {
   }
 
   if (footerEl) {
-    footerEl.textContent = ansObj.updatedAt ? `최종 업데이트: ${ansObj.updatedAt}` : '';
+    footerEl.textContent = ansObj.updatedAt ? `수정: ${ansObj.updatedAt}` : '';
   }
 
   if (fbCountEl) fbCountEl.textContent = `피드백 (${fbs.length})`;
@@ -1699,7 +1725,7 @@ function renderMyFeedback() {
   listEl.innerHTML = items.map(it => `
     <div class="fb-item">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <button type="button" class="schedule-link-badge" onclick="window.jumpToPost('${escapeHtml(it.postId)}')">🔗 ${escapeHtml(it.label)}</button>
+        <button type="button" class="schedule-link-badge" onclick="window.jumpToPost('${escapeHtml(it.postId)}')">${escapeHtml(it.label)}</button>
         <span style="font-size:0.72rem; color:#666; font-weight:700;">${escapeHtml(it.createdAt)}</span>
       </div>
       <div style="font-size:0.84rem; font-weight:700;">${escapeHtml(it.text)}</div>
@@ -1808,7 +1834,7 @@ async function runOcrOnImage(imageSrc) {
   const ta = document.getElementById('ocrResultTextarea');
   const lang = document.getElementById('ocrLangSelect')?.value || 'kor+eng';
 
-  if (statusEl) statusEl.textContent = '글자 인식 엔진 준비 중...';
+  if (statusEl) statusEl.textContent = 'OCR 준비 중...';
   if (pctEl) pctEl.textContent = '0%';
   if (fillEl) fillEl.style.width = '0%';
 
@@ -1820,7 +1846,7 @@ async function runOcrOnImage(imageSrc) {
           const pct = Math.round(m.progress * 100);
           if (pctEl) pctEl.textContent = `${pct}%`;
           if (fillEl) fillEl.style.width = `${pct}%`;
-          if (statusEl) statusEl.textContent = '이미지에서 글자를 인식하는 중...';
+          if (statusEl) statusEl.textContent = '글자 인식 중...';
         }
       }
     });
@@ -1830,7 +1856,7 @@ async function runOcrOnImage(imageSrc) {
     if (ta) ta.value = text;
     if (pctEl) pctEl.textContent = '100%';
     if (fillEl) fillEl.style.width = '100%';
-    if (statusEl) statusEl.textContent = text ? '글자 인식 완료! 내용을 확인·편집 후 적용하세요.' : '인식된 글자가 없습니다.';
+    if (statusEl) statusEl.textContent = text ? '인식 완료. 내용 확인 후 적용하세요.' : '인식된 글자가 없습니다.';
   } catch (err) {
     if (statusEl) statusEl.textContent = err.message || 'OCR 인식 중 오류가 발생했습니다.';
   }
@@ -1866,7 +1892,7 @@ function applyOcrText(mode = 'replace') {
     } else if (AppState.ocrState.target === 'comment') {
       window.onCommentInputMention?.(targetEl, AppState.ocrState.targetPostId);
     }
-    targetEl.focus();
+    targetEl.focus({ preventScroll: true });
   }
   closeOcrModal();
 }
@@ -1958,7 +1984,7 @@ function resetVoiceRecorderState() {
   const stopBtn = document.getElementById('recStopBtn');
 
   if (timerEl) timerEl.textContent = '00:00';
-  if (badgeEl) badgeEl.textContent = '녹음 준비 완료';
+  if (badgeEl) badgeEl.textContent = '대기 중';
   if (resSec) resSec.style.display = 'none';
   if (startBtn) startBtn.disabled = false;
   if (pauseBtn) { pauseBtn.disabled = true; pauseBtn.textContent = '일시정지'; }
@@ -2002,7 +2028,7 @@ async function startVoiceRecording() {
       const nameInp = document.getElementById('recFileNameInput');
       const badgeEl = document.getElementById('recStateBadge');
 
-      if (badgeEl) badgeEl.textContent = '녹음 완료 · 미리듣기 가능';
+      if (badgeEl) badgeEl.textContent = '녹음 완료';
       if (resSec) resSec.style.display = 'flex';
       if (playerWrap) {
         const url = URL.createObjectURL(blob);
@@ -2054,7 +2080,7 @@ async function startVoiceRecording() {
     if (startBtn) startBtn.disabled = true;
     if (pauseBtn) pauseBtn.disabled = false;
     if (stopBtn) stopBtn.disabled = false;
-    if (badgeEl) badgeEl.textContent = '● 녹음 진행 중...';
+    if (badgeEl) badgeEl.textContent = '녹음 중...';
   } catch (err) {
     alert('마이크 권한을 허용해 주세요: ' + (err.message || err));
   }
@@ -2075,7 +2101,7 @@ function togglePauseVoiceRecording() {
     rec.resume();
     AppState.recState.paused = false;
     if (pauseBtn) pauseBtn.textContent = '일시정지';
-    if (badgeEl) badgeEl.textContent = '● 녹음 진행 중...';
+    if (badgeEl) badgeEl.textContent = '녹음 중...';
   }
 }
 
@@ -2240,7 +2266,7 @@ function renderClockDisplay() {
   const modeLabel = isTimer ? '타이머' : '스톱워치';
   const stateLabel = cs.running
     ? `${modeLabel} 작동 중`
-    : (isFinished ? '시간 종료!' : `${modeLabel} 대기`);
+    : (isFinished ? '시간 종료' : `${modeLabel} 대기`);
 
   ['clockModeLabel', 'clockBigModeLabel'].forEach(id => {
     const el = document.getElementById(id);
