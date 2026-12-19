@@ -3505,3 +3505,290 @@ window.addEventListener('DOMContentLoaded', async function () {
     });
   }
 });
+/* ==========================================================================
+   미답변 알림 -> 질문/멤버별 답안 팝업 (기본 접힘 + 팝업 내 즉시 입력/저장)
+   ========================================================================== */
+
+function ensureUnansweredQuestionModalDom() {
+  if (!document.getElementById('unansweredQModalStyle')) {
+    const style = document.createElement('style');
+    style.id = 'unansweredQModalStyle';
+    style.textContent = `
+      #unansweredQModal {
+        position: fixed;
+        inset: 0;
+        z-index: 9990;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: rgba(17, 17, 17, 0.55);
+        backdrop-filter: blur(2px);
+      }
+      #unansweredQModal.is-open { display: flex; }
+      .uq-modal-card {
+        width: min(760px, 100%);
+        max-height: 88vh;
+        display: flex;
+        flex-direction: column;
+        background: #fff;
+        border: 2.5px solid #111;
+        box-shadow: 6px 6px 0 #111;
+        overflow: hidden;
+      }
+      .uq-modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 16px;
+        background: #fff7cc;
+        border-bottom: 2px solid #111;
+      }
+      .uq-modal-body {
+        padding: 14px 16px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .uq-question-box {
+        padding: 12px;
+        background: #f8f9fa;
+        border: 2px solid #111;
+      }
+      .uq-member-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .uq-member-acc {
+        border: 2px solid #111;
+        background: #fff;
+      }
+      .uq-member-summary {
+        list-style: none;
+        cursor: pointer;
+        padding: 9px 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-weight: 800;
+        font-size: 0.88rem;
+        background: #f4f4f5;
+      }
+      .uq-member-summary::-webkit-details-marker { display: none; }
+      .uq-member-acc[open] .uq-member-summary {
+        border-bottom: 1.5px solid #111;
+        background: #e9f5ff;
+      }
+      .uq-member-body {
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .uq-answer-ta {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1.5px solid #111;
+        font-size: 0.88rem;
+        line-height: 1.45;
+        resize: vertical;
+        min-height: 84px;
+      }
+      .uq-badge {
+        font-size: 0.72rem;
+        padding: 2px 7px;
+        border: 1.5px solid #111;
+        font-weight: 900;
+        background: #fff;
+      }
+      .uq-badge.is-done { background: #b8f2c2; }
+      .uq-badge.is-empty { background: #ffd6d6; }
+    `;
+    document.head.appendChild(style);
+  }
+
+  let modal = document.getElementById('unansweredQModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'unansweredQModal';
+    modal.innerHTML = `
+      <div class="uq-modal-card" role="dialog" aria-modal="true" aria-labelledby="uqModalTitle">
+        <div class="uq-modal-header">
+          <div style="min-width:0;">
+            <strong id="uqModalTitle" style="font-size:0.96rem; display:block; overflow-wrap:anywhere;">질문 보기</strong>
+            <span id="uqModalMeta" style="font-size:0.75rem; font-weight:700; color:#444;"></span>
+          </div>
+          <div style="display:flex; gap:6px; flex-shrink:0;">
+            <button type="button" class="btn sm" id="uqOpenInFeedBtn">목록에서 보기</button>
+            <button type="button" class="btn sm red" id="uqCloseBtn">닫기</button>
+          </div>
+        </div>
+        <div class="uq-modal-body">
+          <div class="uq-question-box">
+            <div id="uqQuestionContent" style="font-size:0.9rem; font-weight:700; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5;"></div>
+          </div>
+          <div style="font-size:0.8rem; font-weight:900; color:#333;">멤버별 답안 (클릭해서 펼치기)</div>
+          <div id="uqMemberAnswersList" class="uq-member-list"></div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeUnansweredQuestionModal();
+    });
+    modal.querySelector('#uqCloseBtn')?.addEventListener('click', closeUnansweredQuestionModal);
+  }
+  return modal;
+}
+
+function stripAnswerPrefix(rawText) {
+  return String(rawText || '')
+    .replace(/^(?:\[답변:[^\]]+\]\s*|\[\[Q_ANS::[^\]]+\]\]\s*)/, '')
+    .trim();
+}
+
+function renderUnansweredQuestionModalBody(postId) {
+  const modal = ensureUnansweredQuestionModalDom();
+  const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
+  if (!post) return;
+
+  const titleEl = modal.querySelector('#uqModalTitle');
+  const metaEl = modal.querySelector('#uqModalMeta');
+  const contentEl = modal.querySelector('#uqQuestionContent');
+  const listEl = modal.querySelector('#uqMemberAnswersList');
+  const openInFeedBtn = modal.querySelector('#uqOpenInFeedBtn');
+
+  const roundLabel = post.linkedComputedRound || post.sessionRound || '';
+  const dateLabel = post.scheduleDate || '';
+  if (titleEl) titleEl.textContent = `Q. ${post.title || '질문'}`;
+  if (metaEl) metaEl.textContent = [roundLabel, dateLabel, post.authorName].filter(Boolean).join(' · ');
+  if (contentEl) contentEl.textContent = post.content || post.title || '';
+  if (openInFeedBtn) {
+    openInFeedBtn.onclick = () => {
+      closeUnansweredQuestionModal();
+      jumpToPost(post.id, 'questions');
+    };
+  }
+
+  // 기본 접힘 상태 (<details>에 open 속성 없음)
+  const members = Array.isArray(STUDY_MEMBERS) ? STUDY_MEMBERS : ['양승민', '박은정', '이인혜', '문태양'];
+  if (listEl) {
+    listEl.innerHTML = members.map(member => {
+      const cmt = findMemberAnswerCommentForMerge(post.id, member);
+      const answerText = cmt ? stripAnswerPrefix(cmt.text || cmt.content || '') : '';
+      const hasAnswer = Boolean(answerText);
+      const badgeClass = hasAnswer ? 'uq-badge is-done' : 'uq-badge is-empty';
+      const badgeText = hasAnswer ? '작성됨' : '미작성';
+      const safeMember = escapeHtml(member);
+      const safePostId = escapeHtml(post.id);
+      const safeCmtId = escapeHtml(cmt?.id || '');
+
+      return `
+        <details class="uq-member-acc" data-member="${safeMember}">
+          <summary class="uq-member-summary">
+            <span>${safeMember} 답안</span>
+            <span class="${badgeClass}">${badgeText}</span>
+          </summary>
+          <div class="uq-member-body">
+            <textarea
+              class="uq-answer-ta"
+              data-uq-answer="1"
+              data-post-id="${safePostId}"
+              data-member="${safeMember}"
+              data-comment-id="${safeCmtId}"
+              placeholder="${safeMember} 답안을 입력하세요..."
+            >${escapeHtml(answerText)}</textarea>
+            <div style="display:flex; justify-content:flex-end; gap:6px;">
+              <button
+                type="button"
+                class="btn sm green js-uq-save-btn"
+                data-post-id="${safePostId}"
+                data-member="${safeMember}"
+                data-comment-id="${safeCmtId}"
+              >${hasAnswer ? '답안 수정 저장' : '답안 저장'}</button>
+            </div>
+          </div>
+        </details>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.js-uq-save-btn').forEach(btn => {
+      btn.addEventListener('click', () => saveUnansweredModalAnswer(btn));
+    });
+    listEl.querySelectorAll('details.uq-member-acc').forEach(det => {
+      det.addEventListener('toggle', () => {
+        if (det.open) {
+          const ta = det.querySelector('textarea');
+          if (ta) autoExpandTextarea(ta);
+        }
+      });
+    });
+  }
+}
+
+async function saveUnansweredModalAnswer(btn) {
+  const postId = btn.dataset.postId || '';
+  const memberName = btn.dataset.member || '';
+  const existingCommentId = btn.dataset.commentId || '';
+  const bodyEl = btn.closest('.uq-member-body');
+  const ta = bodyEl?.querySelector('textarea.uq-answer-ta');
+  const rawText = String(ta?.value || '').trim();
+
+  if (!rawText) {
+    alert('답안 내용을 입력해 주세요.');
+    ta?.focus();
+    return;
+  }
+
+  btn.disabled = true;
+  try {
+    await window.withScreenLoading(`${memberName} 답안 저장 중...`, async () => {
+      const payloadText = `[답변:${memberName}] ${rawText}`;
+      if (existingCommentId) {
+        await callStudyApi('updateComment', {
+          postId,
+          commentId: existingCommentId,
+          memberName,
+          text: payloadText
+        });
+      } else {
+        await callStudyApi('addComment', {
+          postId,
+          memberName,
+          text: payloadText
+        });
+      }
+
+      await refreshPostsOnly();
+      renderUnansweredQuestionModalBody(postId);
+      window.renderQuestionsOnly?.();
+      window.renderFeed?.();
+      window.updateUnansweredBadge?.();
+    });
+  } catch (err) {
+    alert(err.message || '답안 저장에 실패했습니다.');
+  } finally {
+    if (btn && btn.isConnected) btn.disabled = false;
+  }
+}
+
+function openUnansweredQuestionModal(postId) {
+  const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
+  if (!post) return;
+  const modal = ensureUnansweredQuestionModalDom();
+  renderUnansweredQuestionModalBody(postId);
+  modal.classList.add('is-open');
+}
+
+function closeUnansweredQuestionModal() {
+  const modal = document.getElementById('unansweredQModal');
+  if (modal) modal.classList.remove('is-open');
+}
+
+window.openUnansweredQuestionModal = openUnansweredQuestionModal;
+window.closeUnansweredQuestionModal = closeUnansweredQuestionModal;
