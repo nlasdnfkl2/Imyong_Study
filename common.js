@@ -13,6 +13,10 @@
 
   const AUTH_EXPIRED_CODE_RE = /^(UNAUTHORIZED|UNAUTHENTICATED|SESSION_EXPIRED|INVALID_SESSION|EXPIRED_SESSION|TOKEN_EXPIRED|INVALID_TOKEN|EXPIRED_TOKEN|INVALID_AUTH|TOKEN_REQUIRED|SESSION_REQUIRED|NEED_LOGIN|AUTH_REQUIRED)$/i;
   const AUTH_EXPIRED_MSG_RE = /(세션.{0,12}(만료|종료|없|유효|오류|불일치)|토큰.{0,12}(만료|종료|없|유효|오류|불일치)|(유효하지\s*않은|만료된|잘못된)\s*(세션|토큰|인증)|인증.{0,8}(만료|필요)|로그인.{0,6}만료|로그인.{0,3}필요|다시\s*로그인|session\s*(expired|invalid|missing|not\s*found)|token\s*(expired|invalid|missing|not\s*found)|unauthorized|unauthenticated)/i;
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'
+  ]);
 
   const syncChannel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(SYNC_CHANNEL_NAME)
@@ -21,7 +25,46 @@
   let activeLoadingToast = null;
   let lastSyncLabel = '대기 중';
   let __scrollSaveTimer = null;
+  let __scrollRestoreTimer = null;
+  let __scrollRestoreRaf = null;
+  let __lastProgrammaticScrollAt = 0;
   let isRedirectingToLogin = false;
+
+  if (typeof window.__userScrolledSinceLoad !== 'boolean') {
+    window.__userScrolledSinceLoad = false;
+  }
+
+  function hasUserScrolled() {
+    return Boolean(window.__userScrolledSinceLoad);
+  }
+
+  function cancelScrollRestore() {
+    if (__scrollRestoreRaf !== null) {
+      cancelAnimationFrame(__scrollRestoreRaf);
+      __scrollRestoreRaf = null;
+    }
+    if (__scrollRestoreTimer !== null) {
+      clearTimeout(__scrollRestoreTimer);
+      __scrollRestoreTimer = null;
+    }
+  }
+
+  function markUserScrolled() {
+    window.__userScrolledSinceLoad = true;
+    __lastProgrammaticScrollAt = 0;
+    cancelScrollRestore();
+  }
+
+  ['wheel', 'touchstart', 'touchmove', 'pointerdown'].forEach((evt) => {
+    window.addEventListener(evt, markUserScrolled, { passive: true, capture: true, once: true });
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (hasUserScrolled()) return;
+    if (SCROLL_KEYS.has(e.key)) {
+      markUserScrolled();
+    }
+  }, { passive: true, capture: true });
 
   function isAuthExpiredResponse(target) {
     if (!target) return false;
@@ -55,6 +98,7 @@
 
   function forceRedirectToLogin() {
     if (isRedirectingToLogin) return;
+    cancelScrollRestore();
     hideLoadingNotice();
     clearSession();
     if (isLoginPage()) {
@@ -204,6 +248,7 @@
   }
 
   function saveCurrentScrollPosition() {
+    if (isRedirectingToLogin) return;
     saveViewState({
       scrollX: Math.round(window.scrollX || window.pageXOffset || 0),
       scrollY: Math.round(window.scrollY || window.pageYOffset || 0)
@@ -211,36 +256,71 @@
   }
 
   function restoreSavedScrollPosition(maxAttempts = 18) {
+    if (isRedirectingToLogin || hasUserScrolled()) return;
     const state = getSavedViewState();
     if (!state) return;
     const targetX = Number(state.scrollX || 0);
     const targetY = Number(state.scrollY || 0);
     if (targetX <= 0 && targetY <= 0) return;
 
+    cancelScrollRestore();
+
     let attempts = 0;
+    let lastAppliedY = null;
+
     const tryScroll = () => {
-      attempts += 1;
-      window.scrollTo({ left: targetX, top: targetY, behavior: 'auto' });
-      const currentY = window.scrollY || window.pageYOffset || 0;
+      __scrollRestoreTimer = null;
+      if (isRedirectingToLogin || hasUserScrolled()) {
+        cancelScrollRestore();
+        return;
+      }
+
       const maxScrollableY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const beforeY = window.scrollY || window.pageYOffset || 0;
+
+      // 사용자가 스크롤바를 직접 드래그해 이동시킨 경우 지연 복원 즉시 중단
+      if (attempts > 0 && lastAppliedY !== null) {
+        const expectedBeforeY = Math.min(lastAppliedY, maxScrollableY);
+        if (Math.abs(beforeY - expectedBeforeY) > 80) {
+          cancelScrollRestore();
+          return;
+        }
+      }
+
+      attempts += 1;
+      __lastProgrammaticScrollAt = Date.now();
+      window.scrollTo({ left: targetX, top: targetY, behavior: 'auto' });
+
+      const currentY = window.scrollY || window.pageYOffset || 0;
+      lastAppliedY = Math.min(targetY, maxScrollableY);
+
       const reachedOrClamped =
         Math.abs(currentY - targetY) < 24 ||
         (maxScrollableY < targetY && Math.abs(currentY - maxScrollableY) < 24);
       if (reachedOrClamped || attempts >= maxAttempts) return;
-      setTimeout(tryScroll, 120);
+
+      __scrollRestoreTimer = setTimeout(tryScroll, 120);
     };
 
-    requestAnimationFrame(() => {
-      setTimeout(tryScroll, 80);
+    __scrollRestoreRaf = requestAnimationFrame(() => {
+      __scrollRestoreRaf = null;
+      if (isRedirectingToLogin || hasUserScrolled()) return;
+      __scrollRestoreTimer = setTimeout(tryScroll, 80);
     });
   }
 
   window.addEventListener('scroll', () => {
+    if (isRedirectingToLogin) return;
+    if (Date.now() - __lastProgrammaticScrollAt < 220) return;
     if (__scrollSaveTimer) clearTimeout(__scrollSaveTimer);
-    __scrollSaveTimer = setTimeout(saveCurrentScrollPosition, 120);
+    __scrollSaveTimer = setTimeout(() => {
+      if (isRedirectingToLogin || Date.now() - __lastProgrammaticScrollAt < 220) return;
+      saveCurrentScrollPosition();
+    }, 120);
   }, { passive: true });
 
   window.addEventListener('beforeunload', () => {
+    cancelScrollRestore();
     saveCurrentScrollPosition();
   });
 
@@ -840,7 +920,9 @@
       ]);
       hidePageLoadingOverlay();
     }
-    restoreSavedScrollPosition();
+    if (!hasUserScrolled()) {
+      restoreSavedScrollPosition();
+    }
     broadcastSync('all');
     showNotice('동기화가 완료되었습니다.', 'success');
   }
@@ -1074,12 +1156,13 @@
       host.id = 'libToastHost';
       host.className = 'lib-toast-host';
       host.style.position = 'fixed';
-      host.style.right = '20px';
-      host.style.bottom = '20px';
+      host.style.right = '14px';
+      host.style.bottom = '54px';
       host.style.zIndex = '9999';
       host.style.display = 'flex';
       host.style.flexDirection = 'column';
       host.style.gap = '8px';
+      host.style.pointerEvents = 'none';
       document.body.appendChild(host);
     }
     return host;
@@ -1130,8 +1213,14 @@
   }
 
   function handleExternalSyncEvent() {
-    if (typeof window.refreshAllData === 'function') {
-      window.refreshAllData(false);
+    if (typeof window.runBackgroundRefresh === 'function') {
+      window.runBackgroundRefresh(true);
+    } else if (typeof window.refreshAllData === 'function') {
+      window.refreshAllData(false, {
+        skipCacheApply: true,
+        skipSavedView: true,
+        silentBackground: true
+      });
     }
   }
 
@@ -1172,6 +1261,7 @@
     getSavedViewState,
     saveCurrentScrollPosition,
     restoreSavedScrollPosition,
+    cancelScrollRestore,
     listPosts,
     createPost,
     updatePost,
