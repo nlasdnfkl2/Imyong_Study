@@ -1,9 +1,11 @@
 /* ==========================================================================
-   study-app-features-pack.js (v10 - Full Integrated)
+   study-app-features-pack.js (v11 - Full Integrated)
+   - 관리자(문태양) 전용 기능: 다른 유저 답변 수정/추가/비우기/원본 복원 모달 + 실시간 반영
+   - 유저별 미답변 필터 수정: 미답변:OOO 클릭 시 statusFilter='unanswered' 연동 + 활성 표시 정확화
    - 인쇄 레이아웃: A4 가로 용지 1페이지 3문제(세로로 긴 3단 문제지) + 점선 테두리/구분선/필기선
    - 개구리 파인더 제거 (본문/입력 중 '개구리' 실시간 초록 강조 효과는 유지)
    - 선택 문제 인쇄 버튼: 필터 영역에서 제거 -> 상단 메뉴 모음 및 고정 상단 바에 배치
-   - 네오 브루탈리즘 스타일: 분류 버튼/필터 툴바/배지/상단 버튼/선택 체크박스 전체 적용
+   - 네오 브루탈리즘 스타일: 분류 버튼/필터 툴바/배지/상단 버튼/선택 체크박스/관리자 UI 전체 적용
    - 미답변 본인 계정 인식: 임의 폴백 제거(미인식 시 ''), 폴백 상황에서는 필터 미작동(전체 표시)
    - "글꼴 및 보기 설정": 글꼴 버튼(각 글꼴 적용 표시) + 글자/화면 배율 조정(슬라이더 + 숫자 입력)
    - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바 버튼 클릭 시 팝업 표시
@@ -15,8 +17,14 @@
   window.__studyFeaturesPackInstalled = true;
 
   /* ------------------------------------------------------------------------
-     0. 오픈소스 글꼴팩 목록 (Google Fonts + jsDelivr/Noonnu CDN)
+     0. 기본 상수 및 오픈소스 글꼴팩 목록
      ------------------------------------------------------------------------ */
+  const ADMIN_MEMBER_NAME = '문태양';
+  const FONT_STORAGE_KEY = 'study_pack_font_id';
+  const TEXT_SCALE_STORAGE_KEY = 'study_pack_text_scale';
+  const VIEW_SCALE_STORAGE_KEY = 'study_pack_view_scale';
+  const ADMIN_OVERRIDES_STORAGE_KEY = 'study_pack_admin_answer_overrides_v1';
+
   const FONT_PACKS = [
     {
       id: 'default',
@@ -118,10 +126,6 @@
     }
   ];
 
-  const FONT_STORAGE_KEY = 'study_pack_font_id';
-  const TEXT_SCALE_STORAGE_KEY = 'study_pack_text_scale';
-  const VIEW_SCALE_STORAGE_KEY = 'study_pack_view_scale';
-
   const QUESTION_TYPE_RULES = [
     { key: '레시피 연습', label: '레시피 연습', match: '레시피 연습' },
     { key: '답변 연습', label: '답변 연습', match: '답변 연습' },
@@ -132,14 +136,37 @@
     { key: '중등 비교과 기출', label: '중등(비교과)', match: '중등 비교과 기출' }
   ];
 
+  function getStudyMembers() {
+    return Array.isArray(window.STUDY_MEMBERS) && window.STUDY_MEMBERS.length
+      ? window.STUDY_MEMBERS
+      : ['양승민', '박은정', '이인혜', '문태양'];
+  }
+
+  function getMemberAnswerEntry(answersByMember, member) {
+    if (!answersByMember || !member) return null;
+    if (Object.prototype.hasOwnProperty.call(answersByMember, member)) {
+      return answersByMember[member];
+    }
+    const target = String(member).trim();
+    const matchedKey = Object.keys(answersByMember).find((k) => String(k).trim() === target);
+    return matchedKey ? answersByMember[matchedKey] : null;
+  }
+
+  function getRawParsedQuestion(post) {
+    const fn = window.parseQuestionAnswersAndFeedback;
+    if (typeof fn !== 'function') {
+      return { answersByMember: {}, fbByMember: {} };
+    }
+    const rawFn = fn.__orig || fn;
+    return rawFn.call(window, post) || { answersByMember: {}, fbByMember: {} };
+  }
+
   /**
    * 로그인한 본인 계정 인식.
    * 확실하게 인식되지 않으면 임의 폴백 없이 '' (빈 문자열) 반환.
    */
   function resolveCurrentMember() {
-    const members = Array.isArray(window.STUDY_MEMBERS)
-      ? window.STUDY_MEMBERS
-      : ['양승민', '박은정', '이인혜', '문태양'];
+    const members = getStudyMembers();
 
     const matchMember = (val) => {
       const s = String(val || '').trim();
@@ -178,6 +205,7 @@
       try {
         for (let i = 0; i < store.length; i += 1) {
           const k = store.key(i) || '';
+          if (!k || k.startsWith('study_pack_')) continue;
           if (!storageKeyHint.test(k)) continue;
           const raw = store.getItem(k) || '';
           const found = matchMember(raw);
@@ -197,6 +225,10 @@
 
     // 폴백 없음: 본인 계정을 확실히 못 찾으면 빈 문자열 반환
     return '';
+  }
+
+  function isAdminUser() {
+    return resolveCurrentMember() === ADMIN_MEMBER_NAME;
   }
 
   function clampNumber(val, min, max, fallback) {
@@ -233,7 +265,171 @@
   }
 
   /* ------------------------------------------------------------------------
-     1. 스타일 주입 (네오 브루탈리즘 + 가로 A4 3단 점선 문제지)
+     0-B. 관리자(문태양) 답변 수정 저장소 및 데이터 반영 유틸
+     ------------------------------------------------------------------------ */
+  function loadAdminOverrides() {
+    try {
+      const raw = localStorage.getItem(ADMIN_OVERRIDES_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  let AdminAnswerOverrides = loadAdminOverrides();
+
+  function saveAdminOverrides() {
+    try {
+      localStorage.setItem(ADMIN_OVERRIDES_STORAGE_KEY, JSON.stringify(AdminAnswerOverrides));
+    } catch (_) {}
+  }
+
+  function getAdminOverride(postId, member) {
+    const pid = String(postId || '');
+    const m = String(member || '').trim();
+    if (!pid || !m) return null;
+    return AdminAnswerOverrides[pid]?.[m] || null;
+  }
+
+  function setAdminOverrideRecord(postId, member, record) {
+    const pid = String(postId || '');
+    const m = String(member || '').trim();
+    if (!pid || !m) return;
+    if (!AdminAnswerOverrides[pid] || typeof AdminAnswerOverrides[pid] !== 'object') {
+      AdminAnswerOverrides[pid] = {};
+    }
+    AdminAnswerOverrides[pid][m] = record;
+    saveAdminOverrides();
+  }
+
+  function removeAdminOverrideRecord(postId, member) {
+    const pid = String(postId || '');
+    const m = String(member || '').trim();
+    if (!pid || !m || !AdminAnswerOverrides[pid]) return;
+    delete AdminAnswerOverrides[pid][m];
+    if (Object.keys(AdminAnswerOverrides[pid]).length === 0) {
+      delete AdminAnswerOverrides[pid];
+    }
+    saveAdminOverrides();
+  }
+
+  function applyAdminEditToPostMemory(post, member, newText, prevAns, updatedAt) {
+    if (!post || !member) return false;
+    let mutated = false;
+
+    // 1) post.answers가 멤버 키 기반 객체인 경우
+    if (post.answers && !Array.isArray(post.answers) && typeof post.answers === 'object') {
+      if (Object.prototype.hasOwnProperty.call(post.answers, member)) {
+        const curr = post.answers[member];
+        if (typeof curr === 'string') {
+          post.answers[member] = newText;
+        } else if (curr && typeof curr === 'object') {
+          post.answers[member] = {
+            ...curr,
+            text: newText,
+            updatedAt,
+            updatedBy: ADMIN_MEMBER_NAME
+          };
+        }
+        mutated = true;
+      }
+    }
+
+    // 2) post.answers가 배열인 경우
+    if (!mutated && Array.isArray(post.answers)) {
+      const idx = post.answers.findIndex((item) => {
+        const owner = String(item?.member || item?.author || item?.user || item?.writer || '').trim();
+        return owner === member;
+      });
+      if (idx >= 0) {
+        const curr = post.answers[idx];
+        post.answers[idx] = {
+          ...curr,
+          text: newText,
+          content: Object.prototype.hasOwnProperty.call(curr, 'content') ? newText : curr.content,
+          body: Object.prototype.hasOwnProperty.call(curr, 'body') ? newText : curr.body,
+          updatedAt,
+          updatedBy: ADMIN_MEMBER_NAME
+        };
+        mutated = true;
+      } else {
+        post.answers.push({
+          member,
+          author: member,
+          text: newText,
+          content: newText,
+          updatedAt,
+          updatedBy: ADMIN_MEMBER_NAME
+        });
+        mutated = true;
+      }
+    }
+
+    // 3) commentId / answerId가 정확히 일치하는 댓글 항목만 안전하게 갱신
+    if (!mutated) {
+      const targetId = String(prevAns?.commentId || prevAns?.answerId || prevAns?.id || '').trim();
+      if (targetId) {
+        const commentLists = [];
+        if (Array.isArray(post.comments)) commentLists.push(post.comments);
+        if (Array.isArray(window.AppState?.comments)) commentLists.push(window.AppState.comments);
+
+        for (const list of commentLists) {
+          const hit = list.find((c) => String(c?.id || c?.commentId || '') === targetId);
+          if (!hit) continue;
+
+          const preservePrefix = (oldVal) => {
+            const s = String(oldVal || '');
+            const prefixMatch = s.match(/^(\s*\[답변[^\]]*\]\s*)/);
+            if (prefixMatch && !String(newText).trimStart().startsWith(prefixMatch[1].trim())) {
+              return `${prefixMatch[1]}${newText}`;
+            }
+            return newText;
+          };
+
+          if (Object.prototype.hasOwnProperty.call(hit, 'text')) hit.text = preservePrefix(hit.text);
+          if (Object.prototype.hasOwnProperty.call(hit, 'content')) hit.content = preservePrefix(hit.content);
+          if (Object.prototype.hasOwnProperty.call(hit, 'body')) hit.body = preservePrefix(hit.body);
+          hit.updatedAt = updatedAt;
+          hit.updatedBy = ADMIN_MEMBER_NAME;
+          mutated = true;
+          break;
+        }
+      }
+    }
+
+    return mutated;
+  }
+
+  async function callHostAdminSaveHook(payload) {
+    const hookNames = ['adminSaveMemberAnswer', 'saveMemberAnswer', 'updateMemberAnswer'];
+    let matchedHookName = '';
+    for (const name of hookNames) {
+      if (typeof window[name] === 'function') {
+        matchedHookName = name;
+        break;
+      }
+    }
+
+    window.dispatchEvent(new CustomEvent('study:adminAnswerUpdated', { detail: payload }));
+
+    if (!matchedHookName) {
+      return { hooked: false, persisted: false };
+    }
+
+    const result = await Promise.resolve(window[matchedHookName](payload));
+    if (result === false) {
+      throw new Error(`${matchedHookName} 저장 요청이 실패했습니다.`);
+    }
+    return {
+      hooked: true,
+      hookName: matchedHookName,
+      persisted: Boolean(result?.persisted ?? true)
+    };
+  }
+
+  /* ------------------------------------------------------------------------
+     1. 스타일 주입 (네오 브루탈리즘 + 가로 A4 3단 점선 문제지 + 관리자 수정 UI)
      ------------------------------------------------------------------------ */
   function injectFeatureStyles() {
     if (document.getElementById('studyFeaturesPackStyle')) return;
@@ -369,6 +565,11 @@
         transform: translate(-1px, -1px);
         box-shadow: 4px 4px 0 #111827;
       }
+      .q-pack-btn.q-cat-btn.is-active {
+        background: #22c55e;
+        color: #052e16;
+        box-shadow: 3px 3px 0 #111827;
+      }
       .q-pack-btn.q-cat-btn.is-active-alt {
         background: #facc15;
         color: #111827;
@@ -391,11 +592,53 @@
         color: #fde047;
         box-shadow: 4px 4px 0 #22c55e;
       }
+      .q-pack-btn.is-admin-btn {
+        background: #ddd6fe;
+        color: #2e1065;
+        border: 2px solid #111827;
+        box-shadow: 2.5px 2.5px 0 #111827;
+      }
+      .q-pack-btn.is-admin-btn:hover:not(:disabled) {
+        background: #c4b5fd;
+        color: #1e1b4b;
+      }
+      .q-pack-btn.is-admin-btn.is-inline-sm {
+        padding: 2px 7px;
+        font-size: 0.69rem;
+        margin-left: 6px;
+        box-shadow: 1.5px 1.5px 0 #111827;
+      }
+      .q-pack-btn.is-danger-btn {
+        background: #fecaca;
+        color: #7f1d1d;
+      }
+      .q-pack-btn.is-danger-btn:hover:not(:disabled) {
+        background: #fca5a5;
+      }
       .q-pack-btn:disabled {
         opacity: 0.45;
         cursor: not-allowed;
         box-shadow: none;
         transform: none;
+      }
+
+      .q-admin-edited-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        margin-left: 5px;
+        font-size: 0.66rem;
+        font-weight: 900;
+        color: #2e1065;
+        background: #ede9fe;
+        border: 1.5px solid #111827;
+        border-radius: 0;
+        vertical-align: middle;
+      }
+      .q-admin-cleared-text {
+        color: #64748b;
+        font-style: italic;
+        font-weight: 700;
       }
 
       .q-pack-search {
@@ -519,7 +762,7 @@
         background-color: transparent !important;
       }
 
-      /* 글꼴 및 보기 설정 모달 */
+      /* 공통 모달 */
       .q-pack-modal-backdrop {
         display: none;
         position: fixed;
@@ -543,6 +786,116 @@
         box-shadow: 8px 8px 0 #111827;
         border-radius: 0;
         padding: 16px;
+      }
+      .q-pack-modal-card.is-admin-wide {
+        width: min(650px, 100%);
+      }
+
+      /* 관리자 답변 수정 모달 내부 */
+      .q-admin-qmeta {
+        margin: 10px 0;
+        padding: 8px 10px;
+        background: #f5f3ff;
+        border: 2px solid #111827;
+        font-size: 0.8rem;
+        line-height: 1.45;
+      }
+      .q-admin-member-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 10px 0;
+      }
+      .q-admin-member-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .q-admin-tab-dot {
+        display: inline-block;
+        padding: 1px 4px;
+        font-size: 0.64rem;
+        font-weight: 900;
+        border: 1.5px solid #111827;
+        background: #ffffff;
+        color: #111827;
+      }
+      .q-admin-tab-dot.is-done {
+        background: #bbf7d0;
+      }
+      .q-admin-tab-dot.is-edited {
+        background: #ddd6fe;
+      }
+      .q-admin-info-bar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.74rem;
+        font-weight: 800;
+        color: #334155;
+        margin-bottom: 6px;
+      }
+      .q-admin-textarea {
+        width: 100%;
+        min-height: 210px;
+        padding: 10px;
+        font-family: inherit;
+        font-size: 0.88rem;
+        font-weight: 600;
+        line-height: 1.6;
+        color: #111827;
+        background: #ffffff;
+        border: 2.5px solid #111827;
+        border-radius: 0;
+        box-shadow: 3px 3px 0 #111827;
+        resize: vertical;
+        outline: none;
+      }
+      .q-admin-textarea:focus {
+        background: #fefce8;
+      }
+      .q-admin-files-note {
+        margin-top: 8px;
+        padding: 6px 8px;
+        font-size: 0.74rem;
+        font-weight: 800;
+        color: #334155;
+        background: #f1f5f9;
+        border: 1.5px dashed #475569;
+      }
+      .q-admin-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .q-admin-status {
+        display: none;
+        margin-top: 10px;
+        padding: 7px 10px;
+        font-size: 0.76rem;
+        font-weight: 800;
+        line-height: 1.45;
+        border: 2px solid #111827;
+      }
+      .q-admin-status.is-visible {
+        display: block;
+      }
+      .q-admin-status.is-ok {
+        background: #dcfce7;
+        color: #14532d;
+      }
+      .q-admin-status.is-warn {
+        background: #fef3c7;
+        color: #92400e;
+      }
+      .q-admin-status.is-err {
+        background: #fee2e2;
+        color: #7f1d1d;
       }
 
       .q-scale-panel {
@@ -1051,10 +1404,10 @@
   }
 
   function enhanceFrogLiveInputs() {
-    const candidates = document.querySelectorAll('textarea, input[type="text"], input[type="search"]');
+    const candidates = document.querySelectorAll('textarea, input[type="text"]');
     candidates.forEach((el) => {
       if (el.dataset.frogLiveBound === '1') return;
-      if (el.closest('.q-pack-modal-backdrop')) return;
+      if (el.closest('#qFontPackBackdrop, #qMobilePieBackdrop, #qFeatureToolbar')) return;
       el.dataset.frogLiveBound = '1';
 
       const wrap = document.createElement('div');
@@ -1070,6 +1423,7 @@
       el.classList.add('frog-live-target');
 
       const update = () => syncFrogLiveBackdrop(el, backdrop);
+      el._updateFrogBackdrop = update;
       el.addEventListener('input', update);
       el.addEventListener('scroll', update);
       el.addEventListener('keyup', update);
@@ -1142,9 +1496,7 @@
      4. 개인별 달성도 계산 + 파이 차트 HTML
      ------------------------------------------------------------------------ */
   function computeMemberAchievement(questions) {
-    const members = Array.isArray(window.STUDY_MEMBERS)
-      ? window.STUDY_MEMBERS
-      : ['양승민', '박은정', '이인혜', '문태양'];
+    const members = getStudyMembers();
     const totalQ = questions.length;
 
     return members.map((member, idx) => {
@@ -1153,7 +1505,7 @@
         const parsed = typeof window.parseQuestionAnswersAndFeedback === 'function'
           ? window.parseQuestionAnswersAndFeedback(q)
           : { answersByMember: {} };
-        const ans = parsed.answersByMember?.[member];
+        const ans = getMemberAnswerEntry(parsed?.answersByMember, member);
         const hasText = Boolean(String(ans?.text || '').trim());
         const hasFiles = Array.isArray(ans?.files) && ans.files.length > 0;
         if (hasText || hasFiles) done += 1;
@@ -1625,13 +1977,11 @@
     const parsed = typeof window.parseQuestionAnswersAndFeedback === 'function'
       ? window.parseQuestionAnswersAndFeedback(q)
       : { answersByMember: {} };
-    const members = Array.isArray(window.STUDY_MEMBERS)
-      ? window.STUDY_MEMBERS
-      : ['양승민', '박은정', '이인혜', '문태양'];
+    const members = getStudyMembers();
 
     const targets = memberFilter !== 'ALL' ? [memberFilter] : members;
     return targets.some((m) => {
-      const ans = parsed.answersByMember?.[m];
+      const ans = getMemberAnswerEntry(parsed?.answersByMember, m);
       const hasText = Boolean(String(ans?.text || '').trim());
       const hasFiles = Array.isArray(ans?.files) && ans.files.length > 0;
       return !hasText && !hasFiles;
@@ -1719,9 +2069,7 @@
       allQuestions.map(getQuestionRoundLabel).filter(Boolean)
     )).sort();
 
-    const members = Array.isArray(window.STUDY_MEMBERS)
-      ? window.STUDY_MEMBERS
-      : ['양승민', '박은정', '이인혜', '문태양'];
+    const members = getStudyMembers();
 
     const statusButtons = [
       ['ALL', '전체'],
@@ -1737,8 +2085,10 @@
       ['기타', '기타']
     ];
 
+    const isUnansweredActive = FeatureState.statusFilter === 'unanswered';
+
     toolbar.innerHTML = `
-      ${FeatureState.statusFilter === 'unanswered' && !FeatureState.memberFilter
+      ${isUnansweredActive && !FeatureState.memberFilter
         ? `<div style="font-size:0.74rem; font-weight:900; color:#92400e; background:#fef3c7; border:2px solid #111827; padding:5px 8px;">※ 로그인 계정 미인식: 미답변 필터 미적용 (전체 표시)</div>`
         : ''}
       <div class="q-filter-row">
@@ -1758,10 +2108,10 @@
       <div class="q-filter-row">
         <span class="q-filter-tag">미답변</span>
         ${members.map((m) => `
-          <button type="button" class="q-pack-btn q-cat-btn ${FeatureState.memberFilter === m ? 'is-active' : ''}"
+          <button type="button" class="q-pack-btn q-cat-btn ${isUnansweredActive && FeatureState.memberFilter === m ? 'is-active' : ''}"
             onclick="window.setQuestionFeatureFilter('member', '${escapeForRichText(m)}')">미답변:${escapeForRichText(m)}</button>
         `).join('')}
-        <button type="button" class="q-pack-btn q-cat-btn ${FeatureState.memberFilter === 'ALL' ? 'is-active' : ''}"
+        <button type="button" class="q-pack-btn q-cat-btn ${isUnansweredActive && FeatureState.memberFilter === 'ALL' ? 'is-active' : ''}"
           onclick="window.setQuestionFeatureFilter('member', 'ALL')">미답변:전체</button>
       </div>
       <div class="q-filter-row">
@@ -1796,9 +2146,18 @@
     if (kind === 'member') {
       FeatureState.memberFilter = value;
       FeatureState.memberFilterInitialized = true;
+      FeatureState.statusFilter = 'unanswered';
     }
     if (kind === 'search') FeatureState.searchQuery = String(value || '');
-    window.renderQuestionsOnly?.();
+
+    if (typeof window.renderQuestionsOnly === 'function') {
+      window.renderQuestionsOnly();
+      if (!window.renderQuestionsOnly.__wrapped) {
+        enhanceQuestionCardsDom();
+      }
+    } else {
+      enhanceQuestionCardsDom();
+    }
   };
 
   /* ------------------------------------------------------------------------
@@ -1865,7 +2224,6 @@
         `;
       });
 
-      // 마지막 페이지가 3문제 미만이어도 세로 1/3 폭을 동일하게 유지
       while (colsHtml.length < 3) {
         colsHtml.push('<div class="q-batch-print-item q-batch-print-empty" aria-hidden="true"></div>');
       }
@@ -1876,7 +2234,6 @@
     const container = ensureBatchPrintContainer();
     container.innerHTML = pagesHtml.join('');
 
-    // 인쇄 시에만 가로 A4 @page 규칙 동적 주입
     let pageStyle = document.getElementById('qBatchPageOrientationStyle');
     if (!pageStyle) {
       pageStyle = document.createElement('style');
@@ -1896,6 +2253,509 @@
     document.body.classList.add('q-printing-batch-questions');
     setTimeout(() => window.print(), 60);
   };
+
+  /* ------------------------------------------------------------------------
+     6-B. 관리자(문태양) 전용 타 유저 답변 수정 모달 및 카드 버튼 주입
+     ------------------------------------------------------------------------ */
+  const AdminModalState = {
+    postId: '',
+    member: '',
+    dirty: false
+  };
+
+  function getPostById(postId) {
+    const id = String(postId || '');
+    return (window.AppState?.posts || []).find((p) => String(p.id) === id) || null;
+  }
+
+  function showAdminModalStatus(message, level) {
+    const el = document.getElementById('qAdminAnswerStatus');
+    if (!el) return;
+    el.textContent = message;
+    el.className = `q-admin-status is-visible ${
+      level === 'ok' ? 'is-ok' : level === 'err' ? 'is-err' : 'is-warn'
+    }`;
+  }
+
+  function hideAdminModalStatus() {
+    const el = document.getElementById('qAdminAnswerStatus');
+    if (!el) return;
+    el.textContent = '';
+    el.className = 'q-admin-status';
+  }
+
+  function ensureAdminAnswerModal() {
+    let backdrop = document.getElementById('qAdminAnswerBackdrop');
+    if (backdrop) return backdrop;
+
+    backdrop = document.createElement('div');
+    backdrop.id = 'qAdminAnswerBackdrop';
+    backdrop.className = 'q-pack-modal-backdrop q-pack-reset';
+    backdrop.innerHTML = `
+      <div class="q-pack-modal-card is-admin-wide" role="dialog" aria-modal="true" aria-label="관리자 답변 수정">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2.5px solid #111827;">
+          <strong style="font-size:1rem; font-weight:900;">관리자 답변 수정 <span style="font-size:0.78rem; color:#5b21b6;">(${ADMIN_MEMBER_NAME} 전용)</span></strong>
+          <button type="button" class="q-pack-btn is-active-alt" id="qAdminModalCloseBtn">닫기</button>
+        </div>
+        <div id="qAdminAnswerQMeta" class="q-admin-qmeta"></div>
+        <div id="qAdminAnswerMemberTabs" class="q-admin-member-tabs"></div>
+        <div id="qAdminAnswerInfoBar" class="q-admin-info-bar"></div>
+        <textarea id="qAdminAnswerTextarea" class="q-admin-textarea" placeholder="수정할 답변 내용을 입력하세요. (비우고 저장하면 미답변 상태로 처리됩니다)"></textarea>
+        <div id="qAdminAnswerFilesNote" class="q-admin-files-note" style="display:none;"></div>
+        <div class="q-admin-actions">
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            <button type="button" class="q-pack-btn is-danger-btn" id="qAdminModalClearBtn">답변 비우기</button>
+            <button type="button" class="q-pack-btn" id="qAdminModalRestoreBtn" disabled>원본 복원</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            <button type="button" class="q-pack-btn" id="qAdminModalCancelBtn">취소</button>
+            <button type="button" class="q-pack-btn is-active" id="qAdminModalSaveBtn">저장 (Ctrl+Enter)</button>
+          </div>
+        </div>
+        <div id="qAdminAnswerStatus" class="q-admin-status"></div>
+      </div>
+    `;
+
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) window.closeAdminAnswerEditor();
+    });
+
+    document.body.appendChild(backdrop);
+
+    document.getElementById('qAdminModalCloseBtn').addEventListener('click', () => window.closeAdminAnswerEditor());
+    document.getElementById('qAdminModalCancelBtn').addEventListener('click', () => window.closeAdminAnswerEditor());
+    document.getElementById('qAdminModalClearBtn').addEventListener('click', () => {
+      const ta = document.getElementById('qAdminAnswerTextarea');
+      if (!ta) return;
+      ta.value = '';
+      AdminModalState.dirty = true;
+      ta._updateFrogBackdrop?.();
+      ta.focus();
+    });
+    document.getElementById('qAdminModalRestoreBtn').addEventListener('click', () => restoreAdminAnswerOriginal());
+    document.getElementById('qAdminModalSaveBtn').addEventListener('click', () => saveAdminAnswerEdit());
+
+    const ta = document.getElementById('qAdminAnswerTextarea');
+    ta.addEventListener('input', () => {
+      AdminModalState.dirty = true;
+    });
+    ta.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        saveAdminAnswerEdit();
+      }
+    });
+
+    return backdrop;
+  }
+
+  function renderAdminAnswerModalContents() {
+    const post = getPostById(AdminModalState.postId);
+    if (!post) return;
+
+    const members = getStudyMembers();
+    if (!members.includes(AdminModalState.member)) {
+      AdminModalState.member = members.find((m) => m !== ADMIN_MEMBER_NAME) || members[0] || '';
+    }
+
+    const typeInfo = classifyQuestionByTitle(post);
+    const roundLabel = getQuestionRoundLabel(post);
+    const metaEl = document.getElementById('qAdminAnswerQMeta');
+    if (metaEl) {
+      metaEl.innerHTML = `
+        <div style="font-weight:900; color:#4c1d95;">[${escapeForRichText(typeInfo.label)}]${roundLabel ? ` · ${escapeForRichText(roundLabel)}` : ''}</div>
+        <div style="font-weight:900; color:#111827; margin-top:2px;">Q. ${escapeForRichText(post.title || '(제목 없음)')}</div>
+      `;
+    }
+
+    const effectiveParsed = typeof window.parseQuestionAnswersAndFeedback === 'function'
+      ? window.parseQuestionAnswersAndFeedback(post)
+      : { answersByMember: {} };
+
+    const tabsEl = document.getElementById('qAdminAnswerMemberTabs');
+    if (tabsEl) {
+      tabsEl.innerHTML = '';
+      members.forEach((m) => {
+        const ans = getMemberAnswerEntry(effectiveParsed?.answersByMember, m);
+        const ov = getAdminOverride(post.id, m);
+        const hasContent = Boolean(String(ans?.text || '').trim()) || (Array.isArray(ans?.files) && ans.files.length > 0);
+        const isCurrent = m === AdminModalState.member;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `q-pack-btn q-admin-member-tab ${isCurrent ? 'is-active-alt' : ''}`;
+
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = m === ADMIN_MEMBER_NAME ? `${m}(본인)` : m;
+        btn.appendChild(nameSpan);
+
+        const dot = document.createElement('span');
+        if (ov) {
+          dot.className = 'q-admin-tab-dot is-edited';
+          dot.textContent = '수정됨';
+        } else if (hasContent) {
+          dot.className = 'q-admin-tab-dot is-done';
+          dot.textContent = '완료';
+        } else {
+          dot.className = 'q-admin-tab-dot';
+          dot.textContent = '미작성';
+        }
+        btn.appendChild(dot);
+
+        btn.addEventListener('click', () => {
+          if (m === AdminModalState.member) return;
+          if (AdminModalState.dirty && !confirm('저장하지 않은 수정 내용이 있습니다. 다른 멤버로 이동하시겠습니까?')) {
+            return;
+          }
+          AdminModalState.member = m;
+          AdminModalState.dirty = false;
+          hideAdminModalStatus();
+          renderAdminAnswerModalContents();
+        });
+
+        tabsEl.appendChild(btn);
+      });
+    }
+
+    const activeMember = AdminModalState.member;
+    const effectiveAns = getMemberAnswerEntry(effectiveParsed?.answersByMember, activeMember);
+    const ov = getAdminOverride(post.id, activeMember);
+    const rawText = ov ? String(ov.text ?? '') : String(effectiveAns?.text || '');
+
+    const infoBar = document.getElementById('qAdminAnswerInfoBar');
+    if (infoBar) {
+      const updatedLabel = ov?.updatedAt
+        ? ` (${String(ov.updatedAt).slice(0, 16).replace('T', ' ')} · ${ov.updatedBy || ADMIN_MEMBER_NAME})`
+        : '';
+      const statusText = ov
+        ? (ov.syncedToServer
+            ? `현재 상태: 관리자 수정본 반영됨${updatedLabel}`
+            : `현재 상태: 로컬 관리자 수정본 적용 중${updatedLabel}`)
+        : (rawText.trim() ? '현재 상태: 원본 답변 불러옴' : '현재 상태: 미작성 (새 답변 입력 가능)');
+      infoBar.innerHTML = `
+        <span>대상 유저: <strong style="color:#4c1d95;">${escapeForRichText(activeMember)}</strong></span>
+        <span>${escapeForRichText(statusText)}</span>
+      `;
+    }
+
+    const ta = document.getElementById('qAdminAnswerTextarea');
+    if (ta) {
+      ta.value = rawText;
+      AdminModalState.dirty = false;
+      requestAnimationFrame(() => ta._updateFrogBackdrop?.());
+    }
+
+    const filesNote = document.getElementById('qAdminAnswerFilesNote');
+    const files = Array.isArray(effectiveAns?.files) ? effectiveAns.files : [];
+    if (filesNote) {
+      if (files.length) {
+        const names = files.map((f) => f?.name || f?.title || f?.filename || '첨부파일').join(', ');
+        filesNote.style.display = 'block';
+        filesNote.textContent = `첨부 파일(${files.length}개)은 그대로 유지됩니다: ${names}`;
+      } else {
+        filesNote.style.display = 'none';
+        filesNote.textContent = '';
+      }
+    }
+
+    const restoreBtn = document.getElementById('qAdminModalRestoreBtn');
+    if (restoreBtn) {
+      restoreBtn.disabled = !ov;
+    }
+  }
+
+  window.openAdminAnswerEditor = function openAdminAnswerEditor(postId, targetMember) {
+    if (!isAdminUser()) {
+      alert(`관리자(${ADMIN_MEMBER_NAME}) 계정으로 로그인했을 때만 다른 유저의 답변을 수정할 수 있습니다.`);
+      return;
+    }
+    const post = getPostById(postId);
+    if (!post) {
+      alert('해당 질문을 찾을 수 없습니다.');
+      return;
+    }
+
+    const members = getStudyMembers();
+    AdminModalState.postId = String(post.id);
+    AdminModalState.member = (targetMember && members.includes(targetMember))
+      ? targetMember
+      : (members.find((m) => m !== ADMIN_MEMBER_NAME) || members[0] || '');
+    AdminModalState.dirty = false;
+
+    const backdrop = ensureAdminAnswerModal();
+    enhanceFrogLiveInputs();
+    hideAdminModalStatus();
+    renderAdminAnswerModalContents();
+    backdrop.classList.add('is-open');
+
+    requestAnimationFrame(() => {
+      const ta = document.getElementById('qAdminAnswerTextarea');
+      ta?._updateFrogBackdrop?.();
+      ta?.focus();
+    });
+  };
+
+  window.closeAdminAnswerEditor = function closeAdminAnswerEditor() {
+    if (AdminModalState.dirty && !confirm('저장하지 않은 수정 내용이 있습니다. 창을 닫으시겠습니까?')) {
+      return;
+    }
+    AdminModalState.dirty = false;
+    const backdrop = document.getElementById('qAdminAnswerBackdrop');
+    if (backdrop) backdrop.classList.remove('is-open');
+  };
+
+  function rerenderAfterAdminAnswerChange(postId) {
+    document.querySelectorAll(`article.post-card[data-post-card-id]`).forEach((card) => {
+      if (String(card.dataset.postCardId || '') !== String(postId)) return;
+      card.querySelectorAll('.q-member-answer-text').forEach((el) => {
+        delete el.dataset.richDecorated;
+        delete el.dataset.adminAppliedAt;
+      });
+    });
+
+    if (typeof window.renderQuestionsOnly === 'function') {
+      window.renderQuestionsOnly();
+      if (!window.renderQuestionsOnly.__wrapped) enhanceQuestionCardsDom();
+    } else {
+      enhanceQuestionCardsDom();
+    }
+    if (typeof window.renderFeed === 'function') {
+      window.renderFeed();
+    }
+  }
+
+  async function saveAdminAnswerEdit() {
+    if (!isAdminUser()) {
+      showAdminModalStatus(`관리자(${ADMIN_MEMBER_NAME}) 권한이 확인되지 않아 저장할 수 없습니다.`, 'err');
+      return;
+    }
+    const post = getPostById(AdminModalState.postId);
+    const member = AdminModalState.member;
+    const ta = document.getElementById('qAdminAnswerTextarea');
+    const saveBtn = document.getElementById('qAdminModalSaveBtn');
+    if (!post || !member || !ta) return;
+
+    const newText = String(ta.value ?? '');
+    const rawParsed = getRawParsedQuestion(post);
+    const rawAns = getMemberAnswerEntry(rawParsed?.answersByMember, member);
+    const existingOv = getAdminOverride(post.id, member);
+    const originalText = existingOv
+      ? String(existingOv.originalText ?? '')
+      : String(rawAns?.text || '');
+    const updatedAt = new Date().toISOString();
+
+    const record = {
+      text: newText,
+      cleared: !newText.trim(),
+      originalText,
+      updatedAt,
+      updatedBy: ADMIN_MEMBER_NAME,
+      syncedToServer: false
+    };
+
+    const payload = {
+      postId: String(post.id),
+      post,
+      member,
+      text: newText,
+      previousText: existingOv ? String(existingOv.text ?? '') : String(rawAns?.text || ''),
+      originalText,
+      files: Array.isArray(rawAns?.files) ? rawAns.files : [],
+      editor: ADMIN_MEMBER_NAME,
+      updatedAt,
+      adminOverride: true,
+      mode: 'edit'
+    };
+
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      setAdminOverrideRecord(post.id, member, record);
+      applyAdminEditToPostMemory(post, member, newText, rawAns, updatedAt);
+
+      const hookRes = await callHostAdminSaveHook(payload);
+      if (hookRes.hooked) {
+        record.syncedToServer = Boolean(hookRes.persisted);
+        setAdminOverrideRecord(post.id, member, record);
+        AdminModalState.dirty = false;
+        renderAdminAnswerModalContents();
+        rerenderAfterAdminAnswerChange(post.id);
+        showAdminModalStatus(
+          `${member}님의 답변이 저장되었고 호스트 저장 함수(${hookRes.hookName})로 전달되었습니다.`,
+          'ok'
+        );
+      } else {
+        AdminModalState.dirty = false;
+        renderAdminAnswerModalContents();
+        rerenderAfterAdminAnswerChange(post.id);
+        showAdminModalStatus(
+          `${member}님의 답변이 화면과 브라우저(localStorage)에 반영되었습니다. 다른 기기/시트에도 영구 반영하려면 호스트 앱에 window.adminSaveMemberAnswer 함수를 연결해 주세요.`,
+          'warn'
+        );
+      }
+    } catch (err) {
+      showAdminModalStatus(
+        `서버 저장 중 오류가 발생했습니다(로컬 수정본은 유지됨): ${err?.message || err}`,
+        'err'
+      );
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  }
+
+  async function restoreAdminAnswerOriginal() {
+    if (!isAdminUser()) return;
+    const post = getPostById(AdminModalState.postId);
+    const member = AdminModalState.member;
+    const ov = getAdminOverride(post?.id, member);
+    if (!post || !member || !ov) return;
+
+    if (!confirm(`${member}님의 답변을 관리자 수정 이전 원본으로 복원하시겠습니까?`)) return;
+
+    const rawParsed = getRawParsedQuestion(post);
+    const rawAns = getMemberAnswerEntry(rawParsed?.answersByMember, member);
+    const restoreText = String(ov.originalText ?? rawAns?.text ?? '');
+    const updatedAt = new Date().toISOString();
+
+    removeAdminOverrideRecord(post.id, member);
+    applyAdminEditToPostMemory(post, member, restoreText, rawAns, updatedAt);
+
+    try {
+      await callHostAdminSaveHook({
+        postId: String(post.id),
+        post,
+        member,
+        text: restoreText,
+        previousText: String(ov.text ?? ''),
+        originalText: restoreText,
+        files: Array.isArray(rawAns?.files) ? rawAns.files : [],
+        editor: ADMIN_MEMBER_NAME,
+        updatedAt,
+        adminOverride: true,
+        mode: 'restore'
+      });
+    } catch (_) {}
+
+    AdminModalState.dirty = false;
+    renderAdminAnswerModalContents();
+    rerenderAfterAdminAnswerChange(post.id);
+    showAdminModalStatus(`${member}님의 답변이 수정 이전 원본으로 복원되었습니다.`, 'ok');
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const adminModal = document.getElementById('qAdminAnswerBackdrop');
+    if (adminModal?.classList.contains('is-open')) {
+      window.closeAdminAnswerEditor();
+    }
+  });
+
+  function findMemberBlockInCard(card, member) {
+    const target = String(member || '').trim();
+    if (!target) return null;
+
+    const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(target) : target.replace(/"/g, '\\"');
+    const byAttr = card.querySelector(`[data-member="${esc}"]`);
+    if (byAttr) return byAttr;
+
+    const candidates = card.querySelectorAll(
+      '.q-member-block, .q-member-answer, .answer-item, .member-answer-card, .q-answer-item, .q-answer-card'
+    );
+    for (const block of candidates) {
+      const headerEl = block.querySelector(
+        '.q-member-name, .answer-author, .member-name, .q-member-header, .answer-header, summary, strong, h4, h5'
+      );
+      const headerText = String(headerEl?.textContent || '').trim();
+      if (headerText && (headerText === target || headerText.includes(target))) {
+        return block;
+      }
+    }
+    return null;
+  }
+
+  function applyAdminOverrideDomPatch(card, postId) {
+    const postOverrides = AdminAnswerOverrides[String(postId || '')];
+    if (!postOverrides || typeof postOverrides !== 'object') return;
+
+    Object.entries(postOverrides).forEach(([member, ov]) => {
+      if (!ov) return;
+      const block = findMemberBlockInCard(card, member);
+      if (!block) return;
+
+      const textEl = block.querySelector('.q-member-answer-text') ||
+        (block.classList.contains('q-member-answer-text') ? block : null);
+      if (textEl && textEl.dataset.adminAppliedAt !== String(ov.updatedAt || '')) {
+        const nextText = String(ov.text ?? '');
+        if (!nextText.trim()) {
+          textEl.innerHTML = '<span class="q-admin-cleared-text">(관리자에 의해 답변이 비워졌습니다)</span>';
+        } else {
+          textEl.innerHTML = decorateStudyRichText(nextText);
+        }
+        textEl.dataset.adminAppliedAt = String(ov.updatedAt || '');
+        textEl.dataset.richDecorated = '1';
+      }
+
+      const headerHost = block.querySelector(
+        '.q-member-header, .answer-header, .q-member-name, .answer-author, .member-name, summary'
+      );
+      if (headerHost && !headerHost.querySelector(`.q-admin-edited-badge[data-member-badge="${member}"]`)) {
+        const badge = document.createElement('span');
+        badge.className = 'q-admin-edited-badge';
+        badge.dataset.memberBadge = member;
+        badge.textContent = '관리자 수정됨';
+        headerHost.appendChild(badge);
+      }
+    });
+  }
+
+  function syncAdminControlsOnCard(card, postId) {
+    const adminActive = isAdminUser();
+
+    if (!adminActive) {
+      card.querySelectorAll('.js-admin-edit-btn, .js-admin-card-btn').forEach((el) => el.remove());
+      return;
+    }
+
+    // 1) 질문 카드 상단 버튼 (미작성 멤버 답변도 수정/추가 가능)
+    const topActions = card.querySelector('.post-top .row-actions:last-child') || card.querySelector('.post-top');
+    if (topActions && !card.querySelector('.js-admin-card-btn')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'q-pack-btn is-admin-btn js-admin-card-btn';
+      btn.textContent = '답변 관리(수정)';
+      btn.addEventListener('click', () => window.openAdminAnswerEditor(postId, ''));
+      topActions.appendChild(btn);
+    }
+
+    // 2) 각 타 유저 답변 블록 내부에 인라인 '수정' 버튼 추가
+    const members = getStudyMembers();
+    members.forEach((member) => {
+      if (member === ADMIN_MEMBER_NAME) return;
+      const block = findMemberBlockInCard(card, member);
+      if (!block) return;
+
+      const existingBtn = block.querySelector(`.js-admin-edit-btn[data-edit-member="${member}"]`);
+      if (existingBtn) return;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'q-pack-btn is-admin-btn is-inline-sm js-admin-edit-btn';
+      btn.dataset.editMember = member;
+      btn.textContent = '관리자 수정';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.openAdminAnswerEditor(postId, member);
+      });
+
+      const headerHost = block.querySelector(
+        '.q-member-header, .answer-header, .q-member-name, .answer-author, .member-name, summary'
+      );
+      if (headerHost) {
+        headerHost.appendChild(btn);
+      } else {
+        block.prepend(btn);
+      }
+    });
+  }
 
   /* ------------------------------------------------------------------------
      7. DOM 보강 및 렌더 훅
@@ -1930,7 +2790,7 @@
         titleEl.prepend(badge);
       }
 
-      // 각 문제 카드 상단에는 '인쇄 선택' 체크박스만 배치
+      // 각 문제 카드 상단에는 '인쇄 선택' 체크박스 배치
       const topActions = card.querySelector('.post-top .row-actions:last-child') || card.querySelector('.post-top');
       if (topActions && !card.querySelector('.js-q-print-chk')) {
         const label = document.createElement('label');
@@ -1948,6 +2808,10 @@
         label.appendChild(text);
         topActions.appendChild(label);
       }
+
+      // 관리자(문태양) 수정 오버라이드 반영 + 수정 버튼 동기화
+      applyAdminOverrideDomPatch(card, postId);
+      syncAdminControlsOnCard(card, postId);
 
       const bucket = typeof window.classifyQuestionByDate === 'function'
         ? window.classifyQuestionByDate(post)
@@ -1994,11 +2858,43 @@
     });
   }
 
-  function installHooks() {
-    injectFeatureStyles();
-    applyGlobalFontPack(FeatureState.fontId);
-    applyDisplayScales();
-    syncMemberFilterToCurrentUser();
+  /* ------------------------------------------------------------------------
+     8. 호스트 함수 래핑 (지연 로딩 포함)
+     ------------------------------------------------------------------------ */
+  function tryWrapHostFunctions() {
+    const origParse = window.parseQuestionAnswersAndFeedback;
+    if (typeof origParse === 'function' && !origParse.__adminWrapped) {
+      const wrappedParse = function wrappedParseQuestionAnswersAndFeedback(post, ...rest) {
+        const parsed = origParse.call(this, post, ...rest);
+        if (!post || !parsed) return parsed;
+
+        const pid = String(post.id || '');
+        const postOverrides = AdminAnswerOverrides[pid];
+        if (!postOverrides || typeof postOverrides !== 'object') return parsed;
+
+        const nextAnswers = { ...(parsed.answersByMember || {}) };
+        Object.entries(postOverrides).forEach(([member, ov]) => {
+          if (!ov) return;
+          const prev = getMemberAnswerEntry(nextAnswers, member) || {};
+          nextAnswers[member] = {
+            ...prev,
+            text: String(ov.text ?? ''),
+            files: Array.isArray(prev.files) ? prev.files : [],
+            adminEdited: true,
+            adminEditedBy: ov.updatedBy || ADMIN_MEMBER_NAME,
+            adminEditedAt: ov.updatedAt || ''
+          };
+        });
+
+        return {
+          ...parsed,
+          answersByMember: nextAnswers
+        };
+      };
+      wrappedParse.__adminWrapped = true;
+      wrappedParse.__orig = origParse;
+      window.parseQuestionAnswersAndFeedback = wrappedParse;
+    }
 
     const origRenderQuestions = window.renderQuestionsOnly;
     if (typeof origRenderQuestions === 'function' && !origRenderQuestions.__wrapped) {
@@ -2022,7 +2918,38 @@
       window.renderFeed = wrappedFeed;
     }
 
+    return Boolean(
+      window.parseQuestionAnswersAndFeedback?.__adminWrapped &&
+      window.renderQuestionsOnly?.__wrapped &&
+      window.renderFeed?.__wrapped
+    );
+  }
+
+  function installHooks() {
+    injectFeatureStyles();
+    applyGlobalFontPack(FeatureState.fontId);
+    applyDisplayScales();
+    syncMemberFilterToCurrentUser();
+
+    let allWrapped = tryWrapHostFunctions();
     requestAnimationFrame(enhanceQuestionCardsDom);
+
+    if (!allWrapped) {
+      let retries = 0;
+      const timer = setInterval(() => {
+        retries += 1;
+        allWrapped = tryWrapHostFunctions();
+        enhanceQuestionCardsDom();
+        if (allWrapped || retries >= 6) {
+          clearInterval(timer);
+        }
+      }, 350);
+    }
+
+    window.addEventListener('load', () => {
+      tryWrapHostFunctions();
+      enhanceQuestionCardsDom();
+    });
   }
 
   if (document.readyState === 'loading') {
