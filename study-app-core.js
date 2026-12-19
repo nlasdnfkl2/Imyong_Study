@@ -776,7 +776,7 @@ function renderSessionHeader() {
   const u = AppState.session || {};
   const name = u.name || u.userId || '스터디원';
   const roleLabel = u.role === 'admin' ? '관리자' : '스터디원';
-  const bdayBadge = u.isBirthdayToday ? ' · 🎂 생일 축하합니다!' : '';
+  const bdayBadge = u.isBirthdayToday ? ' · 생일 축하합니다!' : '';
   el.textContent = `${name} (${roleLabel}) · ${getTodayKstDateStr()}${bdayBadge}`;
 }
 
