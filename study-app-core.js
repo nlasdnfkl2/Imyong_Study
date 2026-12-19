@@ -6,10 +6,11 @@
 - 피드 게시물 회차 중복 등록 방지
 - 스터디 캘린더 렌더링, 일정 저장/삭제, 인라인 스터디 1 : 질문 N 연결 관리 (질문당 최대 1개 일정)
 - 질문 상태 분류 (답할 질문 / 예정된 질문 / 지난 질문)
-- 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분)
+- 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분, 스크롤 점프 차단)
 - 개인 메모 수정 기능 & 우측 메모 동행 미니 타이머
-- 세로로 긴 화면에서 스크롤 시 상단 기능 바(타이머 / 메모) 동기화
+- 세로로 긴 화면에서 스크롤 시 상단 기능 바 클래스 전환 (리플로우 없음)
 - 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
+- 자동 백그라운드 새로고침 & 우하단 상태 토스트 (변경점 없을 때 재렌더링 생략)
    ========================================================================== */
 
 const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
@@ -562,12 +563,13 @@ async function callStudyApi(action, extraPayload = {}) {
 window.callStudyApi = callStudyApi;
 
 /* ==========================================================================
-   답변 작성 TEXTAREA 자동 높이 확장 (마지막 줄 + 여백 1줄 + 여유분)
+   답변 작성 TEXTAREA 자동 높이 확장 (마지막 줄 + 여백 1줄 + 여유분, 스크롤 점프 차단)
    ========================================================================== */
 
 let answerTextareaObserver = null;
 let isExpandingTextareas = false;
 let expandTextareaRafId = 0;
+let lastExpandWinWidth = window.innerWidth;
 
 function runWithTextareaObserverPaused(fn) {
   if (isExpandingTextareas) return;
@@ -605,6 +607,21 @@ function applyAutoExpandToElement(el) {
   const computed = window.getComputedStyle(el);
   if (el.offsetParent === null && computed.position !== 'fixed') return;
 
+  const curValue = String(el.value ?? '');
+  const curWidth = Math.round(el.getBoundingClientRect().width);
+  if (
+    el.dataset.lastExpandedValue === curValue &&
+    Number(el.dataset.lastExpandedWidth || 0) === curWidth &&
+    el.style.height
+  ) {
+    return;
+  }
+
+  const scrollParent = el.closest('.q-modal-body-grid, .modal-card');
+  const prevParentTop = scrollParent ? scrollParent.scrollTop : 0;
+  const prevWinX = window.scrollX || window.pageXOffset || 0;
+  const prevWinY = window.scrollY || window.pageYOffset || 0;
+
   const fontSize = parseFloat(computed.fontSize) || 15;
   const parsedLineHeight = parseFloat(computed.lineHeight);
   const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : fontSize * 1.45;
@@ -636,6 +653,16 @@ function applyAutoExpandToElement(el) {
   }
   if (el.style.overflowY !== 'hidden') {
     el.style.overflowY = 'hidden';
+  }
+
+  el.dataset.lastExpandedValue = curValue;
+  el.dataset.lastExpandedWidth = String(curWidth);
+
+  if (scrollParent && Math.abs(scrollParent.scrollTop - prevParentTop) > 1) {
+    scrollParent.scrollTop = prevParentTop;
+  }
+  if (Math.abs((window.scrollY || window.pageYOffset || 0) - prevWinY) > 1) {
+    window.scrollTo({ left: prevWinX, top: prevWinY, behavior: 'auto' });
   }
 }
 
@@ -671,60 +698,48 @@ function scheduleExpandAllAnswerTextareas() {
 function initAutoExpandTextareas() {
   expandAllAnswerTextareas();
 
-  document.addEventListener('input', event => {
-    const target = event.target;
-    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
-      autoExpandTextarea(target);
-    }
-  }, true);
-
-  document.addEventListener('change', event => {
-    const target = event.target;
-    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
-      autoExpandTextarea(target);
-    }
-  }, true);
-
-  document.addEventListener('focusin', event => {
-    const target = event.target;
-    if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
-      autoExpandTextarea(target);
-    }
-  }, true);
+  ['input', 'change', 'focusin'].forEach(evtName => {
+    document.addEventListener(evtName, event => {
+      const target = event.target;
+      if (target && target.tagName === 'TEXTAREA' && isAnswerTextarea(target)) {
+        autoExpandTextarea(target);
+      }
+    }, true);
+  });
 
   if (answerTextareaObserver) {
     answerTextareaObserver.disconnect();
   }
 
+  // style/class 속성 감시 제거: 스크롤 중 상단 바·메모 위치 변경에 반응해 높이가 리셋되지 않게 함
   answerTextareaObserver = new MutationObserver(mutations => {
     if (isExpandingTextareas) return;
-    let needsExpand = false;
+    let hasNewTextarea = false;
     for (const m of mutations) {
-      if (m.type === 'childList' && (m.addedNodes.length || m.removedNodes.length)) {
-        needsExpand = true;
-        break;
-      }
-      if (m.type === 'attributes') {
-        if (m.target?.tagName === 'TEXTAREA' && m.attributeName === 'style') continue;
-        if (m.target?.tagName === 'TEXTAREA' || m.target?.querySelector?.('textarea')) {
-          needsExpand = true;
+      if (m.type !== 'childList' || !m.addedNodes.length) continue;
+      for (const node of m.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.tagName === 'TEXTAREA' || node.querySelector?.('textarea')) {
+          hasNewTextarea = true;
           break;
         }
       }
+      if (hasNewTextarea) break;
     }
-    if (needsExpand) {
+    if (hasNewTextarea) {
       scheduleExpandAllAnswerTextareas();
     }
   });
 
   answerTextareaObserver.observe(document.body, {
     childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['style', 'class', 'hidden']
+    subtree: true
   });
 
+  // 모바일 주소창 숨김(세로 높이만 변화)으로 인한 불필요한 재계산 무시
   window.addEventListener('resize', () => {
+    if (window.innerWidth === lastExpandWinWidth) return;
+    lastExpandWinWidth = window.innerWidth;
     scheduleExpandAllAnswerTextareas();
   }, { passive: true });
 }
@@ -776,7 +791,7 @@ function renderSessionHeader() {
   const u = AppState.session || {};
   const name = u.name || u.userId || '스터디원';
   const roleLabel = u.role === 'admin' ? '관리자' : '스터디원';
-  const bdayBadge = u.isBirthdayToday ? ' · 생일 축하합니다!' : '';
+  const bdayBadge = u.isBirthdayToday ? ' · 생일 축하합니다' : '';
   el.textContent = `${name} (${roleLabel}) · ${getTodayKstDateStr()}${bdayBadge}`;
 }
 
@@ -1870,7 +1885,7 @@ function renderMemoEditEditors() {
 
   if (ta) {
     setTimeout(() => {
-      ta.focus();
+      ta.focus({ preventScroll: true });
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }, 20);
   }
@@ -2299,7 +2314,7 @@ async function handleSaveSchedule(event) {
 
   if (repeatDays.length && repeatEndDate && compareIsoDate(repeatEndDate, date) < 0) {
     alert('반복 종료일은 시작일보다 빠를 수 없습니다.');
-    document.getElementById('schRepeatEnd')?.focus();
+    document.getElementById('schRepeatEnd')?.focus({ preventScroll: true });
     return;
   }
 
@@ -2782,6 +2797,7 @@ function ensureFloatingMiniTimerInMemoCol() {
 
 const VIEW_IDS = ['view-feed', 'view-feedonly', 'view-questions', 'view-myfeedback', 'view-timer'];
 let isTopUtilityBarShown = false;
+let lastTopBarIsPortrait = false;
 
 function isPortraitLongScreen() {
   return window.matchMedia('(max-width: 768px), (max-aspect-ratio: 20/23)').matches;
@@ -2811,19 +2827,13 @@ function ensurePortraitTopUtilityBar() {
 
   const isPortrait = isPortraitLongScreen();
   const scrollTop = getCurrentScrollTop();
-  const shouldShow = isTopUtilityBarShown ? scrollTop > 60 : scrollTop > 110;
-  isTopUtilityBarShown = shouldShow;
+  const shouldShow = isTopUtilityBarShown ? scrollTop > 70 : scrollTop > 120;
+  if (shouldShow === isTopUtilityBarShown && isPortrait === lastTopBarIsPortrait) return;
 
+  isTopUtilityBarShown = shouldShow;
+  lastTopBarIsPortrait = isPortrait;
   document.body.classList.toggle('has-portrait-top-bar', isPortrait && shouldShow);
   document.body.classList.toggle('show-top-utility-bar', !isPortrait && shouldShow);
-
-  bar.style.display = shouldShow ? 'flex' : 'none';
-  if (shouldShow) {
-    const barH = bar.offsetHeight || 50;
-    document.body.style.paddingTop = `${barH}px`;
-  } else {
-    document.body.style.paddingTop = '';
-  }
   syncMiniTimerUi();
 }
 
@@ -2942,7 +2952,7 @@ function initFloatingMemoColumn() {
 }
 
 /* ==========================================================================
-   전체 데이터 로드 및 새로고침 (작성자별 개인 메모 격리 + 캐시 가속)
+   전체 데이터 로드 · 자동 백그라운드 새로고침 · 우하단 토스트
    ========================================================================== */
 
 function getCurrentMemoOwnerKey() {
@@ -3197,6 +3207,109 @@ async function refreshPersonalMemos() {
   }
 }
 
+let lastBundleSigs = { posts: '', schedules: '', memos: '' };
+let bgRefreshTimerId = null;
+let bgLastAttemptMs = 0;
+let bgToastHideTimer = null;
+let __userScrolledSinceLoad = false;
+window.__userScrolledSinceLoad = false;
+
+['wheel', 'touchmove', 'pointerdown'].forEach(evt => {
+  window.addEventListener(evt, () => {
+    __userScrolledSinceLoad = true;
+    window.__userScrolledSinceLoad = true;
+  }, { passive: true, once: true });
+});
+
+function formatNowHm() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function showBgRefreshToast(message, variant = 'info', durationMs = 2000) {
+  const el = document.getElementById('bgRefreshToast');
+  if (!el) return;
+  if (bgToastHideTimer) {
+    clearTimeout(bgToastHideTimer);
+    bgToastHideTimer = null;
+  }
+  el.textContent = String(message || '');
+  el.className = 'is-show';
+  if (variant === 'ok') el.classList.add('is-ok');
+  if (variant === 'err') el.classList.add('is-err');
+
+  if (durationMs > 0) {
+    bgToastHideTimer = setTimeout(() => {
+      el.classList.remove('is-show');
+    }, durationMs);
+  }
+}
+
+function isUserBusyForBgRefresh() {
+  if (AppState.editingPostId || AppState.editingScheduleId || AppState.linkingSchedule || AppState.editingMemoState?.kind) {
+    return true;
+  }
+  if (Object.values(window.__questionCardUiState || {}).some(s => s && s.editing)) {
+    return true;
+  }
+  const active = document.activeElement;
+  if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) {
+    return true;
+  }
+  const openModalIds = [
+    'topCalendarModal', 'topClockModal', 'topMemoModal',
+    'questionAnswerModal', 'ocrModal', 'voiceRecorderModal',
+    'filePreviewModal', 'passwordModal', 'clockBigModal'
+  ];
+  if (openModalIds.some(id => document.getElementById(id)?.style.display === 'flex')) {
+    return true;
+  }
+  if (document.getElementById('qAdminAnswerBackdrop')?.classList.contains('is-open')) {
+    return true;
+  }
+  const draftIds = ['postTitle', 'postContent', 'memoTitle', 'memoBody', 'tempMemoInput', 'schTitle', 'schMemo'];
+  if (draftIds.some(id => String(document.getElementById(id)?.value || '').trim().length > 0)) {
+    return true;
+  }
+  return false;
+}
+
+async function runBackgroundRefresh(force = false) {
+  if (isAnyRedirectingToLogin() || !navigator.onLine) return;
+  if (document.visibilityState !== 'visible') return;
+  if (activeRefreshAllPromise) return;
+  if (isUserBusyForBgRefresh()) return;
+
+  const now = Date.now();
+  if (!force && now - bgLastAttemptMs < 15000) return;
+  bgLastAttemptMs = now;
+
+  showBgRefreshToast('새로고침 중...', 'info', 0);
+  try {
+    await refreshAllData(false, {
+      skipCacheApply: true,
+      skipSavedView: true,
+      silentBackground: true
+    });
+    showBgRefreshToast(`최신 상태 · ${formatNowHm()}`, 'ok', 2000);
+  } catch (_) {
+    showBgRefreshToast('새로고침 실패', 'err', 3000);
+  }
+}
+
+function initBackgroundAutoRefresh() {
+  if (bgRefreshTimerId) return;
+  bgRefreshTimerId = window.setInterval(() => runBackgroundRefresh(false), 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') runBackgroundRefresh(false);
+  });
+  window.addEventListener('focus', () => runBackgroundRefresh(false));
+  window.addEventListener('online', () => runBackgroundRefresh(true));
+}
+
+window.showBgRefreshToast = showBgRefreshToast;
+window.runBackgroundRefresh = runBackgroundRefresh;
+
 let activeRefreshAllPromise = null;
 
 async function refreshAllData(showOverlay = false, options = {}) {
@@ -3207,13 +3320,17 @@ async function refreshAllData(showOverlay = false, options = {}) {
 
   const skipCacheApply = Boolean(options?.skipCacheApply);
   const skipSavedView = Boolean(options?.skipSavedView);
+  const silentBackground = Boolean(options?.silentBackground);
 
   activeRefreshAllPromise = (async () => {
     const hasCachedUi = skipCacheApply
       ? (AppState.posts.length > 0 || AppState.schedules.length > 0 || AppState.memos.length > 0 || AppState.tempMemos.length > 0)
       : applyCachedSnapshotToUi();
-    if (showOverlay && !hasCachedUi) {
+
+    let didShowOverlay = false;
+    if (showOverlay && !hasCachedUi && !silentBackground) {
       setLoadingOverlay(true, '데이터 불러오는 중...');
+      didShowOverlay = true;
     }
 
     try {
@@ -3221,12 +3338,7 @@ async function refreshAllData(showOverlay = false, options = {}) {
       const bundle = await fetchInitialBundle();
       if (isAnyRedirectingToLogin()) return;
 
-      AppState.posts = bundle.posts;
-      AppState.schedules = bundle.schedules;
-      syncScheduleAutoRoundMetadata();
-      syncQuestionClassificationMetadata();
-      writeJsonStorage(postsKey, AppState.posts);
-      writeJsonStorage(schedulesKey, AppState.schedules);
+      bgLastAttemptMs = Date.now();
 
       const candidateKeys = ['personal_memos_v1', 'imyong2_memos'];
       let pickedPayload = null;
@@ -3240,6 +3352,35 @@ async function refreshAllData(showOverlay = false, options = {}) {
           break;
         }
       }
+
+      const nextPostsSig = JSON.stringify(bundle.posts || []);
+      const nextSchedulesSig = JSON.stringify(bundle.schedules || []);
+      const pickedRawForSig = pickedPayload !== null ? JSON.stringify(pickedPayload) : lastBundleSigs.memos;
+
+      const postsChanged = nextPostsSig !== lastBundleSigs.posts;
+      const schedulesChanged = nextSchedulesSig !== lastBundleSigs.schedules;
+      const memosChanged = pickedRawForSig !== lastBundleSigs.memos;
+
+      lastBundleSigs = {
+        posts: nextPostsSig,
+        schedules: nextSchedulesSig,
+        memos: pickedRawForSig
+      };
+
+      // 백그라운드 새로고침 시 변경점이 없으면 DOM 재렌더링 자체를 건너뛰어 스크롤·포커스 흔들림 차단
+      if (silentBackground && !postsChanged && !schedulesChanged && !memosChanged) {
+        return;
+      }
+
+      const prevScrollX = window.scrollX || window.pageXOffset || 0;
+      const prevScrollY = window.scrollY || window.pageYOffset || 0;
+
+      AppState.posts = bundle.posts;
+      AppState.schedules = bundle.schedules;
+      syncScheduleAutoRoundMetadata();
+      syncQuestionClassificationMetadata();
+      writeJsonStorage(postsKey, AppState.posts);
+      writeJsonStorage(schedulesKey, AppState.schedules);
 
       if (pickedPayload !== null) {
         const norm = normalizeMemoBundle(pickedPayload, ownerKey);
@@ -3274,22 +3415,35 @@ async function refreshAllData(showOverlay = false, options = {}) {
       if (!skipSavedView) {
         applySavedViewFromStorage();
       }
+
+      if (silentBackground && Math.abs((window.scrollY || window.pageYOffset || 0) - prevScrollY) > 1) {
+        window.scrollTo({ left: prevScrollX, top: prevScrollY, behavior: 'auto' });
+      }
+
       requestAnimationFrame(() => {
+        const rPrevX = window.scrollX || window.pageXOffset || 0;
+        const rPrevY = window.scrollY || window.pageYOffset || 0;
         expandAllAnswerTextareas();
         renderMemoEditEditors();
         window.enhanceQuestionAnswerEditors?.();
+        if (silentBackground && Math.abs((window.scrollY || window.pageYOffset || 0) - rPrevY) > 1) {
+          window.scrollTo({ left: rPrevX, top: rPrevY, behavior: 'auto' });
+        }
       });
     } catch (err) {
       if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
         forceRedirectToLogin();
         return;
       }
+      if (silentBackground) {
+        throw err;
+      }
       console.error('데이터 로딩 오류:', err);
       if (!hasCachedUi) {
         alert(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
       }
     } finally {
-      if (showOverlay && !isAnyRedirectingToLogin()) setLoadingOverlay(false);
+      if (didShowOverlay && !isAnyRedirectingToLogin()) setLoadingOverlay(false);
       activeRefreshAllPromise = null;
     }
   })();
@@ -3358,7 +3512,10 @@ window.addEventListener('DOMContentLoaded', async function () {
     if (isAnyRedirectingToLogin()) return;
     setLoadingOverlay(false);
     applySavedViewFromStorage();
-    window.ImyongHub?.restoreSavedScrollPosition?.();
+    if (!__userScrolledSinceLoad) {
+      window.ImyongHub?.restoreSavedScrollPosition?.();
+    }
+    initBackgroundAutoRefresh();
     syncMiniTimerUi();
     requestAnimationFrame(() => {
       expandAllAnswerTextareas();
