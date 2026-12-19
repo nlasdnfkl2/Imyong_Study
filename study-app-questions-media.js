@@ -799,7 +799,7 @@ function renderUnansweredPopoverList() {
       : '일정 미지정';
     const titlePreview = q.title || String(q.content || '').slice(0, 40) || '제목 없는 질문';
     return `
-      <button type="button" class="unanswered-item-btn" onclick="closeUnansweredPopover(); window.jumpToPost('${escapeHtml(q.id)}', 'questions')">
+      <button type="button" class="unanswered-item-btn" onclick="closeUnansweredPopover(); openUnansweredQuestionModal('${escapeHtml(q.id)}')">
         <span style="font-size:0.82rem; font-weight:900;">Q. ${escapeHtml(titlePreview)}</span>
         <span style="font-size:0.71rem; font-weight:700; color:#555;">${escapeHtml(dateText)} · ${escapeHtml(q.createdAt || '')}</span>
       </button>
