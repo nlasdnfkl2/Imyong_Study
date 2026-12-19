@@ -1,5 +1,7 @@
 /* ==========================================================================
-   study-app-features-pack.js (v11 - Full Integrated)
+   study-app-features-pack.js (v12 - ImyongHub / common (1).js Integrated)
+   - common (1).js 연동: ImyongHub.getSession() 기반 계정 인식 + addComment/updateComment 서버 저장
+   - 답변 접두사 정규화: [[Q_ANS::이름]] 및 [답변:이름] 호환·중복 방지
    - 관리자(문태양) 전용 기능: 다른 유저 답변 수정/추가/비우기/원본 복원 모달 + 실시간 반영
    - 유저별 미답변 필터 수정: 미답변:OOO 클릭 시 statusFilter='unanswered' 연동 + 활성 표시 정확화
    - 인쇄 레이아웃: A4 가로 용지 1페이지 3문제(세로로 긴 3단 문제지) + 점선 테두리/구분선/필기선
@@ -20,10 +22,12 @@
      0. 기본 상수 및 오픈소스 글꼴팩 목록
      ------------------------------------------------------------------------ */
   const ADMIN_MEMBER_NAME = '문태양';
+  const AUTH_STORAGE_KEY = 'libteacher_study_session_v2';
   const FONT_STORAGE_KEY = 'study_pack_font_id';
   const TEXT_SCALE_STORAGE_KEY = 'study_pack_text_scale';
   const VIEW_SCALE_STORAGE_KEY = 'study_pack_view_scale';
   const ADMIN_OVERRIDES_STORAGE_KEY = 'study_pack_admin_answer_overrides_v1';
+  const ANSWER_PREFIX_RE = /^(?:\s*\[답변:([^\]]+)\]\s*|\s*\[\[Q_ANS::([^\]]+)\]\]\s*)/;
 
   const FONT_PACKS = [
     {
@@ -136,6 +140,35 @@
     { key: '중등 비교과 기출', label: '중등(비교과)', match: '중등 비교과 기출' }
   ];
 
+  function getPostId(post) {
+    return String(post?.id || post?.postId || '');
+  }
+
+  function stripAnswerPrefix(raw) {
+    let text = String(raw ?? '');
+    while (ANSWER_PREFIX_RE.test(text)) {
+      text = text.replace(ANSWER_PREFIX_RE, '');
+    }
+    return text;
+  }
+
+  function getImyongSession() {
+    try {
+      if (window.ImyongHub && typeof window.ImyongHub.getSession === 'function') {
+        const s = window.ImyongHub.getSession();
+        if (s && typeof s === 'object') return s;
+      }
+    } catch (_) {}
+
+    try {
+      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch (_) {}
+
+    return null;
+  }
+
   function getStudyMembers() {
     return Array.isArray(window.STUDY_MEMBERS) && window.STUDY_MEMBERS.length
       ? window.STUDY_MEMBERS
@@ -163,6 +196,7 @@
 
   /**
    * 로그인한 본인 계정 인식.
+   * ImyongHub 세션(libteacher_study_session_v2)을 최우선으로 확인하고,
    * 확실하게 인식되지 않으면 임의 폴백 없이 '' (빈 문자열) 반환.
    */
   function resolveCurrentMember() {
@@ -175,6 +209,14 @@
       return members.find((m) => s.includes(m) || (s.length >= 2 && m.includes(s))) || '';
     };
 
+    // 1) common (1).js (ImyongHub) 공식 세션 최우선 확인
+    const hubSession = getImyongSession();
+    if (hubSession) {
+      const fromSession = matchMember(hubSession.name) || matchMember(hubSession.userId);
+      if (fromSession) return fromSession;
+    }
+
+    // 2) 호스트 전역 상태 및 데이터 속성
     const candidates = [
       window.AppState?.currentUser?.name,
       window.AppState?.currentUser?.member,
@@ -200,12 +242,20 @@
       if (found) return found;
     }
 
+    // 3) 보조 스토리지 탐색 (캐시/뷰 상태/본 팩 키 제외)
     const storageKeyHint = /(member|user|login|account|profile|auth|me|name|current)/i;
     for (const store of [localStorage, sessionStorage]) {
       try {
         for (let i = 0; i < store.length; i += 1) {
           const k = store.key(i) || '';
-          if (!k || k.startsWith('study_pack_')) continue;
+          if (
+            !k ||
+            k.startsWith('study_pack_') ||
+            k.startsWith('libteacher_cache_v2_') ||
+            k === 'libteacher_study_view_state_v2'
+          ) {
+            continue;
+          }
           if (!storageKeyHint.test(k)) continue;
           const raw = store.getItem(k) || '';
           const found = matchMember(raw);
@@ -265,7 +315,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     0-B. 관리자(문태양) 답변 수정 저장소 및 데이터 반영 유틸
+     0-B. 관리자(문태양) 답변 수정 저장소 및 ImyongHub(GAS) 연동 유틸
      ------------------------------------------------------------------------ */
   function loadAdminOverrides() {
     try {
@@ -278,6 +328,7 @@
   }
 
   let AdminAnswerOverrides = loadAdminOverrides();
+  const LastSessionOriginals = new Map(); // 서버 저장 완료 후에도 같은 세션 내 원본 복원 지원
 
   function saveAdminOverrides() {
     try {
@@ -314,8 +365,66 @@
     saveAdminOverrides();
   }
 
-  function applyAdminEditToPostMemory(post, member, newText, prevAns, updatedAt) {
+  function getCommentRawText(comment) {
+    if (!comment || typeof comment !== 'object') return '';
+    return String(comment.text ?? comment.content ?? comment.body ?? '');
+  }
+
+  function getCommentId(comment) {
+    if (!comment || typeof comment !== 'object') return '';
+    return String(comment.commentId || comment.answerId || comment.id || '').trim();
+  }
+
+  function findExistingCommentRecord(post, member, prevAns) {
+    const pid = getPostId(post);
+    const targetMember = String(member || '').trim();
+    const targetId = String(prevAns?.commentId || prevAns?.answerId || prevAns?.id || '').trim();
+
+    const lists = [];
+    if (Array.isArray(post?.comments)) lists.push(post.comments);
+    if (Array.isArray(window.AppState?.comments)) {
+      lists.push(window.AppState.comments.filter((c) => {
+        const cPid = String(c?.postId || c?.targetPostId || '');
+        return !pid || !cPid || cPid === pid;
+      }));
+    }
+
+    // 1) commentId 직접 일치
+    if (targetId) {
+      for (const list of lists) {
+        const hit = list.find((c) => getCommentId(c) === targetId);
+        if (hit) return { comment: hit, commentId: getCommentId(hit) };
+      }
+      return { comment: null, commentId: targetId };
+    }
+
+    // 2) [[Q_ANS::이름]] / [답변:이름] / memberName 기준 최신 답변 댓글 탐색
+    for (const list of lists) {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const c = list[i];
+        if (!c || c.isAnonymous || c.isSecret) continue;
+
+        const cMemberName = String(c.memberName || '').trim();
+        if (cMemberName && cMemberName === targetMember) {
+          return { comment: c, commentId: getCommentId(c) };
+        }
+
+        const raw = getCommentRawText(c);
+        const m = raw.match(ANSWER_PREFIX_RE);
+        const detected = m ? String(m[1] || m[2] || '').trim() : '';
+        if (detected && detected === targetMember) {
+          return { comment: c, commentId: getCommentId(c) };
+        }
+      }
+    }
+
+    return { comment: null, commentId: '' };
+  }
+
+  function applyAdminEditToPostMemory(post, member, newText, prevAns, updatedAt, returnedCommentId) {
     if (!post || !member) return false;
+    const bodyOnly = stripAnswerPrefix(newText).trim();
+    const formattedCommentText = bodyOnly ? `[[Q_ANS::${member}]] ${bodyOnly}` : '';
     let mutated = false;
 
     // 1) post.answers가 멤버 키 기반 객체인 경우
@@ -323,11 +432,11 @@
       if (Object.prototype.hasOwnProperty.call(post.answers, member)) {
         const curr = post.answers[member];
         if (typeof curr === 'string') {
-          post.answers[member] = newText;
+          post.answers[member] = bodyOnly;
         } else if (curr && typeof curr === 'object') {
           post.answers[member] = {
             ...curr,
-            text: newText,
+            text: bodyOnly,
             updatedAt,
             updatedBy: ADMIN_MEMBER_NAME
           };
@@ -346,19 +455,19 @@
         const curr = post.answers[idx];
         post.answers[idx] = {
           ...curr,
-          text: newText,
-          content: Object.prototype.hasOwnProperty.call(curr, 'content') ? newText : curr.content,
-          body: Object.prototype.hasOwnProperty.call(curr, 'body') ? newText : curr.body,
+          text: bodyOnly,
+          content: Object.prototype.hasOwnProperty.call(curr, 'content') ? bodyOnly : curr.content,
+          body: Object.prototype.hasOwnProperty.call(curr, 'body') ? bodyOnly : curr.body,
           updatedAt,
           updatedBy: ADMIN_MEMBER_NAME
         };
         mutated = true;
-      } else {
+      } else if (bodyOnly) {
         post.answers.push({
           member,
           author: member,
-          text: newText,
-          content: newText,
+          text: bodyOnly,
+          content: bodyOnly,
           updatedAt,
           updatedBy: ADMIN_MEMBER_NAME
         });
@@ -366,45 +475,117 @@
       }
     }
 
-    // 3) commentId / answerId가 정확히 일치하는 댓글 항목만 안전하게 갱신
-    if (!mutated) {
-      const targetId = String(prevAns?.commentId || prevAns?.answerId || prevAns?.id || '').trim();
-      if (targetId) {
-        const commentLists = [];
-        if (Array.isArray(post.comments)) commentLists.push(post.comments);
-        if (Array.isArray(window.AppState?.comments)) commentLists.push(window.AppState.comments);
-
-        for (const list of commentLists) {
-          const hit = list.find((c) => String(c?.id || c?.commentId || '') === targetId);
-          if (!hit) continue;
-
-          const preservePrefix = (oldVal) => {
-            const s = String(oldVal || '');
-            const prefixMatch = s.match(/^(\s*\[답변[^\]]*\]\s*)/);
-            if (prefixMatch && !String(newText).trimStart().startsWith(prefixMatch[1].trim())) {
-              return `${prefixMatch[1]}${newText}`;
-            }
-            return newText;
-          };
-
-          if (Object.prototype.hasOwnProperty.call(hit, 'text')) hit.text = preservePrefix(hit.text);
-          if (Object.prototype.hasOwnProperty.call(hit, 'content')) hit.content = preservePrefix(hit.content);
-          if (Object.prototype.hasOwnProperty.call(hit, 'body')) hit.body = preservePrefix(hit.body);
-          hit.updatedAt = updatedAt;
-          hit.updatedBy = ADMIN_MEMBER_NAME;
-          mutated = true;
-          break;
-        }
+    // 3) post.comments / AppState.comments (common (1).js의 [[Q_ANS::이름]] 포맷)
+    const found = findExistingCommentRecord(post, member, prevAns);
+    if (found.comment) {
+      const hit = found.comment;
+      if (Object.prototype.hasOwnProperty.call(hit, 'text')) hit.text = formattedCommentText;
+      if (Object.prototype.hasOwnProperty.call(hit, 'content')) hit.content = formattedCommentText;
+      if (Object.prototype.hasOwnProperty.call(hit, 'body')) hit.body = formattedCommentText;
+      if (!Object.prototype.hasOwnProperty.call(hit, 'text') &&
+          !Object.prototype.hasOwnProperty.call(hit, 'content') &&
+          !Object.prototype.hasOwnProperty.call(hit, 'body')) {
+        hit.text = formattedCommentText;
       }
+      hit.memberName = member;
+      hit.updatedAt = updatedAt;
+      hit.updatedBy = ADMIN_MEMBER_NAME;
+      if (returnedCommentId && !hit.id && !hit.commentId) {
+        hit.id = returnedCommentId;
+        hit.commentId = returnedCommentId;
+      }
+      mutated = true;
+    } else if (bodyOnly && Array.isArray(post.comments)) {
+      const tempId = returnedCommentId || `local_ans_${Date.now()}`;
+      post.comments.push({
+        id: tempId,
+        commentId: tempId,
+        postId: getPostId(post),
+        memberName: member,
+        author: member,
+        text: formattedCommentText,
+        createdAt: updatedAt,
+        updatedAt,
+        updatedBy: ADMIN_MEMBER_NAME
+      });
+      mutated = true;
     }
 
     return mutated;
   }
 
+  async function trySaveViaImyongHub(payload) {
+    const hub = window.ImyongHub;
+    const hasHub = Boolean(
+      hub &&
+      typeof hub.updateComment === 'function' &&
+      typeof hub.addComment === 'function'
+    );
+    const configured = hasHub && (typeof hub.isGasConfigured !== 'function' || hub.isGasConfigured());
+    if (!hasHub || !configured) {
+      return { hooked: false, persisted: false };
+    }
+
+    const bodyOnly = stripAnswerPrefix(payload.text).trim();
+    const formattedText = bodyOnly ? `[[Q_ANS::${payload.member}]] ${bodyOnly}` : '';
+
+    if (payload.commentId) {
+      const res = await hub.updateComment({
+        postId: payload.postId,
+        commentId: payload.commentId,
+        id: payload.commentId,
+        memberName: payload.member,
+        author: payload.member,
+        text: formattedText,
+        adminOverride: true,
+        editor: ADMIN_MEMBER_NAME
+      });
+      if (!res || !res.ok) {
+        throw new Error((res && res.error) || '서버 댓글 수정(updateComment) 요청이 실패했습니다.');
+      }
+      return {
+        hooked: true,
+        hookName: 'ImyongHub.updateComment',
+        persisted: true,
+        response: res,
+        commentId: String(res?.comment?.commentId || res?.comment?.id || res?.commentId || payload.commentId)
+      };
+    }
+
+    if (!bodyOnly) {
+      return {
+        hooked: true,
+        hookName: 'ImyongHub (신규 없음)',
+        persisted: true,
+        response: { ok: true },
+        commentId: ''
+      };
+    }
+
+    const res = await hub.addComment({
+      postId: payload.postId,
+      memberName: payload.member,
+      author: payload.member,
+      text: formattedText,
+      adminOverride: true,
+      editor: ADMIN_MEMBER_NAME
+    });
+    if (!res || !res.ok) {
+      throw new Error((res && res.error) || '서버 답변 등록(addComment) 요청이 실패했습니다.');
+    }
+    return {
+      hooked: true,
+      hookName: 'ImyongHub.addComment',
+      persisted: true,
+      response: res,
+      commentId: String(res?.comment?.commentId || res?.comment?.id || res?.commentId || '')
+    };
+  }
+
   async function callHostAdminSaveHook(payload) {
-    const hookNames = ['adminSaveMemberAnswer', 'saveMemberAnswer', 'updateMemberAnswer'];
+    const customHookNames = ['adminSaveMemberAnswer', 'saveMemberAnswer', 'updateMemberAnswer'];
     let matchedHookName = '';
-    for (const name of hookNames) {
+    for (const name of customHookNames) {
       if (typeof window[name] === 'function') {
         matchedHookName = name;
         break;
@@ -413,19 +594,21 @@
 
     window.dispatchEvent(new CustomEvent('study:adminAnswerUpdated', { detail: payload }));
 
-    if (!matchedHookName) {
-      return { hooked: false, persisted: false };
+    if (matchedHookName) {
+      const result = await Promise.resolve(window[matchedHookName](payload));
+      if (result === false || (result && result.ok === false)) {
+        throw new Error((result && result.error) || `${matchedHookName} 저장 요청이 실패했습니다.`);
+      }
+      return {
+        hooked: true,
+        hookName: matchedHookName,
+        persisted: Boolean(result?.persisted ?? true),
+        response: result,
+        commentId: String(result?.commentId || payload.commentId || '')
+      };
     }
 
-    const result = await Promise.resolve(window[matchedHookName](payload));
-    if (result === false) {
-      throw new Error(`${matchedHookName} 저장 요청이 실패했습니다.`);
-    }
-    return {
-      hooked: true,
-      hookName: matchedHookName,
-      persisted: Boolean(result?.persisted ?? true)
-    };
+    return trySaveViaImyongHub(payload);
   }
 
   /* ------------------------------------------------------------------------
@@ -2188,7 +2371,7 @@
     const allQuestions = (window.AppState?.posts || []).filter(
       (p) => String(p?.category || '').trim() === '질문'
     );
-    const targets = allQuestions.filter((q) => selectedIds.includes(String(q.id)));
+    const targets = allQuestions.filter((q) => selectedIds.includes(getPostId(q)));
     if (!targets.length) {
       alert('선택된 질문을 찾을 수 없습니다.');
       return;
@@ -2265,7 +2448,7 @@
 
   function getPostById(postId) {
     const id = String(postId || '');
-    return (window.AppState?.posts || []).find((p) => String(p.id) === id) || null;
+    return (window.AppState?.posts || []).find((p) => getPostId(p) === id) || null;
   }
 
   function showAdminModalStatus(message, level) {
@@ -2352,6 +2535,7 @@
   function renderAdminAnswerModalContents() {
     const post = getPostById(AdminModalState.postId);
     if (!post) return;
+    const pid = getPostId(post);
 
     const members = getStudyMembers();
     if (!members.includes(AdminModalState.member)) {
@@ -2377,7 +2561,7 @@
       tabsEl.innerHTML = '';
       members.forEach((m) => {
         const ans = getMemberAnswerEntry(effectiveParsed?.answersByMember, m);
-        const ov = getAdminOverride(post.id, m);
+        const ov = getAdminOverride(pid, m);
         const hasContent = Boolean(String(ans?.text || '').trim()) || (Array.isArray(ans?.files) && ans.files.length > 0);
         const isCurrent = m === AdminModalState.member;
 
@@ -2392,7 +2576,7 @@
         const dot = document.createElement('span');
         if (ov) {
           dot.className = 'q-admin-tab-dot is-edited';
-          dot.textContent = '수정됨';
+          dot.textContent = ov.syncedToServer ? '동기화' : '로컬수정';
         } else if (hasContent) {
           dot.className = 'q-admin-tab-dot is-done';
           dot.textContent = '완료';
@@ -2419,19 +2603,26 @@
 
     const activeMember = AdminModalState.member;
     const effectiveAns = getMemberAnswerEntry(effectiveParsed?.answersByMember, activeMember);
-    const ov = getAdminOverride(post.id, activeMember);
-    const rawText = ov ? String(ov.text ?? '') : String(effectiveAns?.text || '');
+    const ov = getAdminOverride(pid, activeMember);
+    const foundComment = findExistingCommentRecord(post, activeMember, effectiveAns);
+    const rawText = stripAnswerPrefix(
+      ov ? String(ov.text ?? '') : String(effectiveAns?.text || '')
+    );
+
+    const sessionOriginalKey = `${pid}::${activeMember}`;
+    const hasOriginal = Boolean(ov) || LastSessionOriginals.has(sessionOriginalKey);
 
     const infoBar = document.getElementById('qAdminAnswerInfoBar');
     if (infoBar) {
       const updatedLabel = ov?.updatedAt
         ? ` (${String(ov.updatedAt).slice(0, 16).replace('T', ' ')} · ${ov.updatedBy || ADMIN_MEMBER_NAME})`
         : '';
+      const modeTag = foundComment.commentId ? '기존 댓글 수정' : '신규 답변 등록';
       const statusText = ov
         ? (ov.syncedToServer
-            ? `현재 상태: 관리자 수정본 반영됨${updatedLabel}`
-            : `현재 상태: 로컬 관리자 수정본 적용 중${updatedLabel}`)
-        : (rawText.trim() ? '현재 상태: 원본 답변 불러옴' : '현재 상태: 미작성 (새 답변 입력 가능)');
+            ? `관리자 수정본 서버 반영됨${updatedLabel}`
+            : `로컬 관리자 수정본 적용 중${updatedLabel}`)
+        : (rawText.trim() ? `원본 불러옴 (${modeTag})` : `미작성 (${modeTag})`);
       infoBar.innerHTML = `
         <span>대상 유저: <strong style="color:#4c1d95;">${escapeForRichText(activeMember)}</strong></span>
         <span>${escapeForRichText(statusText)}</span>
@@ -2460,7 +2651,7 @@
 
     const restoreBtn = document.getElementById('qAdminModalRestoreBtn');
     if (restoreBtn) {
-      restoreBtn.disabled = !ov;
+      restoreBtn.disabled = !hasOriginal;
     }
   }
 
@@ -2476,7 +2667,7 @@
     }
 
     const members = getStudyMembers();
-    AdminModalState.postId = String(post.id);
+    AdminModalState.postId = getPostId(post);
     AdminModalState.member = (targetMember && members.includes(targetMember))
       ? targetMember
       : (members.find((m) => m !== ADMIN_MEMBER_NAME) || members[0] || '');
@@ -2505,12 +2696,15 @@
   };
 
   function rerenderAfterAdminAnswerChange(postId) {
-    document.querySelectorAll(`article.post-card[data-post-card-id]`).forEach((card) => {
+    document.querySelectorAll('article.post-card[data-post-card-id]').forEach((card) => {
       if (String(card.dataset.postCardId || '') !== String(postId)) return;
       card.querySelectorAll('.q-member-answer-text').forEach((el) => {
         delete el.dataset.richDecorated;
         delete el.dataset.adminAppliedAt;
       });
+      if (!AdminAnswerOverrides[String(postId)]) {
+        card.querySelectorAll('.q-admin-edited-badge').forEach((b) => b.remove());
+      }
     });
 
     if (typeof window.renderQuestionsOnly === 'function') {
@@ -2535,14 +2729,24 @@
     const saveBtn = document.getElementById('qAdminModalSaveBtn');
     if (!post || !member || !ta) return;
 
-    const newText = String(ta.value ?? '');
+    const pid = getPostId(post);
+    const sessionOriginalKey = `${pid}::${member}`;
+    const newText = stripAnswerPrefix(ta.value ?? '');
     const rawParsed = getRawParsedQuestion(post);
     const rawAns = getMemberAnswerEntry(rawParsed?.answersByMember, member);
-    const existingOv = getAdminOverride(post.id, member);
+    const foundComment = findExistingCommentRecord(post, member, rawAns);
+    const existingOv = getAdminOverride(pid, member);
+
     const originalText = existingOv
-      ? String(existingOv.originalText ?? '')
-      : String(rawAns?.text || '');
+      ? stripAnswerPrefix(existingOv.originalText ?? '')
+      : LastSessionOriginals.has(sessionOriginalKey)
+        ? LastSessionOriginals.get(sessionOriginalKey)
+        : stripAnswerPrefix(rawAns?.text || '');
     const updatedAt = new Date().toISOString();
+
+    if (!LastSessionOriginals.has(sessionOriginalKey)) {
+      LastSessionOriginals.set(sessionOriginalKey, originalText);
+    }
 
     const record = {
       text: newText,
@@ -2554,11 +2758,12 @@
     };
 
     const payload = {
-      postId: String(post.id),
+      postId: pid,
+      commentId: foundComment.commentId,
       post,
       member,
       text: newText,
-      previousText: existingOv ? String(existingOv.text ?? '') : String(rawAns?.text || ''),
+      previousText: existingOv ? String(existingOv.text ?? '') : stripAnswerPrefix(rawAns?.text || ''),
       originalText,
       files: Array.isArray(rawAns?.files) ? rawAns.files : [],
       editor: ADMIN_MEMBER_NAME,
@@ -2569,32 +2774,44 @@
 
     if (saveBtn) saveBtn.disabled = true;
     try {
-      setAdminOverrideRecord(post.id, member, record);
-      applyAdminEditToPostMemory(post, member, newText, rawAns, updatedAt);
+      setAdminOverrideRecord(pid, member, record);
+      applyAdminEditToPostMemory(post, member, newText, rawAns, updatedAt, '');
 
       const hookRes = await callHostAdminSaveHook(payload);
-      if (hookRes.hooked) {
-        record.syncedToServer = Boolean(hookRes.persisted);
-        setAdminOverrideRecord(post.id, member, record);
+      if (hookRes.hooked && hookRes.persisted) {
+        applyAdminEditToPostMemory(post, member, newText, rawAns, updatedAt, hookRes.commentId);
+        // 서버 영구 반영 완료: 이후 해당 유저가 다른 기기에서 수정한 내용을 덮어쓰지 않도록 로컬 오버라이드 정리
+        removeAdminOverrideRecord(pid, member);
         AdminModalState.dirty = false;
         renderAdminAnswerModalContents();
-        rerenderAfterAdminAnswerChange(post.id);
+        rerenderAfterAdminAnswerChange(pid);
+
+        if (typeof window.refreshAllData === 'function') {
+          try {
+            await Promise.resolve(window.refreshAllData(false));
+          } catch (_) {}
+          renderAdminAnswerModalContents();
+        }
+
         showAdminModalStatus(
-          `${member}님의 답변이 저장되었고 호스트 저장 함수(${hookRes.hookName})로 전달되었습니다.`,
+          `${member}님의 답변이 서버(${hookRes.hookName})에 저장되었습니다.`,
           'ok'
         );
       } else {
         AdminModalState.dirty = false;
         renderAdminAnswerModalContents();
-        rerenderAfterAdminAnswerChange(post.id);
+        rerenderAfterAdminAnswerChange(pid);
         showAdminModalStatus(
-          `${member}님의 답변이 화면과 브라우저(localStorage)에 반영되었습니다. 다른 기기/시트에도 영구 반영하려면 호스트 앱에 window.adminSaveMemberAnswer 함수를 연결해 주세요.`,
+          `${member}님의 답변이 화면과 브라우저(localStorage)에만 반영되었습니다. (ImyongHub 또는 GAS URL 미연결)`,
           'warn'
         );
       }
     } catch (err) {
+      AdminModalState.dirty = false;
+      renderAdminAnswerModalContents();
+      rerenderAfterAdminAnswerChange(pid);
       showAdminModalStatus(
-        `서버 저장 중 오류가 발생했습니다(로컬 수정본은 유지됨): ${err?.message || err}`,
+        `서버 저장 실패 — 현재 브라우저(로컬 수정본)에만 반영되었습니다: ${err?.message || err}`,
         'err'
       );
     } finally {
@@ -2606,39 +2823,67 @@
     if (!isAdminUser()) return;
     const post = getPostById(AdminModalState.postId);
     const member = AdminModalState.member;
-    const ov = getAdminOverride(post?.id, member);
-    if (!post || !member || !ov) return;
+    if (!post || !member) return;
+
+    const pid = getPostId(post);
+    const sessionOriginalKey = `${pid}::${member}`;
+    const ov = getAdminOverride(pid, member);
+    if (!ov && !LastSessionOriginals.has(sessionOriginalKey)) return;
 
     if (!confirm(`${member}님의 답변을 관리자 수정 이전 원본으로 복원하시겠습니까?`)) return;
 
     const rawParsed = getRawParsedQuestion(post);
     const rawAns = getMemberAnswerEntry(rawParsed?.answersByMember, member);
-    const restoreText = String(ov.originalText ?? rawAns?.text ?? '');
+    const foundComment = findExistingCommentRecord(post, member, rawAns);
+    const restoreText = stripAnswerPrefix(
+      ov ? (ov.originalText ?? '') : LastSessionOriginals.get(sessionOriginalKey)
+    );
     const updatedAt = new Date().toISOString();
 
-    removeAdminOverrideRecord(post.id, member);
-    applyAdminEditToPostMemory(post, member, restoreText, rawAns, updatedAt);
+    const wasLocalOnly = Boolean(ov && !ov.syncedToServer);
+    removeAdminOverrideRecord(pid, member);
+    applyAdminEditToPostMemory(post, member, restoreText, rawAns, updatedAt, '');
 
-    try {
-      await callHostAdminSaveHook({
-        postId: String(post.id),
-        post,
-        member,
-        text: restoreText,
-        previousText: String(ov.text ?? ''),
-        originalText: restoreText,
-        files: Array.isArray(rawAns?.files) ? rawAns.files : [],
-        editor: ADMIN_MEMBER_NAME,
-        updatedAt,
-        adminOverride: true,
-        mode: 'restore'
-      });
-    } catch (_) {}
+    let serverRestoreError = '';
+    if (!wasLocalOnly || foundComment.commentId) {
+      try {
+        await callHostAdminSaveHook({
+          postId: pid,
+          commentId: foundComment.commentId,
+          post,
+          member,
+          text: restoreText,
+          previousText: String(ov?.text ?? rawAns?.text ?? ''),
+          originalText: restoreText,
+          files: Array.isArray(rawAns?.files) ? rawAns.files : [],
+          editor: ADMIN_MEMBER_NAME,
+          updatedAt,
+          adminOverride: true,
+          mode: 'restore'
+        });
+      } catch (err) {
+        serverRestoreError = err?.message || String(err);
+      }
+    }
 
+    LastSessionOriginals.delete(sessionOriginalKey);
     AdminModalState.dirty = false;
     renderAdminAnswerModalContents();
-    rerenderAfterAdminAnswerChange(post.id);
-    showAdminModalStatus(`${member}님의 답변이 수정 이전 원본으로 복원되었습니다.`, 'ok');
+    rerenderAfterAdminAnswerChange(pid);
+
+    if (serverRestoreError) {
+      showAdminModalStatus(
+        `로컬은 복원되었으나 서버 원본 복원 요청에 실패했습니다: ${serverRestoreError}`,
+        'err'
+      );
+    } else {
+      if (!wasLocalOnly && typeof window.refreshAllData === 'function') {
+        try {
+          await Promise.resolve(window.refreshAllData(false));
+        } catch (_) {}
+      }
+      showAdminModalStatus(`${member}님의 답변이 수정 이전 원본으로 복원되었습니다.`, 'ok');
+    }
   }
 
   document.addEventListener('keydown', (e) => {
@@ -2674,7 +2919,10 @@
 
   function applyAdminOverrideDomPatch(card, postId) {
     const postOverrides = AdminAnswerOverrides[String(postId || '')];
-    if (!postOverrides || typeof postOverrides !== 'object') return;
+    if (!postOverrides || typeof postOverrides !== 'object') {
+      card.querySelectorAll('.q-admin-edited-badge').forEach((b) => b.remove());
+      return;
+    }
 
     Object.entries(postOverrides).forEach(([member, ov]) => {
       if (!ov) return;
@@ -2684,7 +2932,7 @@
       const textEl = block.querySelector('.q-member-answer-text') ||
         (block.classList.contains('q-member-answer-text') ? block : null);
       if (textEl && textEl.dataset.adminAppliedAt !== String(ov.updatedAt || '')) {
-        const nextText = String(ov.text ?? '');
+        const nextText = stripAnswerPrefix(ov.text ?? '');
         if (!nextText.trim()) {
           textEl.innerHTML = '<span class="q-admin-cleared-text">(관리자에 의해 답변이 비워졌습니다)</span>';
         } else {
@@ -2701,7 +2949,7 @@
         const badge = document.createElement('span');
         badge.className = 'q-admin-edited-badge';
         badge.dataset.memberBadge = member;
-        badge.textContent = '관리자 수정됨';
+        badge.textContent = ov.syncedToServer ? '관리자 수정됨' : '로컬 수정됨';
         headerHost.appendChild(badge);
       }
     });
@@ -2726,7 +2974,7 @@
       topActions.appendChild(btn);
     }
 
-    // 2) 각 타 유저 답변 블록 내부에 인라인 '수정' 버튼 추가
+    // 2) 각 타 유저 답변 블록 내부에 인라인 '관리자 수정' 버튼 추가
     const members = getStudyMembers();
     members.forEach((member) => {
       if (member === ADMIN_MEMBER_NAME) return;
@@ -2777,7 +3025,7 @@
 
     listEl.querySelectorAll('article.post-card[data-post-card-id]').forEach((card) => {
       const postId = String(card.dataset.postCardId || '');
-      const post = allQuestions.find((p) => String(p.id) === postId);
+      const post = allQuestions.find((p) => getPostId(p) === postId);
       if (!post) return;
 
       const typeInfo = classifyQuestionByTitle(post);
@@ -2868,7 +3116,7 @@
         const parsed = origParse.call(this, post, ...rest);
         if (!post || !parsed) return parsed;
 
-        const pid = String(post.id || '');
+        const pid = getPostId(post);
         const postOverrides = AdminAnswerOverrides[pid];
         if (!postOverrides || typeof postOverrides !== 'object') return parsed;
 
@@ -2878,7 +3126,7 @@
           const prev = getMemberAnswerEntry(nextAnswers, member) || {};
           nextAnswers[member] = {
             ...prev,
-            text: String(ov.text ?? ''),
+            text: stripAnswerPrefix(ov.text ?? ''),
             files: Array.isArray(prev.files) ? prev.files : [],
             adminEdited: true,
             adminEditedBy: ov.updatedBy || ADMIN_MEMBER_NAME,
