@@ -1594,15 +1594,28 @@ function resolveDateForQuestionSchedule(question, sch) {
   const isDirectMatch = Boolean(directSchId && schId && directSchId === schId);
 
   const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
-  if (isDirectMatch && repeatDays.length && directDate && doesScheduleOccurOnDate(sch, directDate)) {
-    return directDate;
+
+  // 반복 일정: directDate가 해당 반복 일정의 실제 발생일이면 (directSchId가 비어 있거나 일치할 때) 우선 사용
+  if (repeatDays.length && directDate && (isDirectMatch || !directSchId)) {
+    if (doesScheduleOccurOnDate(sch, directDate)) {
+      return directDate;
+    }
   }
 
+  // directDate가 명시되어 있고 오늘 이후(또는 오늘)인 경우, 과거의 첫 발생일로 덮어쓰지 않도록 보호
   const firstOccDate = getFirstOccurrenceDateForSchedule(sch);
+  if (directDate && (isDirectMatch || !directSchId)) {
+    const todayStr = getTodayKstDateStr();
+    if (!firstOccDate || (compareIsoDate(firstOccDate, todayStr) < 0 && compareIsoDate(directDate, todayStr) >= 0)) {
+      return directDate;
+    }
+  }
+
   if (firstOccDate) return firstOccDate;
 
   return normalizeIso10(sch.date) || (isDirectMatch ? directDate : '');
 }
+
 
 function getRepresentativeScheduleEntryForQuestion(question, todayOverride = '') {
   const linked = getLinkedSchedulesForQuestion(question);
