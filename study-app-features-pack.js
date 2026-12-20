@@ -2324,7 +2324,6 @@
     return 'current';
   }
 
-
   function applyQuestionFiltersOnly() {
     const listEl = document.getElementById('questionsOnlyList');
     if (!listEl) return;
@@ -2378,40 +2377,73 @@
       cardState.push({ card, origIdx, bucket, answeredByMe });
     });
 
-    const bucketOrder = {
-      current: 0,  // 답할 질문
-      upcoming: 1, // 예정된 질문
-      past: 2      // 지난 질문
+    const sectionHeaders = Array.from(listEl.children).filter(
+      (el) => !el.matches('article.post-card[data-post-card-id]')
+    );
+
+    if (sectionHeaders.length === 0) {
+      // 섹션 헤더가 없는 경우에만 기존처럼 listEl 맨 뒤로 재정렬
+      const bucketOrder = {
+        current: 0,  // 답할 질문
+        upcoming: 1, // 예정된 질문
+        past: 2      // 지난 질문
+      };
+
+      if (FeatureState.statusFilter === 'ALL') {
+        cardState.sort((a, b) => {
+          const orderA = bucketOrder[a.bucket] ?? 99;
+          const orderB = bucketOrder[b.bucket] ?? 99;
+          if (orderA !== orderB) {
+            return orderA - orderB;
+          }
+          if (a.answeredByMe !== b.answeredByMe) {
+            return a.answeredByMe ? 1 : -1;
+          }
+          return a.origIdx - b.origIdx;
+        });
+        cardState.forEach(({ card }) => listEl.appendChild(card));
+      } else if (
+        FeatureState.statusFilter === 'current' ||
+        FeatureState.statusFilter === 'upcoming' ||
+        FeatureState.statusFilter === 'past'
+      ) {
+        cardState.sort((a, b) => {
+          if (a.answeredByMe !== b.answeredByMe) {
+            return a.answeredByMe ? 1 : -1;
+          }
+          return a.origIdx - b.origIdx;
+        });
+        cardState.forEach(({ card }) => listEl.appendChild(card));
+      }
+      return;
+    }
+
+    // 섹션 헤더가 있는 경우: 각 헤더 텍스트에 맞춰 바로 아래에 카드 배치 (미답변 우선)
+    const findHeader = (keyword) =>
+      sectionHeaders.find((el) => (el.textContent || '').includes(keyword));
+
+    const hCurrent = findHeader('답할 질문');
+    const hUpcoming = findHeader('예정된 질문');
+    const hPast = findHeader('지난 질문');
+
+    const appendAfterHeader = (headerEl, items) => {
+      if (!headerEl || !items.length) return;
+      items.sort((a, b) => {
+        if (a.answeredByMe !== b.answeredByMe) {
+          return a.answeredByMe ? 1 : -1;
+        }
+        return a.origIdx - b.origIdx;
+      });
+      let anchor = headerEl;
+      items.forEach(({ card }) => {
+        anchor.insertAdjacentElement('afterend', card);
+        anchor = card;
+      });
     };
 
-    if (FeatureState.statusFilter === 'ALL') {
-      // '전체' 탭: 분류 순서(답할 -> 예정된 -> 지난) 유지 + 각 분류 내에서 미답변 -> 답변 완료
-      cardState.sort((a, b) => {
-        const orderA = bucketOrder[a.bucket] ?? 99;
-        const orderB = bucketOrder[b.bucket] ?? 99;
-        if (orderA !== orderB) {
-          return orderA - orderB;
-        }
-        if (a.answeredByMe !== b.answeredByMe) {
-          return a.answeredByMe ? 1 : -1;
-        }
-        return a.origIdx - b.origIdx;
-      });
-      cardState.forEach(({ card }) => listEl.appendChild(card));
-    } else if (
-      FeatureState.statusFilter === 'current' ||
-      FeatureState.statusFilter === 'upcoming' ||
-      FeatureState.statusFilter === 'past'
-    ) {
-      // 개별 탭: 미답변 -> 답변 완료 (같은 그룹 내 기존 순서 유지)
-      cardState.sort((a, b) => {
-        if (a.answeredByMe !== b.answeredByMe) {
-          return a.answeredByMe ? 1 : -1;
-        }
-        return a.origIdx - b.origIdx;
-      });
-      cardState.forEach(({ card }) => listEl.appendChild(card));
-    }
+    appendAfterHeader(hCurrent, cardState.filter((c) => c.bucket === 'current'));
+    appendAfterHeader(hUpcoming, cardState.filter((c) => c.bucket === 'upcoming'));
+    appendAfterHeader(hPast, cardState.filter((c) => c.bucket === 'past'));
   }
 
 
