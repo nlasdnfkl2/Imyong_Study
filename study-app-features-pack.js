@@ -2250,7 +2250,10 @@
     const currentMember = resolveCurrentMember();
     const query = FeatureState.searchQuery.trim().toLowerCase();
 
-    listEl.querySelectorAll('article.post-card[data-post-card-id]').forEach((card) => {
+    const cards = Array.from(listEl.querySelectorAll('article.post-card[data-post-card-id]'));
+    const cardState = [];
+
+    cards.forEach((card, origIdx) => {
       const postId = String(card.dataset.postCardId || '');
       const post = allQuestions.find((p) => getPostId(p) === postId);
       if (!post) return;
@@ -2266,8 +2269,8 @@
       if (FeatureState.statusFilter === 'unanswered') {
         matches = isQuestionUnansweredForFilter(post, currentMember);
       } else if (FeatureState.statusFilter === 'current') {
-        // 이번 회차(current) 중 아직 내가 답변하지 않은 질문만 표시
-        matches = bucket === 'current' && !answeredByMe;
+        // 답할 질문(current): 답변 여부와 관계없이 모두 표시하되 아래에서 미답변을 위로 정렬
+        matches = bucket === 'current';
       } else if (FeatureState.statusFilter === 'answered') {
         // 내가 답변한 질문(이번 회차 포함)만 표시
         matches = answeredByMe;
@@ -2289,8 +2292,21 @@
       }
 
       card.style.display = matches ? '' : 'none';
+      cardState.push({ card, origIdx, answeredByMe });
     });
+
+    // '답할 질문' 탭일 때: 미답변(false) -> 위, 답변 완료(true) -> 아래 (같은 그룹 내 기존 순서 유지)
+    if (FeatureState.statusFilter === 'current') {
+      cardState.sort((a, b) => {
+        if (a.answeredByMe !== b.answeredByMe) {
+          return a.answeredByMe ? 1 : -1;
+        }
+        return a.origIdx - b.origIdx;
+      });
+      cardState.forEach(({ card }) => listEl.appendChild(card));
+    }
   }
+
 
   function ensureQuestionToolbar(listEl, allQuestions) {
     syncMemberFilterToCurrentUser();
