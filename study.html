@@ -220,6 +220,32 @@
     .post-body { font-size: 0.9rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
     .mention-tag { background: var(--yellow); border: 1.5px solid var(--black); padding: 0 4px; font-weight: 900; }
 
+    /* 질문 섹션 헤더 접기/펼치기 스타일 */
+    .q-collapsible-header {
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.12s ease, opacity 0.12s ease;
+    }
+    .q-collapsible-header:hover {
+      background-color: #fffbe0;
+    }
+    .q-section-toggle-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-left: 6px;
+      padding: 1px 6px;
+      font-size: 0.7rem;
+      font-weight: 900;
+      border: 1.5px solid var(--black);
+      background: #fff;
+      color: var(--black);
+      vertical-align: middle;
+    }
+    .post-card.is-section-collapsed-card {
+      display: none !important;
+    }
+
     /* 질문 탭 4인 답변 및 개별 익명 피드백 영역 */
     .q-question-banner {
       background: #fffbe0; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px 13px;
@@ -1379,6 +1405,71 @@
     window.closeTopPopup = closeTopPopup;
     window.handleTopPopupBackdrop = handleTopPopupBackdrop;
 
+    /* 질문 섹션 헤더(답할 질문 / 예정된 질문 / 지난 질문) 접기·펼치기 */
+    const collapsedQuestionSections = new Set();
+
+    function getQuestionSectionKey(headerEl) {
+      const text = String(headerEl?.textContent || '');
+      if (text.includes('답할 질문')) return 'current';
+      if (text.includes('예정된 질문')) return 'upcoming';
+      if (text.includes('지난 질문')) return 'past';
+      return '';
+    }
+
+    function syncCollapsibleQuestionSections() {
+      const listEl = document.getElementById('questionsOnlyList');
+      if (!listEl) return;
+
+      const children = Array.from(listEl.children);
+      let currentKey = '';
+
+      children.forEach((el) => {
+        const isCard = el.matches('article.post-card[data-post-card-id]');
+        if (!isCard) {
+          const key = getQuestionSectionKey(el);
+          if (key) {
+            currentKey = key;
+            el.classList.add('q-collapsible-header');
+            el.dataset.sectionKey = key;
+            const isCollapsed = collapsedQuestionSections.has(key);
+
+            let toggleBadge = el.querySelector('.q-section-toggle-icon');
+            if (!toggleBadge) {
+              toggleBadge = document.createElement('span');
+              toggleBadge.className = 'q-section-toggle-icon';
+              el.appendChild(toggleBadge);
+            }
+            toggleBadge.textContent = isCollapsed ? '펼치기 ▶' : '접기 ▼';
+
+            if (el.dataset.collapseBound !== '1') {
+              el.dataset.collapseBound = '1';
+              el.addEventListener('click', () => {
+                const targetKey = el.dataset.sectionKey;
+                if (!targetKey) return;
+                if (collapsedQuestionSections.has(targetKey)) {
+                  collapsedQuestionSections.delete(targetKey);
+                } else {
+                  collapsedQuestionSections.add(targetKey);
+                }
+                syncCollapsibleQuestionSections();
+              });
+            }
+          } else {
+            currentKey = '';
+          }
+          return;
+        }
+
+        if (currentKey && collapsedQuestionSections.has(currentKey)) {
+          el.classList.add('is-section-collapsed-card');
+        } else {
+          el.classList.remove('is-section-collapsed-card');
+        }
+      });
+    }
+
+    window.syncCollapsibleQuestionSections = syncCollapsibleQuestionSections;
+
     /* 메모 리스트 렌더링 시 수정 버튼이 없으면 자동 보완 */
     function ensureMemoEditButtonsInDom() {
       const configs = [
@@ -1450,6 +1541,21 @@
       if (clockDisp) {
         const clockObs = new MutationObserver(() => syncTopClockModalDisplay());
         clockObs.observe(clockDisp, { childList: true, characterData: true, subtree: true });
+      }
+
+      const qList = document.getElementById('questionsOnlyList');
+      if (qList) {
+        let qCollapseRaf = 0;
+        const scheduleSync = () => {
+          if (qCollapseRaf) return;
+          qCollapseRaf = requestAnimationFrame(() => {
+            qCollapseRaf = 0;
+            syncCollapsibleQuestionSections();
+          });
+        };
+        const qObs = new MutationObserver(scheduleSync);
+        qObs.observe(qList, { childList: true });
+        syncCollapsibleQuestionSections();
       }
 
       ensureMemoEditButtonsInDom();
