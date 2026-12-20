@@ -221,6 +221,7 @@
     .mention-tag { background: var(--yellow); border: 1.5px solid var(--black); padding: 0 4px; font-weight: 900; }
 
     /* 질문 섹션 헤더 접기/펼치기 스타일 */
+    /* 질문 섹션 헤더 접기/펼치기 스타일 (네오브루탈리즘 통일) */
     .q-collapsible-header {
       cursor: pointer;
       user-select: none;
@@ -233,18 +234,35 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      margin-left: 6px;
-      padding: 1px 6px;
-      font-size: 0.7rem;
+      gap: 4px;
+      margin-left: 8px;
+      padding: 3px 9px;
+      font-size: 0.74rem;
       font-weight: 900;
-      border: 1.5px solid var(--black);
-      background: #fff;
+      line-height: 1.2;
+      border: 2px solid var(--black);
+      box-shadow: 2px 2px 0 var(--black);
+      background: var(--yellow);
       color: var(--black);
       vertical-align: middle;
+      transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
+    }
+    .q-collapsible-header:hover .q-section-toggle-icon {
+      background: var(--cyan);
+      transform: translate(-1px, -1px);
+      box-shadow: 3px 3px 0 var(--black);
+    }
+    .q-collapsible-header:active .q-section-toggle-icon {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0 var(--black);
+    }
+    .q-collapsible-header.is-collapsed .q-section-toggle-icon {
+      background: #fff;
     }
     .post-card.is-section-collapsed-card {
       display: none !important;
     }
+
 
     /* 질문 탭 4인 답변 및 개별 익명 피드백 영역 */
     .q-question-banner {
@@ -1432,6 +1450,7 @@
             el.classList.add('q-collapsible-header');
             el.dataset.sectionKey = key;
             const isCollapsed = collapsedQuestionSections.has(key);
+            el.classList.toggle('is-collapsed', isCollapsed);
 
             let toggleBadge = el.querySelector('.q-section-toggle-icon');
             if (!toggleBadge) {
@@ -1439,7 +1458,8 @@
               toggleBadge.className = 'q-section-toggle-icon';
               el.appendChild(toggleBadge);
             }
-            toggleBadge.textContent = isCollapsed ? '펼치기 ▶' : '접기 ▼';
+            toggleBadge.textContent = isCollapsed ? '펼치기 ▼' : '접기 ▶';
+
 
             if (el.dataset.collapseBound !== '1') {
               el.dataset.collapseBound = '1';
