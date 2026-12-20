@@ -13,7 +13,7 @@
    - 미답변 본인 계정 인식: 임의 폴백 제거(미인식 시 ''), 폴백 상황에서는 필터 미작동(전체 표시)
    - "글꼴 및 보기 설정": 글꼴 버튼(각 글꼴 적용 표시) + 글자/화면 배율 조정(슬라이더 + 숫자 입력)
    - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바/메뉴 버튼 클릭 시 팝업 표시
-   - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (헤더 드래그, 관성 미끄러짐, 화면 가장자리 충돌/반사)
+   - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (헤더 드래그, 관성 미끄러짐, 화면 배율 대응 가장자리 충돌/반사)
    ========================================================================== */
 
 (function () {
@@ -317,6 +317,29 @@
   function syncMemberFilterToCurrentUser() {
     if (FeatureState.memberFilterInitialized) return;
     FeatureState.memberFilter = resolveCurrentMember();
+  }
+
+  /* ------------------------------------------------------------------------
+     0-A. 화면 배율(body zoom) 보정 헬퍼
+     ------------------------------------------------------------------------ */
+  function getBodyZoomFactor() {
+    const z = Number(FeatureState.viewScale) / 100;
+    return Number.isFinite(z) && z > 0 ? z : 1;
+  }
+
+  function getFloatingWidgetScaleStyle(viewScale) {
+    const z = Number(viewScale) / 100;
+    if (!Number.isFinite(z) || z <= 0) return '';
+    // 확대(100% 초과) 시 위젯이 과도하게 커지지 않도록 역보정
+    // 축소(100% 미만) 시에는 화면 비율에 맞춰 자연스럽게 유지하되 너무 작아지지 않게 하한선 설정
+    const inverse = z > 1 ? (1 / z) : Math.min(1.08, Math.max(0.95, 1 / z * 0.96));
+    const maxW = Math.round(Math.max(190, Math.min(280, window.innerWidth - 24)));
+    return `
+      #qFloatingAchievementWidget {
+        zoom: ${inverse.toFixed(4)};
+        max-width: ${maxW}px;
+      }
+    `;
   }
 
   /* ------------------------------------------------------------------------
@@ -1173,13 +1196,16 @@
         right: 18px;
         bottom: 18px;
         z-index: 99990;
-        width: 280px;
+        width: 268px;
+        max-width: calc(100vw - 20px);
+        max-height: calc(100vh - 20px);
+        overflow: auto;
         background: #111827;
         color: #f8fafc;
         border: 3px solid #111827;
         box-shadow: 6px 6px 0 #22c55e, 10px 10px 0 #111827;
         border-radius: 0;
-        padding: 12px;
+        padding: 10px;
         touch-action: none;
         will-change: left, top, transform;
       }
@@ -1195,6 +1221,9 @@
         cursor: grab;
         user-select: none;
         touch-action: none;
+      }
+      .q-floating-widget.is-collapsed .q-floating-header {
+        margin-bottom: 0;
       }
       .q-floating-widget.is-dragging .q-floating-header {
         cursor: grabbing;
@@ -1393,11 +1422,14 @@
     const zoomRule = viewScale !== 100
       ? `\n        body {\n          zoom: ${zoomVal};\n        }`
       : '';
+    const widgetScaleRule = getFloatingWidgetScaleStyle(viewScale);
+
     scaleStyle.textContent = `
       @media screen {
         html {
           font-size: ${textScale}% !important;
         }${zoomRule}
+        ${widgetScaleRule}
       }
     `;
 
@@ -1409,6 +1441,9 @@
     if (tNum) tNum.value = String(textScale);
     if (vRange) vRange.value = String(viewScale);
     if (vNum) vNum.value = String(viewScale);
+
+    // 배율 변경 직후 플로팅 위젯이 화면 밖으로 나가지 않게 즉시 보정
+    requestAnimationFrame(() => clampFloatingWidgetToViewport());
   }
 
   window.setDisplayScale = function setDisplayScale(kind, value) {
@@ -1725,10 +1760,10 @@
   }
 
   /* ------------------------------------------------------------------------
-     4-B. 데스크톱 플로팅 위젯 드래그 + 관성 + 가장자리 충돌 물리
+     4-B. 데스크톱 플로팅 위젯 드래그 + 관성 + 배율 대응 가장자리 충돌 물리
      ------------------------------------------------------------------------ */
   const FloatingPhysics = {
-    x: null,
+    x: null, // viewport 기준 실제 px 좌표
     y: null,
     vx: 0,
     vy: 0,
@@ -1753,24 +1788,41 @@
   function getWidgetBounds(widget) {
     const margin = 10;
     const rect = widget.getBoundingClientRect();
-    const maxX = Math.max(margin, window.innerWidth - rect.width - margin);
-    const maxY = Math.max(margin, window.innerHeight - rect.height - margin);
+    const viewW = document.documentElement.clientWidth || window.innerWidth;
+    const viewH = document.documentElement.clientHeight || window.innerHeight;
+    const maxX = Math.max(margin, viewW - rect.width - margin);
+    const maxY = Math.max(margin, viewH - rect.height - margin);
     return { margin, maxX, maxY, width: rect.width, height: rect.height };
   }
 
-  function applyFloatingPosition(widget, x, y) {
-    widget.style.left = `${Math.round(x)}px`;
-    widget.style.top = `${Math.round(y)}px`;
+  function applyFloatingPosition(widget, viewX, viewY) {
+    const zoom = getBodyZoomFactor();
+    widget.style.left = `${Math.round(viewX / zoom)}px`;
+    widget.style.top = `${Math.round(viewY / zoom)}px`;
     widget.style.right = 'auto';
     widget.style.bottom = 'auto';
+  }
+
+  function clampFloatingWidgetToViewport() {
+    const widget = document.getElementById('qFloatingAchievementWidget');
+    if (!widget || isPortraitMobileMode()) return;
+    if (!FloatingPhysics.initialized) {
+      initFloatingPositionIfNeeded(widget);
+      return;
+    }
+    const { margin, maxX, maxY } = getWidgetBounds(widget);
+    FloatingPhysics.x = Math.min(Math.max(FloatingPhysics.x, margin), maxX);
+    FloatingPhysics.y = Math.min(Math.max(FloatingPhysics.y, margin), maxY);
+    applyFloatingPosition(widget, FloatingPhysics.x, FloatingPhysics.y);
   }
 
   function initFloatingPositionIfNeeded(widget) {
     if (FloatingPhysics.initialized || isPortraitMobileMode()) return;
     const rect = widget.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
-    FloatingPhysics.x = rect.left;
-    FloatingPhysics.y = rect.top;
+    const { margin, maxX, maxY } = getWidgetBounds(widget);
+    FloatingPhysics.x = Math.min(Math.max(rect.left, margin), maxX);
+    FloatingPhysics.y = Math.min(Math.max(rect.top, margin), maxY);
     FloatingPhysics.initialized = true;
     applyFloatingPosition(widget, FloatingPhysics.x, FloatingPhysics.y);
   }
@@ -1909,12 +1961,7 @@
   }
 
   window.addEventListener('resize', () => {
-    const widget = document.getElementById('qFloatingAchievementWidget');
-    if (!widget || !FloatingPhysics.initialized || isPortraitMobileMode()) return;
-    const { margin, maxX, maxY } = getWidgetBounds(widget);
-    FloatingPhysics.x = Math.min(Math.max(FloatingPhysics.x, margin), maxX);
-    FloatingPhysics.y = Math.min(Math.max(FloatingPhysics.y, margin), maxY);
-    applyFloatingPosition(widget, FloatingPhysics.x, FloatingPhysics.y);
+    clampFloatingWidgetToViewport();
   });
 
   /* ------------------------------------------------------------------------
@@ -2078,6 +2125,7 @@
 
     bindFloatingDragPhysics(widget);
     initFloatingPositionIfNeeded(widget);
+    clampFloatingWidgetToViewport();
 
     if (FeatureState.mobilePiePopupOpen) {
       const titleEl = document.getElementById('qMobilePieTitle');
@@ -2330,8 +2378,6 @@
       cardState.forEach(({ card }) => listEl.appendChild(card));
     }
   }
-
-
 
   function ensureQuestionToolbar(listEl, allQuestions) {
     syncMemberFilterToCurrentUser();
