@@ -1702,17 +1702,25 @@ function classifyQuestionStatus(question, todayOverride = '') {
     return 'scheduled';
   }
 
-  const futureDates = targetDates.filter(d => compareIsoDate(d, todayStr) > 0);
-  if (futureDates.length) {
-    const nextDate = futureDates[0];
+  // 오늘을 포함한 이후 날짜(>=)를 기준으로 판별
+  const upcomingOrTodayDates = targetDates.filter(d => compareIsoDate(d, todayStr) >= 0);
+  if (upcomingOrTodayDates.length) {
+    const nextDate = upcomingOrTodayDates[0];
+    // 오늘 날짜(nextDate === todayStr)이면 바로 'answerable'
+    if (compareIsoDate(nextDate, todayStr) === 0) {
+      return 'answerable';
+    }
+    // 오늘보다 미래일 때, 오늘과 해당 날짜 사이에 다른 스터디가 있으면 'scheduled'
     if (hasStudyBetweenDates(todayStr, nextDate)) {
       return 'scheduled';
     }
     return 'answerable';
   }
 
+  // 오늘보다 이전(< 0) 날짜만 있는 경우에만 'past'
   return 'past';
 }
+
 
 function getQuestionStatusLabel(status) {
   if (status === 'answerable') return '답할 질문';
