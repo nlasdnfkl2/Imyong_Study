@@ -1585,25 +1585,23 @@ function getLinkedScheduleIdsForQuestion(question) {
     .map(s => String(s.id || '').trim())
     .filter(Boolean);
 }
-
 function resolveDateForQuestionSchedule(question, sch) {
   if (!question || !sch) return '';
-  const todayStr = getTodayKstIso();
-  const directDate = extractIsoDate(question.scheduleDate);
-  if (isRecurringSchedule(sch) && directDate && isScheduleOccurringOnDate(sch, directDate)) {
+  const todayStr = getTodayKstDateStr();
+  const directDate = normalizeIso10(question.scheduleDate);
+  const isRecurring = getNormalizedRepeatDays(sch.repeatDays).length > 0;
+
+  if (isRecurring && directDate && doesScheduleOccurOnDate(sch, directDate)) {
     return directDate;
   }
   if (directDate && compareIsoDate(directDate, todayStr) >= 0) {
     return directDate;
   }
-  // [추가] 반복 일정이고 directDate가 비어 있거나 과거여도, 오늘이 발생일이면 오늘로 처리
-  if (isRecurringSchedule(sch) && isScheduleOccurringOnDate(sch, todayStr)) {
+  if (isRecurring && doesScheduleOccurOnDate(sch, todayStr)) {
     return todayStr;
   }
   return getFirstOccurrenceDateForSchedule(sch);
 }
-
-
 
 function getRepresentativeScheduleEntryForQuestion(question, todayOverride = '') {
   const linked = getLinkedSchedulesForQuestion(question);
