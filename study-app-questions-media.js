@@ -669,10 +669,12 @@ function hasStudyScheduleBetween(startExclusive, endExclusive) {
 
 function classifySingleQuestionDate(qDate, today) {
   if (!qDate) return 'upcoming';
-  if (compareIsoDate(qDate, today) <= 0) return 'past';
+  if (compareIsoDate(qDate, today) < 0) return 'past'; // 오늘 이전만 'past'
+  if (compareIsoDate(qDate, today) === 0) return 'current'; // 오늘은 무조건 'current'
   if (hasStudyScheduleBetween(today, qDate)) return 'upcoming';
   return 'current';
 }
+
 
 function classifyQuestionByDate(post) {
   const today = getTodayKstDateStr();
