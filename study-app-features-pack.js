@@ -1785,23 +1785,46 @@
     return window.matchMedia('(max-width: 768px) and (orientation: portrait)').matches;
   }
 
+  /* ------------------------------------------------------------------------
+     4-B. 데스크톱 플로팅 위젯 드래그 + 관성 + 배율 대응 가장자리 충돌 물리 (수정본)
+     ------------------------------------------------------------------------ */
   function getWidgetBounds(widget) {
     const margin = 10;
-    const rect = widget.getBoundingClientRect();
+    const zoom = getBodyZoomFactor(); // body zoom (예: 1.25)
+    // 위젯 자체에 걸린 역보정 zoom (예: 1 / 1.25 = 0.8)
+    const widgetZoom = parseFloat(window.getComputedStyle(widget).zoom) || 1;
+
+    // 실제 화면(viewport) 기준 위젯 픽셀 크기
+    const visualWidth = widget.offsetWidth * widgetZoom * zoom;
+    const visualHeight = widget.offsetHeight * widgetZoom * zoom;
+
     const viewW = document.documentElement.clientWidth || window.innerWidth;
     const viewH = document.documentElement.clientHeight || window.innerHeight;
-    const maxX = Math.max(margin, viewW - rect.width - margin);
-    const maxY = Math.max(margin, viewH - rect.height - margin);
-    return { margin, maxX, maxY, width: rect.width, height: rect.height };
+
+    const maxX = Math.max(margin, viewW - visualWidth - margin);
+    const maxY = Math.max(margin, viewH - visualHeight - margin);
+
+    return {
+      margin,
+      maxX,
+      maxY,
+      width: visualWidth,
+      height: visualHeight
+    };
   }
 
   function applyFloatingPosition(widget, viewX, viewY) {
     const zoom = getBodyZoomFactor();
-    widget.style.left = `${Math.round(viewX / zoom)}px`;
-    widget.style.top = `${Math.round(viewY / zoom)}px`;
+    const widgetZoom = parseFloat(window.getComputedStyle(widget).zoom) || 1;
+    // style.left / top은 (body zoom * widget zoom)의 영향을 받으므로 두 값의 곱으로 나눔
+    const effectiveZoom = zoom * widgetZoom;
+
+    widget.style.left = `${Math.round(viewX / effectiveZoom)}px`;
+    widget.style.top = `${Math.round(viewY / effectiveZoom)}px`;
     widget.style.right = 'auto';
     widget.style.bottom = 'auto';
   }
+
 
   function clampFloatingWidgetToViewport() {
     const widget = document.getElementById('qFloatingAchievementWidget');
