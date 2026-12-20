@@ -2269,7 +2269,7 @@
       if (FeatureState.statusFilter === 'unanswered') {
         matches = isQuestionUnansweredForFilter(post, currentMember);
       } else if (FeatureState.statusFilter === 'current') {
-        // 답할 질문(current): 답변 여부와 관계없이 모두 표시하되 아래에서 미답변을 위로 정렬
+        // 답할 질문(current): 답변 여부와 관계없이 모두 표시하되 미답변을 위로 정렬
         matches = bucket === 'current';
       } else if (FeatureState.statusFilter === 'answered') {
         // 내가 답변한 질문(이번 회차 포함)만 표시
@@ -2292,11 +2292,35 @@
       }
 
       card.style.display = matches ? '' : 'none';
-      cardState.push({ card, origIdx, answeredByMe });
+      cardState.push({ card, origIdx, bucket, answeredByMe });
     });
 
-    // '답할 질문' 탭일 때: 미답변(false) -> 위, 답변 완료(true) -> 아래 (같은 그룹 내 기존 순서 유지)
-    if (FeatureState.statusFilter === 'current') {
+    const bucketOrder = {
+      current: 0,  // 답할 질문
+      upcoming: 1, // 예정된 질문
+      past: 2      // 지난 질문
+    };
+
+    if (FeatureState.statusFilter === 'ALL') {
+      // '전체' 탭: 분류 순서(답할 -> 예정된 -> 지난) 유지 + 각 분류 내에서 미답변 -> 답변 완료
+      cardState.sort((a, b) => {
+        const orderA = bucketOrder[a.bucket] ?? 99;
+        const orderB = bucketOrder[b.bucket] ?? 99;
+        if (orderA !== orderB) {
+          return orderA - orderB;
+        }
+        if (a.answeredByMe !== b.answeredByMe) {
+          return a.answeredByMe ? 1 : -1;
+        }
+        return a.origIdx - b.origIdx;
+      });
+      cardState.forEach(({ card }) => listEl.appendChild(card));
+    } else if (
+      FeatureState.statusFilter === 'current' ||
+      FeatureState.statusFilter === 'upcoming' ||
+      FeatureState.statusFilter === 'past'
+    ) {
+      // 개별 탭: 미답변 -> 답변 완료 (같은 그룹 내 기존 순서 유지)
       cardState.sort((a, b) => {
         if (a.answeredByMe !== b.answeredByMe) {
           return a.answeredByMe ? 1 : -1;
@@ -2306,6 +2330,7 @@
       cardState.forEach(({ card }) => listEl.appendChild(card));
     }
   }
+
 
 
   function ensureQuestionToolbar(listEl, allQuestions) {
