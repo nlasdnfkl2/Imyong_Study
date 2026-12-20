@@ -1,9 +1,10 @@
 /* ==========================================================================
-   study-app-features-pack.js (v12 - ImyongHub / common (1).js Integrated)
+   study-app-features-pack.js (v13 - ImyongHub / common (1).js Integrated)
    - common (1).js 연동: ImyongHub.getSession() 기반 계정 인식 + addComment/updateComment 서버 저장
    - 답변 접두사 정규화: [[Q_ANS::이름]] 및 [답변:이름] 호환·중복 방지
    - 관리자(문태양) 전용 기능: 다른 유저 답변 수정/추가/비우기/원본 복원 모달 + 실시간 반영
-   - 유저별 미답변 필터 수정: 미답변:OOO 클릭 시 statusFilter='unanswered' 연동 + 활성 표시 정확화
+   - "답할 질문" 탭: 본인이 작성한 질문 제외
+   - 툴바 정리: 인물별 미답변 필터 행 제거 (상태 버튼 '미답변'은 본인 기준 작동)
    - 인쇄 레이아웃: A4 가로 용지 1페이지 3문제(세로로 긴 3단 문제지) + 점선 테두리/구분선/필기선
    - 개구리 파인더 제거 (본문/입력 중 '개구리' 실시간 초록 강조 효과는 유지)
    - 선택 문제 인쇄 버튼: 상단 메뉴 팝오버(#topbarPackSlot) 및 단일 고정 상단 바 연동
@@ -2102,6 +2103,21 @@
   }
 
   /**
+   * 내가 입력(작성)한 질문인지 판별
+   */
+  function isQuestionWrittenByMe(q, currentMember) {
+    if (!q || !currentMember) return false;
+    const me = String(currentMember).trim();
+    const authorName = String(q.authorName || q.author || '').trim();
+    const authorId = String(q.authorId || '').trim();
+    const sessionUserId = String(window.AppState?.session?.userId || getImyongSession()?.userId || '').trim();
+
+    if (sessionUserId && authorId && authorId === sessionUserId) return true;
+    if (authorName && (authorName === me || authorName.includes(me))) return true;
+    return false;
+  }
+
+  /**
    * 미답변 여부 판단.
    * memberFilter가 빈 문자열('')이면 계정을 인식하지 못한 상태이므로
    * 필터를 작동시키지 않고 항상 true(전체 통과)를 반환한다.
@@ -2210,8 +2226,6 @@
       allQuestions.map(getQuestionRoundLabel).filter(Boolean)
     )).sort();
 
-    const members = getStudyMembers();
-
     const statusButtons = [
       ['ALL', '전체'],
       ['current', '답할 질문'],
@@ -2227,9 +2241,10 @@
     ];
 
     const isUnansweredActive = FeatureState.statusFilter === 'unanswered';
+    const currentMember = resolveCurrentMember();
 
     toolbar.innerHTML = `
-      ${isUnansweredActive && !FeatureState.memberFilter
+      ${isUnansweredActive && !currentMember
         ? `<div style="font-size:0.74rem; font-weight:900; color:#92400e; background:#fef3c7; border:2px solid #111827; padding:5px 8px;">※ 로그인 계정 미인식: 미답변 필터 미적용 (전체 표시)</div>`
         : ''}
       <div class="q-filter-row">
@@ -2245,15 +2260,6 @@
           <button type="button" class="q-pack-btn q-cat-btn ${FeatureState.typeFilter === key ? 'is-active-alt' : ''}"
             onclick="window.setQuestionFeatureFilter('type', '${escapeForRichText(key)}')">${escapeForRichText(label)}</button>
         `).join('')}
-      </div>
-      <div class="q-filter-row">
-        <span class="q-filter-tag">미답변</span>
-        ${members.map((m) => `
-          <button type="button" class="q-pack-btn q-cat-btn ${isUnansweredActive && FeatureState.memberFilter === m ? 'is-active' : ''}"
-            onclick="window.setQuestionFeatureFilter('member', '${escapeForRichText(m)}')">미답변:${escapeForRichText(m)}</button>
-        `).join('')}
-        <button type="button" class="q-pack-btn q-cat-btn ${isUnansweredActive && FeatureState.memberFilter === 'ALL' ? 'is-active' : ''}"
-          onclick="window.setQuestionFeatureFilter('member', 'ALL')">미답변:전체</button>
       </div>
       <div class="q-filter-row">
         <span class="q-filter-tag">회차</span>
@@ -2981,6 +2987,8 @@
 
     ensureQuestionToolbar(listEl, allQuestions);
 
+    const currentMember = resolveCurrentMember();
+
     listEl.querySelectorAll('article.post-card[data-post-card-id]').forEach((card) => {
       const postId = String(card.dataset.postCardId || '');
       const post = allQuestions.find((p) => getPostId(p) === postId);
@@ -3027,7 +3035,9 @@
 
       let matches = true;
       if (FeatureState.statusFilter === 'unanswered') {
-        matches = isQuestionUnansweredForFilter(post, FeatureState.memberFilter);
+        matches = isQuestionUnansweredForFilter(post, currentMember);
+      } else if (FeatureState.statusFilter === 'current') {
+        matches = bucket === 'current' && !isQuestionWrittenByMe(post, currentMember);
       } else if (FeatureState.statusFilter !== 'ALL') {
         matches = bucket === FeatureState.statusFilter;
       }
