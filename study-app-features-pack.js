@@ -2311,6 +2311,18 @@
     });
   }
 
+  function getQuestionFilterBucket(post) {
+    if (typeof window.classifyQuestionStatus === 'function') {
+      const status = window.classifyQuestionStatus(post);
+      if (status === 'answerable') return 'current';
+      if (status === 'scheduled') return 'upcoming';
+      if (status === 'past') return 'past';
+    }
+    return typeof window.classifyQuestionByDate === 'function'
+      ? window.classifyQuestionByDate(post)
+      : 'current';
+  }
+
   function applyQuestionFiltersOnly() {
     const listEl = document.getElementById('questionsOnlyList');
     if (!listEl) return;
@@ -2330,9 +2342,7 @@
       if (!post) return;
 
       const typeInfo = classifyQuestionByTitle(post);
-      const bucket = typeof window.classifyQuestionByDate === 'function'
-        ? window.classifyQuestionByDate(post)
-        : 'current';
+      const bucket = getQuestionFilterBucket(post);
       const roundLabel = getQuestionRoundLabel(post);
       const answeredByMe = isQuestionAnsweredByMe(post, currentMember);
 
@@ -2401,6 +2411,7 @@
       cardState.forEach(({ card }) => listEl.appendChild(card));
     }
   }
+
 
   function ensureQuestionToolbar(listEl, allQuestions) {
     syncMemberFilterToCurrentUser();
