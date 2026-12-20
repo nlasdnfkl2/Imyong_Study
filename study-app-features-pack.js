@@ -2368,7 +2368,7 @@
       }
 
       if (matches && query) {
-        const hay = `${post.title || ''} ${post.content || ''}`.toLowerCase();
+        const hay = `${post.title || ''} ${post.content || ''} ${typeInfo.label} ${roundLabel}`.toLowerCase();
         matches = hay.includes(query);
       }
 
@@ -2555,9 +2555,11 @@
         const globalIdx = i + localIdx + 1;
         const typeInfo = classifyQuestionByTitle(post);
         const roundLabel = getQuestionRoundLabel(post);
-        const dateLabel = typeof window.getEffectiveQuestionDate === 'function'
-          ? window.getEffectiveQuestionDate(post)
-          : (post.scheduleDate || '');
+        const dateLabel = typeof window.resolveQuestionTargetDates === 'function'
+          ? (window.resolveQuestionTargetDates(post)[0] || post.scheduleDate || '')
+          : (typeof window.getEffectiveQuestionDate === 'function'
+              ? window.getEffectiveQuestionDate(post)
+              : (post.scheduleDate || ''));
         const metaText = `[${escapeForRichText(typeInfo.label)}]${roundLabel ? ` · ${escapeForRichText(roundLabel)}` : ''}${dateLabel ? ` · ${escapeForRichText(dateLabel)}` : ''}`;
 
         return `
