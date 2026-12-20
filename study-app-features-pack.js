@@ -1,9 +1,10 @@
 /* ==========================================================================
-   study-app-features-pack.js (v13 - ImyongHub / common (1).js Integrated)
+   study-app-features-pack.js (v14 - ImyongHub / common (1).js Integrated)
    - common (1).js 연동: ImyongHub.getSession() 기반 계정 인식 + addComment/updateComment 서버 저장
    - 답변 접두사 정규화: [[Q_ANS::이름]] 및 [답변:이름] 호환·중복 방지
    - 관리자(문태양) 전용 기능: 다른 유저 답변 수정/추가/비우기/원본 복원 모달 + 실시간 반영
-   - "답할 질문" 탭: 본인이 작성한 질문 제외
+   - "답할 질문" vs "답변한 질문": 이번 회차라도 내가 답변한 질문은 "답변한 질문"으로 분류
+   - 검색 최적화: 한글 자모 조합(IME) 중 재렌더링 방지 + 디바운스 + 검색 input DOM 보존
    - 툴바 정리: 인물별 미답변 필터 행 제거 (상태 버튼 '미답변'은 본인 기준 작동)
    - 인쇄 레이아웃: A4 가로 용지 1페이지 3문제(세로로 긴 3단 문제지) + 점선 테두리/구분선/필기선
    - 개구리 파인더 제거 (본문/입력 중 '개구리' 실시간 초록 강조 효과는 유지)
@@ -309,6 +310,9 @@
   };
 
   window.StudyFeatureState = FeatureState;
+
+  let isSearchComposing = false;
+  let searchDebounceTimer = 0;
 
   function syncMemberFilterToCurrentUser() {
     if (FeatureState.memberFilterInitialized) return;
@@ -2103,18 +2107,17 @@
   }
 
   /**
-   * 내가 입력(작성)한 질문인지 판별
+   * 내가 답변(텍스트 또는 첨부파일)을 작성한 질문인지 판별
    */
-  function isQuestionWrittenByMe(q, currentMember) {
+  function isQuestionAnsweredByMe(q, currentMember) {
     if (!q || !currentMember) return false;
-    const me = String(currentMember).trim();
-    const authorName = String(q.authorName || q.author || '').trim();
-    const authorId = String(q.authorId || '').trim();
-    const sessionUserId = String(window.AppState?.session?.userId || getImyongSession()?.userId || '').trim();
-
-    if (sessionUserId && authorId && authorId === sessionUserId) return true;
-    if (authorName && (authorName === me || authorName.includes(me))) return true;
-    return false;
+    const parsed = typeof window.parseQuestionAnswersAndFeedback === 'function'
+      ? window.parseQuestionAnswersAndFeedback(q)
+      : { answersByMember: {} };
+    const ans = getMemberAnswerEntry(parsed?.answersByMember, currentMember);
+    const hasText = Boolean(String(ans?.text || '').trim());
+    const hasFiles = Array.isArray(ans?.files) && ans.files.length > 0;
+    return hasText || hasFiles;
   }
 
   /**
@@ -2204,6 +2207,91 @@
     updateBatchPrintButtons();
   };
 
+  function bindSearchInputEvents(inputEl) {
+    if (!inputEl || inputEl.dataset.searchBound === '1') return;
+    inputEl.dataset.searchBound = '1';
+
+    inputEl.addEventListener('compositionstart', () => {
+      isSearchComposing = true;
+    });
+
+    inputEl.addEventListener('compositionend', (e) => {
+      isSearchComposing = false;
+      clearTimeout(searchDebounceTimer);
+      FeatureState.searchQuery = String(e.target.value || '');
+      applyQuestionFiltersOnly();
+    });
+
+    inputEl.addEventListener('input', (e) => {
+      // 한글 자모 조합 중에는 DOM 필터링/재렌더링 건너뛰기
+      if (isSearchComposing || e.isComposing) return;
+      const nextVal = String(e.target.value || '');
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = setTimeout(() => {
+        FeatureState.searchQuery = nextVal;
+        applyQuestionFiltersOnly();
+      }, 180);
+    });
+
+    inputEl.addEventListener('search', (e) => {
+      clearTimeout(searchDebounceTimer);
+      FeatureState.searchQuery = String(e.target.value || '');
+      applyQuestionFiltersOnly();
+    });
+  }
+
+  function applyQuestionFiltersOnly() {
+    const listEl = document.getElementById('questionsOnlyList');
+    if (!listEl) return;
+
+    const allQuestions = (window.AppState?.posts || []).filter(
+      (p) => String(p?.category || '').trim() === '질문'
+    );
+    const currentMember = resolveCurrentMember();
+    const query = FeatureState.searchQuery.trim().toLowerCase();
+
+    listEl.querySelectorAll('article.post-card[data-post-card-id]').forEach((card) => {
+      const postId = String(card.dataset.postCardId || '');
+      const post = allQuestions.find((p) => getPostId(p) === postId);
+      if (!post) return;
+
+      const typeInfo = classifyQuestionByTitle(post);
+      const bucket = typeof window.classifyQuestionByDate === 'function'
+        ? window.classifyQuestionByDate(post)
+        : 'current';
+      const roundLabel = getQuestionRoundLabel(post);
+      const answeredByMe = isQuestionAnsweredByMe(post, currentMember);
+
+      let matches = true;
+      if (FeatureState.statusFilter === 'unanswered') {
+        matches = isQuestionUnansweredForFilter(post, currentMember);
+      } else if (FeatureState.statusFilter === 'current') {
+        // 이번 회차(current) 중 아직 내가 답변하지 않은 질문만 표시
+        matches = bucket === 'current' && !answeredByMe;
+      } else if (FeatureState.statusFilter === 'answered') {
+        // 내가 답변한 질문(이번 회차 포함)만 표시
+        matches = answeredByMe;
+      } else if (FeatureState.statusFilter !== 'ALL') {
+        matches = bucket === FeatureState.statusFilter;
+      }
+
+      if (matches && FeatureState.typeFilter !== 'ALL') {
+        matches = typeInfo.key === FeatureState.typeFilter;
+      }
+
+      if (matches && FeatureState.roundFilter !== 'ALL') {
+        matches = roundLabel === FeatureState.roundFilter;
+      }
+
+      if (matches && query) {
+        const hay = `${post.title || ''} ${post.content || ''}`.toLowerCase();
+        matches = hay.includes(query);
+      }
+
+      card.style.display = matches ? '' : 'none';
+    });
+  }
+
   function ensureQuestionToolbar(listEl, allQuestions) {
     syncMemberFilterToCurrentUser();
 
@@ -2215,12 +2303,11 @@
       listEl.parentNode.insertBefore(toolbar, listEl);
     }
 
-    const prevSearch = document.activeElement?.classList?.contains('q-pack-search')
-      ? {
-          start: document.activeElement.selectionStart,
-          end: document.activeElement.selectionEnd
-        }
-      : null;
+    // 검색창에 포커스가 있거나 한글 조합 중이면 툴바 DOM을 재생성하지 않음
+    const existingSearch = toolbar.querySelector('.q-pack-search');
+    if (existingSearch && (document.activeElement === existingSearch || isSearchComposing)) {
+      return;
+    }
 
     const rounds = Array.from(new Set(
       allQuestions.map(getQuestionRoundLabel).filter(Boolean)
@@ -2229,6 +2316,7 @@
     const statusButtons = [
       ['ALL', '전체'],
       ['current', '답할 질문'],
+      ['answered', '답변한 질문'],
       ['upcoming', '예정된 질문'],
       ['past', '지난 질문'],
       ['unanswered', '미답변']
@@ -2270,20 +2358,11 @@
             onclick="window.setQuestionFeatureFilter('round', '${escapeForRichText(r)}')">${escapeForRichText(r)}</button>
         `).join('')}
         <input type="search" class="q-pack-search" value="${escapeForRichText(FeatureState.searchQuery)}"
-          placeholder="질문 검색"
-          oninput="window.setQuestionFeatureFilter('search', this.value)">
+          placeholder="질문 검색">
       </div>
     `;
 
-    if (prevSearch) {
-      const newSearch = toolbar.querySelector('.q-pack-search');
-      if (newSearch) {
-        newSearch.focus({ preventScroll: true });
-        try {
-          newSearch.setSelectionRange(prevSearch.start, prevSearch.end);
-        } catch (_) {}
-      }
-    }
+    bindSearchInputEvents(toolbar.querySelector('.q-pack-search'));
   }
 
   window.setQuestionFeatureFilter = function setQuestionFeatureFilter(kind, value) {
@@ -2295,7 +2374,11 @@
       FeatureState.memberFilterInitialized = true;
       FeatureState.statusFilter = 'unanswered';
     }
-    if (kind === 'search') FeatureState.searchQuery = String(value || '');
+    if (kind === 'search') {
+      FeatureState.searchQuery = String(value || '');
+      applyQuestionFiltersOnly();
+      return;
+    }
 
     if (typeof window.renderQuestionsOnly === 'function') {
       window.renderQuestionsOnly();
@@ -2987,8 +3070,6 @@
 
     ensureQuestionToolbar(listEl, allQuestions);
 
-    const currentMember = resolveCurrentMember();
-
     listEl.querySelectorAll('article.post-card[data-post-card-id]').forEach((card) => {
       const postId = String(card.dataset.postCardId || '');
       const post = allQuestions.find((p) => getPostId(p) === postId);
@@ -3026,38 +3107,9 @@
       // 관리자(문태양) 수정 오버라이드 반영 + 수정 버튼 동기화
       applyAdminOverrideDomPatch(card, postId);
       syncAdminControlsOnCard(card, postId);
-
-      const bucket = typeof window.classifyQuestionByDate === 'function'
-        ? window.classifyQuestionByDate(post)
-        : 'current';
-      const roundLabel = getQuestionRoundLabel(post);
-      const query = FeatureState.searchQuery.trim().toLowerCase();
-
-      let matches = true;
-      if (FeatureState.statusFilter === 'unanswered') {
-        matches = isQuestionUnansweredForFilter(post, currentMember);
-      } else if (FeatureState.statusFilter === 'current') {
-        matches = bucket === 'current' && !isQuestionWrittenByMe(post, currentMember);
-      } else if (FeatureState.statusFilter !== 'ALL') {
-        matches = bucket === FeatureState.statusFilter;
-      }
-
-      if (matches && FeatureState.typeFilter !== 'ALL') {
-        matches = typeInfo.key === FeatureState.typeFilter;
-      }
-
-      if (matches && FeatureState.roundFilter !== 'ALL') {
-        matches = roundLabel === FeatureState.roundFilter;
-      }
-
-      if (matches && query) {
-        const hay = `${post.title || ''} ${post.content || ''}`.toLowerCase();
-        matches = hay.includes(query);
-      }
-
-      card.style.display = matches ? '' : 'none';
     });
 
+    applyQuestionFiltersOnly();
     updateBatchPrintButtons();
     updateStickyPrintBarVisibility();
 
