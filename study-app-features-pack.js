@@ -2312,16 +2312,18 @@
   }
 
   function getQuestionFilterBucket(post) {
-    if (typeof window.classifyQuestionStatus === 'function') {
-      const status = window.classifyQuestionStatus(post);
-      if (status === 'answerable') return 'current';
-      if (status === 'scheduled') return 'upcoming';
-      if (status === 'past') return 'past';
-    }
-    return typeof window.classifyQuestionByDate === 'function'
-      ? window.classifyQuestionByDate(post)
-      : 'current';
+    // 1. core에서 동기화해 둔 메타데이터가 있으면 최우선 사용 (개수 계산과 100% 일치 보장)
+    const status = typeof window.classifyQuestionStatus === 'function'
+      ? window.classifyQuestionStatus(post)
+      : post?.questionStatus;
+
+    if (status === 'answerable') return 'current';
+    if (status === 'scheduled') return 'upcoming';
+    if (status === 'past') return 'past';
+
+    return 'current';
   }
+
 
   function applyQuestionFiltersOnly() {
     const listEl = document.getElementById('questionsOnlyList');
