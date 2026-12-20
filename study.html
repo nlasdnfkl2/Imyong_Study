@@ -1422,9 +1422,8 @@
     window.openTopPopup = openTopPopup;
     window.closeTopPopup = closeTopPopup;
     window.handleTopPopupBackdrop = handleTopPopupBackdrop;
-
     /* 질문 섹션 헤더(답할 질문 / 예정된 질문 / 지난 질문) 접기·펼치기 */
-    const collapsedQuestionSections = new Set();
+    const collapsedQuestionSections = new Set(['upcoming', 'past']);
 
     function getQuestionSectionKey(headerEl) {
       const text = String(headerEl?.textContent || '');
