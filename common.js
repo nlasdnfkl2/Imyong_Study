@@ -1289,3 +1289,436 @@
 
   window.ImyongHub = apiObj;
 })();
+```[cite: 8]
+
+---
+
+### 2. `study-app-core_2.js` 전체 수정본
+
+```javascript
+/* ==========================================================================
+   study-app-core.js
+- 전역 상태 관리, 세션 검증, GAS API 통신, 날짜/회차 유틸
+- 공용 중첩 안전 로딩 오버레이 (window.__screenLoadingCount / withScreenLoading)
+- 스터디 일정(단일·반복) 전역 날짜·시간순 회차 자동 계산 (이전 일정 추가/삭제 시 자동 갱신)
+- 피드 게시물 회차 중복 등록 방지
+- 스터디 캘린더 렌더링, 일정 저장/삭제, 날짜별(occurrenceDate) 인라인 스터디 1 : 질문 N 연결 관리
+- 질문 상태 분류 (답할 질문 / 예정된 질문 / 지난 질문)
+- 답변 입력 textarea 자동 확장 (마지막 줄 + 여백 1줄 + 여유분, 스크롤 점프 차단)
+- 개인 메모 수정 기능 & 우측 메모 동행 미니 타이머
+- 세로로 긴 화면에서 스크롤 시 상단 기능 바 클래스 전환 (리플로우 없음)
+- 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
+- 자동 백그라운드 새로고침 & 우하단 상태 토스트 (변경점 없을 때 재렌더링 생략)
+   ========================================================================== */
+
+const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
+const MEMBER_SLOTS = ['양승민', '박은정', '이인혜', '문태양', '공통'];
+const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
+
+const AppState = {
+  session: null,
+  posts: [],
+  schedules: [],
+  selectedDate: '',
+  calYear: 2026,
+  calMonth: 11,
+  editingScheduleId: null,
+  linkingSchedule: null,
+  editingPostId: null,
+  editingMemoState: {
+    kind: null,
+    idOrIndex: null
+  },
+  activeView: 'feed',
+  feedCategory: 'ALL',
+  feedOnlyCategory: 'ALL',
+  feedbackTab: 'received',
+  unansweredMode: 'mine',
+  memos: [],
+  tempMemos: [],
+  stagedPostFiles: [],
+  memberSplitFiles: {
+    '양승민': [],
+    '박은정': [],
+    '이인혜': [],
+    '문태양': [],
+    '공통': []
+  },
+  commentStagedFiles: {},
+  qAnswerStagedFiles: {},
+  questionAnswerStagedFiles: {},
+  modalState: {
+    postId: '',
+    memberName: '문태양',
+    fontSize: 'lg',
+    sideTab: 'all',
+    questionCollapsed: false
+  },
+  ocrState: {
+    target: 'post',
+    targetPostId: '',
+    targetMember: '',
+    imageSrc: '',
+    lastText: '',
+    running: false
+  },
+  recState: {
+    targetType: 'post',
+    targetPostId: '',
+    targetMember: '',
+    mediaRecorder: null,
+    audioStream: null,
+    audioCtx: null,
+    analyser: null,
+    rafId: null,
+    timerId: null,
+    chunks: [],
+    elapsedSec: 0,
+    paused: false,
+    recordedBlob: null,
+    recordedMime: 'audio/webm'
+  },
+  clockState: {
+    mode: 'timer',
+    running: false,
+    remainingSec: 150,
+    elapsedSec: 0,
+    lastTickMs: 0,
+    intervalId: null,
+    laps: []
+  }
+};
+
+window.AppState = AppState;
+
+/* ==========================================================================
+   공용 중첩 안전 블러 로딩 오버레이
+   ========================================================================== */
+
+if (typeof window.__screenLoadingCount !== 'number') {
+  window.__screenLoadingCount = 0;
+}
+
+function ensureSharedLoadingOverlayDom() {
+  if (!document.getElementById('qSavingOverlayStyle')) {
+    const style = document.createElement('style');
+    style.id = 'qSavingOverlayStyle';
+    style.textContent = `
+      #qSaveLoadingOverlay {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(255, 255, 255, 0.42);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        cursor: wait;
+      }
+      #qSaveLoadingOverlay.is-active {
+        display: flex;
+      }
+      .q-save-spinner-box {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 20px 28px;
+        background: #fff;
+        border: 2.5px solid #111;
+        box-shadow: 5px 5px 0 #111;
+        border-radius: 10px;
+        color: #111;
+        font-weight: 800;
+        font-size: 0.92rem;
+      }
+      .q-save-spinner {
+        width: 34px;
+        height: 34px;
+        border: 4px solid rgba(17, 17, 17, 0.16);
+        border-top-color: #111;
+        border-radius: 50%;
+        animation: qSpin 0.75s linear infinite;
+      }
+      @keyframes qSpin {
+        to { transform: rotate(360deg); }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+  let overlay = document.getElementById('qSaveLoadingOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'qSaveLoadingOverlay';
+    overlay.setAttribute('role', 'status');
+    overlay.setAttribute('aria-live', 'polite');
+    overlay.innerHTML = `
+      <div class="q-save-spinner-box">
+        <div class="q-save-spinner"></div>
+        <span id="qSaveLoadingText">처리 중...</span>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+  }
+  return overlay;
+}
+
+if (typeof window.updateScreenLoadingText !== 'function') {
+  window.updateScreenLoadingText = function updateScreenLoadingText(labelText = '처리 중...') {
+    ensureSharedLoadingOverlayDom();
+    const textEl = document.getElementById('qSaveLoadingText');
+    if (textEl) textEl.textContent = String(labelText || '처리 중...');
+  };
+}
+
+if (typeof window.setSaveScreenBlurLoading !== 'function') {
+  window.setSaveScreenBlurLoading = function setSaveScreenBlurLoading(isLoading, labelText = '처리 중...', force = false) {
+    const overlay = ensureSharedLoadingOverlayDom();
+    const curCount = Number(window.__screenLoadingCount || 0);
+    if (isLoading) {
+      window.__screenLoadingCount = curCount + 1;
+      const textEl = document.getElementById('qSaveLoadingText');
+      if (textEl) textEl.textContent = String(labelText || '처리 중...');
+      overlay.classList.add('is-active');
+    } else {
+      const nextCount = force ? 0 : Math.max(0, curCount - 1);
+      window.__screenLoadingCount = nextCount;
+      if (nextCount === 0) {
+        overlay.classList.remove('is-active');
+      }
+    }
+  };
+}
+
+if (typeof window.withScreenLoading !== 'function') {
+  window.withScreenLoading = async function withScreenLoading(labelText, asyncFn) {
+    window.setSaveScreenBlurLoading(true, labelText);
+    try {
+      return await asyncFn();
+    } finally {
+      window.setSaveScreenBlurLoading(false);
+    }
+  };
+}
+
+let loadingOverlayRefCount = 0;
+let isRedirectingToLogin = false;
+
+const AUTH_EXPIRED_CODE_RE = /^(UNAUTHORIZED|UNAUTHENTICATED|SESSION_EXPIRED|INVALID_SESSION|EXPIRED_SESSION|TOKEN_EXPIRED|INVALID_TOKEN|EXPIRED_TOKEN|INVALID_AUTH|TOKEN_REQUIRED|SESSION_REQUIRED|NEED_LOGIN|AUTH_REQUIRED)$/i;
+const AUTH_EXPIRED_MSG_RE = /(세션.{0,12}(만료|종료|없|유효|오류|불일치)|토큰.{0,12}(만료|종료|없|유효|오류|불일치)|(유효하지\s*않은|만료된|잘못된)\s*(세션|토큰|인증)|인증.{0,8}(만료|필요)|로그인.{0,6}만료|로그인.{0,3}필요|다시\s*로그인|session\s*(expired|invalid|missing|not\s*found)|token\s*(expired|invalid|missing|not\s*found)|unauthorized|unauthenticated)/i;
+
+function isAnyRedirectingToLogin() {
+  return isRedirectingToLogin || Boolean(window.ImyongHub?.isRedirecting?.());
+}
+
+function isLoginPage() {
+  const page = (window.location.pathname || '').split('/').pop() || 'index.html';
+  return page === 'index.html' || page === '';
+}
+
+function isAuthExpiredResponse(target) {
+  if (typeof window.ImyongHub?.isAuthExpiredResponse === 'function') {
+    return window.ImyongHub.isAuthExpiredResponse(target);
+  }
+  if (!target) return false;
+  if (typeof target === 'string') {
+    return AUTH_EXPIRED_MSG_RE.test(target);
+  }
+  if (
+    target.expired === true ||
+    target.needLogin === true ||
+    target.authError === true ||
+    target.valid === false
+  ) {
+    return true;
+  }
+  const httpStatus = Number(target.httpStatus ?? target.status ?? target.statusCode ?? 0);
+  if (httpStatus === 401) {
+    return true;
+  }
+  const code = String(target.code ?? target.errorCode ?? '').trim();
+  if (code && AUTH_EXPIRED_CODE_RE.test(code)) {
+    return true;
+  }
+  const msg = String(target.error ?? target.message ?? '').trim();
+  return msg ? AUTH_EXPIRED_MSG_RE.test(msg) : false;
+}
+
+function forceRedirectToLogin() {
+  if (isAnyRedirectingToLogin()) return;
+
+  AppState.session = null;
+  const hub = window.ImyongHub;
+  if (typeof hub?.forceRedirectToLogin === 'function') {
+    hub.forceRedirectToLogin();
+    if (hub.isRedirecting?.() || !isLoginPage()) {
+      isRedirectingToLogin = true;
+    }
+    return;
+  }
+
+  try {
+    if (typeof hub?.clearSession === 'function') {
+      hub.clearSession();
+    } else if (typeof hub?.removeSession === 'function') {
+      hub.removeSession();
+    } else {
+      localStorage.removeItem('libteacher_study_session_v2');
+    }
+  } catch (_) {}
+
+  if (isLoginPage()) {
+    return;
+  }
+  isRedirectingToLogin = true;
+  window.location.replace('index.html?needLogin=1');
+}
+
+window.forceRedirectToLogin = forceRedirectToLogin;
+
+function readJsonStorage(key, fallback = null) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function writeJsonStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (_) {}
+}
+
+function getGasEndpoint() {
+  const hub = window.ImyongHub;
+  if (hub && hub.apiUrl) return String(hub.apiUrl).trim();
+  if (window.GAS_WEB_APP_URL) return String(window.GAS_WEB_APP_URL).trim();
+  return '';
+}
+
+function getTodayKstDateStr() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Seoul',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date());
+    const y = parts.find(p => p.type === 'year')?.value || '2026';
+    const m = parts.find(p => p.type === 'month')?.value || '01';
+    const d = parts.find(p => p.type === 'day')?.value || '01';
+    return `${y}-${m}-${d}`;
+  } catch (_) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+}
+
+function normalizeIso10(val) {
+  const s = String(val || '').trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
+}
+
+function parseIsoDateLocal(dateStr) {
+  const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(y, mo - 1, d, 12, 0, 0);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) {
+    return null;
+  }
+  return dt;
+}
+
+function formatDateIso(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysIso(dateStr, deltaDays) {
+  const dt = parseIsoDateLocal(dateStr);
+  if (!dt) return '';
+  dt.setDate(dt.getDate() + Number(deltaDays || 0));
+  return formatDateIso(dt);
+}
+
+function compareIsoDate(a, b) {
+  const sa = String(a || '').slice(0, 10);
+  const sb = String(b || '').slice(0, 10);
+  if (!sa && !sb) return 0;
+  if (!sa) return 1;
+  if (!sb) return -1;
+  return sa.localeCompare(sb);
+}
+
+function normalizeTimeSortKey(timeStr) {
+  const s = String(timeStr || '').trim();
+  const m = s.match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return '99:99';
+  const hh = String(Math.min(23, Math.max(0, Number(m[1])))).padStart(2, '0');
+  const mm = String(Math.min(59, Math.max(0, Number(m[2])))).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatFileSize(bytes) {
+  const n = Number(bytes || 0);
+  if (!n || n <= 0) return '0B';
+  if (n < 1024) return `${n}B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+}
+
+function setLoadingOverlay(show, labelText) {
+  const overlay = document.getElementById('pageLoadingOverlay');
+  const textEl = document.getElementById('pageLoadingText');
+  if (!overlay) return;
+
+  if (show) {
+    loadingOverlayRefCount += 1;
+    if (textEl && labelText && loadingOverlayRefCount === 1) {
+      textEl.textContent = labelText;
+    }
+    overlay.classList.remove('is-hidden');
+  } else {
+    loadingOverlayRefCount = Math.max(0, loadingOverlayRefCount - 1);
+    if (loadingOverlayRefCount === 0) {
+      overlay.classList.add('is-hidden');
+    }
+  }
+}
+
+window.setLoadingOverlay = setLoadingOverlay;
+
+/* ==========================================================================
+   질문 답변 첨부 파일 병합 헬퍼
+   ========================================================================== */
+
+function findMemberAnswerCommentForMerge(postId, memberName) {
+  const post = (AppState.posts || []).find(p => String(p.id) === String(postId));
+  if (!post || !Array.isArray(post.comments)) return null;
+  const targetMember = String(memberName || '').trim();
+  for (let i = post.comments.length - 1; i >= 0; i--) {
+    const c = post.comments[i];
+    if (!c) continue;
+    const cMember = String(c.memberName || '').trim();
+    const rawText = String(c.text || '').trim();
+    const m = rawText.match(/^(?:\[답변:([^\]]+)\]\s*|\[\[Q_ANS::([^\]]+)\]\]\s*)/);
+    const parsedMember = m ? String(m[1] || m[2] || '').trim() : '';
+    if ((targetMember && cMember === targetMember) || (targetMember && parsed
