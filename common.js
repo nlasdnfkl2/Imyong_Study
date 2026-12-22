@@ -211,7 +211,6 @@
     } catch (_) {}
   }
 
-  /* ==================== 화면 상태(분류 · 스크롤 위치) 저장/복원 ==================== */
   function getCurrentPageKey() {
     return (window.location.pathname || 'default').split('/').pop() || 'default';
   }
@@ -278,7 +277,6 @@
       const maxScrollableY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const beforeY = window.scrollY || window.pageYOffset || 0;
 
-      // 사용자가 스크롤바를 직접 드래그해 이동시킨 경우 지연 복원 즉시 중단
       if (attempts > 0 && lastAppliedY !== null) {
         const expectedBeforeY = Math.min(lastAppliedY, maxScrollableY);
         if (Math.abs(beforeY - expectedBeforeY) > 80) {
@@ -614,7 +612,6 @@
     }
   }
 
-  /* ==================== 답변 접두사([[Q_ANS::이름]]) 정규화 ==================== */
   function normalizeCommentPayload(payload = {}) {
     const next = Object.assign({}, payload);
     const rawText = String(next.text || '').trim();
@@ -636,7 +633,6 @@
     return next;
   }
 
-  /* ==================== 1. 인증 · 계정 API ==================== */
   async function loginStudyUser(userId, password) {
     const cleanUserId = String(userId || '').trim();
     const cleanPassword = String(password || '');
@@ -710,7 +706,6 @@
     return callGasApi('changeMyPassword', { currentPassword, newPassword }, 'GET');
   }
 
-  /* ==================== 2. 개인 데이터(user_data 시트 + 로컬 캐시) ==================== */
   async function loadUserDataKey(dataKey) {
     const cached = readCache(dataKey, null);
     try {
@@ -735,7 +730,6 @@
     return res;
   }
 
-  /* ==================== 3. 피드 · 댓글 · 일정 API (캐시 폴백 포함) ==================== */
   function getPostsCacheKey(category) {
     return `posts_${category || 'ALL'}`;
   }
@@ -885,23 +879,28 @@
     return callGasApi('deleteSchedule', { id }, 'GET');
   }
 
-  async function linkQuestionsToSchedule(scheduleId, questionIds, targetDate = '', roundLabel = '') {
-    const res = await callGasApi('linkQuestionsToSchedule', {
+  async function linkQuestionsToSchedule(scheduleId, questionIds, targetDate = '', roundLabel = '', extra = {}) {
+    const res = await callGasApi('linkQuestionsToSchedule', Object.assign({
       scheduleId,
       questionIds,
       targetDate,
+      occurrenceDate: extra.occurrenceDate || targetDate,
+      linkScope: extra.linkScope || 'occurrence',
+      linkedQuestionsByDate: extra.linkedQuestionsByDate,
       roundLabel
-    }, 'POST', { fallbackToGetOnError: true });
+    }, extra), 'POST', { fallbackToGetOnError: true });
     if (res && res.ok) {
       broadcastSync('all');
     }
     return res;
   }
 
-  async function unlinkQuestionFromSchedule(scheduleId, questionId) {
+  async function unlinkQuestionFromSchedule(scheduleId, questionId, targetDate = '') {
     const res = await callGasApi('unlinkQuestionFromSchedule', {
       scheduleId,
-      questionId
+      questionId,
+      targetDate,
+      occurrenceDate: targetDate
     }, 'GET');
     if (res && res.ok) {
       broadcastSync('all');
@@ -909,7 +908,6 @@
     return res;
   }
 
-  /* ==================== 수동 / 자동 전체 동기화 헬퍼 ==================== */
   async function syncNow() {
     if (typeof window.refreshAllData === 'function') {
       await window.refreshAllData(true);
@@ -927,7 +925,6 @@
     showNotice('동기화가 완료되었습니다.', 'success');
   }
 
-  /* ==================== 4. 네이버 마이박스 API (GAS 프록시 연동) ==================== */
   function fileToBase64(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -1119,7 +1116,6 @@
     return Array.isArray(cached) ? cached : [];
   }
 
-  /* ==================== 공통 유틸 ==================== */
   function escapeHtml(str) {
     return String(str == null ? '' : str)
       .replace(/&/g, '&amp;')
