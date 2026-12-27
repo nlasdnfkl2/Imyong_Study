@@ -1151,13 +1151,9 @@
       host = document.createElement('div');
       host.id = 'libToastHost';
       host.className = 'lib-toast-host';
-      host.style.position = 'fixed';
-      host.style.right = '14px';
-      host.style.bottom = '54px';
-      host.style.zIndex = '9999';
-      host.style.display = 'flex';
-      host.style.flexDirection = 'column';
-      host.style.gap = '8px';
+      host.style.right = '18px';
+      host.style.bottom = '18px';
+      host.style.zIndex = '10000';
       host.style.pointerEvents = 'none';
       document.body.appendChild(host);
     }
@@ -1172,14 +1168,8 @@
     }
     const el = document.createElement('div');
     el.id = 'libUploadLoadingToast';
-    el.className = 'lib-toast loading';
+    el.className = 'lib-toast info';
     el.textContent = message;
-    el.style.padding = '10px 14px';
-    el.style.borderRadius = '8px';
-    el.style.background = '#18181b';
-    el.style.color = '#ffffff';
-    el.style.fontSize = '13px';
-    el.style.boxShadow = '0 6px 20px rgba(0,0,0,0.22)';
     host.appendChild(el);
     activeLoadingToast = el;
     return el;
@@ -1196,15 +1186,16 @@
 
   function showNotice(message, type = 'info', duration = 2600) {
     const host = ensureToastHost();
+    const normalizedType = type === 'success' ? 'ok' : (type === 'error' ? 'err' : 'info');
     const toast = document.createElement('div');
-    toast.className = `lib-toast ${type}`;
+    toast.className = `lib-toast ${normalizedType}`;
     toast.textContent = message;
     host.appendChild(toast);
 
     setTimeout(() => {
       toast.style.opacity = '0';
-      toast.style.transition = 'opacity 0.2s ease';
-      setTimeout(() => toast.remove(), 220);
+      toast.style.transition = 'opacity 0.12s ease';
+      setTimeout(() => toast.remove(), 140);
     }, duration);
   }
 
