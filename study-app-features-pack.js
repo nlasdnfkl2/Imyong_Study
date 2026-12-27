@@ -1,19 +1,7 @@
 /* ==========================================================================
    study-app-features-pack.js (v14 - ImyongHub / common (1).js Integrated)
-   - common (1).js 연동: ImyongHub.getSession() 기반 계정 인식 + addComment/updateComment 서버 저장
-   - 답변 접두사 정규화: [[Q_ANS::이름]] 및 [답변:이름] 호환·중복 방지
-   - 관리자(문태양) 전용 기능: 다른 유저 답변 수정/추가/비우기/원본 복원 모달 + 실시간 반영
-   - "답할 질문" vs "답변한 질문": 이번 회차라도 내가 답변한 질문은 "답변한 질문"으로 분류
-   - 검색 최적화: 한글 자모 조합(IME) 중 재렌더링 방지 + 디바운스 + 검색 input DOM 보존
-   - 툴바 정리: 인물별 미답변 필터 행 제거 (상태 버튼 '미답변'은 본인 기준 작동)
-   - 인쇄 레이아웃: A4 가로 용지 1페이지 3문제(세로로 긴 3단 문제지) + 점선 테두리/구분선/필기선
-   - 개구리 파인더 제거 (본문/입력 중 '개구리' 실시간 초록 강조 효과는 유지)
-   - 선택 문제 인쇄 버튼: 상단 메뉴 팝오버(#topbarPackSlot) 및 단일 고정 상단 바 연동
-   - 네오 브루탈리즘 스타일: 분류 버튼/필터 툴바/배지/상단 버튼/선택 체크박스/관리자 UI 전체 적용
-   - 미답변 본인 계정 인식: 임의 폴백 제거(미인식 시 ''), 폴백 상황에서는 필터 미작동(전체 표시)
-   - "글꼴 및 보기 설정": 글꼴 버튼(각 글꼴 적용 표시) + 글자/화면 배율 조정(슬라이더 + 숫자 입력)
-   - 모바일(세로로 긴) 환경: 플로팅 위젯 숨김, 상단 바/메뉴 버튼 클릭 시 팝업 표시
-   - 데스크톱: 우하단 플로팅 파이형 위젯 표시 (헤더 드래그, 관성 미끄러짐, 화면 배율 대응 가장자리 충돌/반사)
+   - 네오브루탈리즘 팔레트 통일: 노랑(#ffe666) · 검정(#111111) · 흰색(#ffffff/#fffdf8) / 경고·오류·삭제만 빨강(#ff5252 / #ffe5e5)
+   - 애니메이션 절제: frogLoudBounce/frogGradientShift 제거, 0.1s 내외 짧은 전환 + prefers-reduced-motion 적용
    ========================================================================== */
 
 (function () {
@@ -196,11 +184,6 @@
     return rawFn.call(window, post) || { answersByMember: {}, fbByMember: {} };
   }
 
-  /**
-   * 로그인한 본인 계정 인식.
-   * ImyongHub 세션(libteacher_study_session_v2)을 최우선으로 확인하고,
-   * 확실하게 인식되지 않으면 임의 폴백 없이 '' (빈 문자열) 반환.
-   */
   function resolveCurrentMember() {
     const members = getStudyMembers();
 
@@ -211,14 +194,12 @@
       return members.find((m) => s.includes(m) || (s.length >= 2 && m.includes(s))) || '';
     };
 
-    // 1) common (1).js (ImyongHub) 공식 세션 최우선 확인
     const hubSession = getImyongSession();
     if (hubSession) {
       const fromSession = matchMember(hubSession.name) || matchMember(hubSession.userId);
       if (fromSession) return fromSession;
     }
 
-    // 2) 호스트 전역 상태 및 데이터 속성
     const candidates = [
       window.AppState?.currentUser?.name,
       window.AppState?.currentUser?.member,
@@ -244,7 +225,6 @@
       if (found) return found;
     }
 
-    // 3) 보조 스토리지 탐색 (캐시/뷰 상태/본 팩 키 제외)
     const storageKeyHint = /(member|user|login|account|profile|auth|me|name|current)/i;
     for (const store of [localStorage, sessionStorage]) {
       try {
@@ -275,7 +255,6 @@
       if (found) return found;
     }
 
-    // 폴백 없음: 본인 계정을 확실히 못 찾으면 빈 문자열 반환
     return '';
   }
 
@@ -301,12 +280,12 @@
     statusFilter: 'ALL',
     typeFilter: 'ALL',
     roundFilter: 'ALL',
-    memberFilter: resolveCurrentMember(), // 미인식 시 ''
+    memberFilter: resolveCurrentMember(),
     memberFilterInitialized: false,
     searchQuery: '',
     floatingCollapsed: false,
     mobilePiePopupOpen: false,
-    selectedPrintIds: new Set() // 인쇄 선택된 질문 ID 목록
+    selectedPrintIds: new Set()
   };
 
   window.StudyFeatureState = FeatureState;
@@ -330,8 +309,6 @@
   function getFloatingWidgetScaleStyle(viewScale) {
     const z = Number(viewScale) / 100;
     if (!Number.isFinite(z) || z <= 0) return '';
-    // 확대(100% 초과) 시 위젯이 과도하게 커지지 않도록 역보정
-    // 축소(100% 미만) 시에는 화면 비율에 맞춰 자연스럽게 유지하되 너무 작아지지 않게 하한선 설정
     const inverse = z > 1 ? (1 / z) : Math.min(1.08, Math.max(0.95, 1 / z * 0.96));
     const maxW = Math.round(Math.max(190, Math.min(280, window.innerWidth - 24)));
     return `
@@ -356,7 +333,7 @@
   }
 
   let AdminAnswerOverrides = loadAdminOverrides();
-  const LastSessionOriginals = new Map(); // 서버 저장 완료 후에도 같은 세션 내 원본 복원 지원
+  const LastSessionOriginals = new Map();
 
   function saveAdminOverrides() {
     try {
@@ -417,7 +394,6 @@
       }));
     }
 
-    // 1) commentId 직접 일치
     if (targetId) {
       for (const list of lists) {
         const hit = list.find((c) => getCommentId(c) === targetId);
@@ -426,7 +402,6 @@
       return { comment: null, commentId: targetId };
     }
 
-    // 2) [[Q_ANS::이름]] / [답변:이름] / memberName 기준 최신 답변 댓글 탐색
     for (const list of lists) {
       for (let i = list.length - 1; i >= 0; i -= 1) {
         const c = list[i];
@@ -455,7 +430,6 @@
     const formattedCommentText = bodyOnly ? `[[Q_ANS::${member}]] ${bodyOnly}` : '';
     let mutated = false;
 
-    // 1) post.answers가 멤버 키 기반 객체인 경우
     if (post.answers && !Array.isArray(post.answers) && typeof post.answers === 'object') {
       if (Object.prototype.hasOwnProperty.call(post.answers, member)) {
         const curr = post.answers[member];
@@ -473,7 +447,6 @@
       }
     }
 
-    // 2) post.answers가 배열인 경우
     if (!mutated && Array.isArray(post.answers)) {
       const idx = post.answers.findIndex((item) => {
         const owner = String(item?.member || item?.author || item?.user || item?.writer || '').trim();
@@ -503,7 +476,6 @@
       }
     }
 
-    // 3) post.comments / AppState.comments (common (1).js의 [[Q_ANS::이름]] 포맷)
     const found = findExistingCommentRecord(post, member, prevAns);
     if (found.comment) {
       const hit = found.comment;
@@ -640,7 +612,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     1. 스타일 주입 (네오 브루탈리즘 + 가로 A4 3단 점선 문제지 + 관리자 수정 UI)
+     1. 스타일 주입 (노랑+검정+흰색 네오브루탈리즘 / 경고만 빨강 / 애니메이션 절제)
      ------------------------------------------------------------------------ */
   function injectFeatureStyles() {
     if (document.getElementById('studyFeaturesPackStyle')) return;
@@ -660,7 +632,6 @@
         outline: none;
       }
 
-      /* 상단 메뉴 팝오버 내부 버튼 그룹 (세로 배치) */
       .q-topbar-print-group {
         display: flex;
         flex-direction: column;
@@ -676,10 +647,10 @@
         gap: 9px;
         padding: 12px;
         margin-bottom: 14px;
-        background: #fffdf5;
-        border: 3px solid #111827;
+        background: #fffdf8;
+        border: 3px solid #111111;
         border-radius: 0;
-        box-shadow: 5px 5px 0 #111827;
+        box-shadow: 5px 5px 0 #111111;
       }
       .q-filter-row {
         display: flex;
@@ -697,8 +668,8 @@
         font-weight: 900;
         letter-spacing: 0.02em;
         color: #ffffff;
-        background: #111827;
-        border: 2px solid #111827;
+        background: #111111;
+        border: 2px solid #111111;
         border-radius: 0;
         user-select: none;
       }
@@ -713,98 +684,99 @@
         font-weight: 900;
         line-height: 1.2;
         letter-spacing: -0.01em;
-        color: #111827;
+        color: #111111;
         background: #ffffff;
-        border: 2px solid #111827;
+        border: 2px solid #111111;
         border-radius: 0;
-        box-shadow: 2.5px 2.5px 0 #111827;
+        box-shadow: 2.5px 2.5px 0 #111111;
         cursor: pointer;
         user-select: none;
         white-space: nowrap;
         transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
       }
       .q-pack-btn:hover:not(:disabled) {
-        background: #fef9c3;
+        background: #ffe666;
         transform: translate(-1px, -1px);
-        box-shadow: 3.5px 3.5px 0 #111827;
+        box-shadow: 3.5px 3.5px 0 #111111;
       }
       .q-pack-btn:active:not(:disabled) {
-        transform: translate(2px, 2px);
-        box-shadow: 0 0 0 #111827;
+        transform: translate(1.5px, 1.5px);
+        box-shadow: 0 0 0 #111111;
       }
       .q-pack-btn.is-active {
-        background: #22c55e;
-        color: #052e16;
-        box-shadow: 3px 3px 0 #111827;
-        transform: translate(-0.5px, -0.5px);
+        background: #ffe666;
+        color: #111111;
+        box-shadow: 3px 3px 0 #111111;
       }
       .q-pack-btn.is-active-alt {
-        background: #facc15;
-        color: #111827;
-        box-shadow: 3px 3px 0 #111827;
-        transform: translate(-0.5px, -0.5px);
+        background: #111111;
+        color: #ffe666;
+        box-shadow: 3px 3px 0 #ffe666, 4.5px 4.5px 0 #111111;
       }
 
-      /* 분류 버튼 강조 변형 (네오 브루탈리즘) */
+      /* 분류 버튼 강조 변형 (노랑·검정·흰색 통일) */
       .q-pack-btn.q-cat-btn {
         background: #ffffff;
         border-width: 2.5px;
-        box-shadow: 3px 3px 0 #111827;
+        box-shadow: 3px 3px 0 #111111;
       }
       .q-pack-btn.q-cat-btn:hover:not(:disabled) {
-        background: #e0f2fe;
+        background: #ffe666;
         transform: translate(-1px, -1px);
-        box-shadow: 4px 4px 0 #111827;
+        box-shadow: 4px 4px 0 #111111;
       }
       .q-pack-btn.q-cat-btn.is-active {
-        background: #22c55e;
-        color: #052e16;
-        box-shadow: 3px 3px 0 #111827;
+        background: #ffe666;
+        color: #111111;
+        box-shadow: 3px 3px 0 #111111;
       }
       .q-pack-btn.q-cat-btn.is-active-alt {
-        background: #facc15;
-        color: #111827;
-        box-shadow: 3px 3px 0 #111827;
+        background: #111111;
+        color: #ffffff;
+        box-shadow: 3px 3px 0 #ffe666;
       }
       .q-pack-btn.q-cat-btn.is-active-round {
-        background: #7dd3fc;
-        color: #0f172a;
-        box-shadow: 3px 3px 0 #111827;
+        background: #ffe666;
+        color: #111111;
+        box-shadow: 3px 3px 0 #111111;
       }
 
       .q-pack-btn.is-print-primary {
-        background: #111827;
-        color: #fef08a;
-        border: 2px solid #111827;
-        box-shadow: 3px 3px 0 #22c55e;
+        background: #111111;
+        color: #ffe666;
+        border: 2px solid #111111;
+        box-shadow: 3px 3px 0 #ffe666;
       }
       .q-pack-btn.is-print-primary:hover:not(:disabled) {
-        background: #1f2937;
-        color: #fde047;
-        box-shadow: 4px 4px 0 #22c55e;
+        background: #222222;
+        color: #ffe666;
+        box-shadow: 4px 4px 0 #ffe666;
       }
       .q-pack-btn.is-admin-btn {
-        background: #ddd6fe;
-        color: #2e1065;
-        border: 2px solid #111827;
-        box-shadow: 2.5px 2.5px 0 #111827;
+        background: #ffe666;
+        color: #111111;
+        border: 2px solid #111111;
+        box-shadow: 2.5px 2.5px 0 #111111;
       }
       .q-pack-btn.is-admin-btn:hover:not(:disabled) {
-        background: #c4b5fd;
-        color: #1e1b4b;
+        background: #111111;
+        color: #ffe666;
       }
       .q-pack-btn.is-admin-btn.is-inline-sm {
         padding: 2px 7px;
         font-size: 0.69rem;
         margin-left: 6px;
-        box-shadow: 1.5px 1.5px 0 #111827;
+        box-shadow: 1.5px 1.5px 0 #111111;
       }
+      /* 경고·삭제만 빨강 */
       .q-pack-btn.is-danger-btn {
-        background: #fecaca;
-        color: #7f1d1d;
+        background: #ffe5e5;
+        color: #b71c1c;
+        border-color: #111111;
       }
       .q-pack-btn.is-danger-btn:hover:not(:disabled) {
-        background: #fca5a5;
+        background: #ff5252;
+        color: #ffffff;
       }
       .q-pack-btn:disabled {
         opacity: 0.45;
@@ -820,14 +792,14 @@
         margin-left: 5px;
         font-size: 0.66rem;
         font-weight: 900;
-        color: #2e1065;
-        background: #ede9fe;
-        border: 1.5px solid #111827;
+        color: #111111;
+        background: #ffe666;
+        border: 1.5px solid #111111;
         border-radius: 0;
         vertical-align: middle;
       }
       .q-admin-cleared-text {
-        color: #64748b;
+        color: #555555;
         font-style: italic;
         font-weight: 700;
       }
@@ -838,15 +810,15 @@
         padding: 5px 10px;
         font-size: 0.78rem;
         font-weight: 800;
-        color: #111827;
+        color: #111111;
         background: #ffffff;
-        border: 2.5px solid #111827;
+        border: 2.5px solid #111111;
         border-radius: 0;
-        box-shadow: 2.5px 2.5px 0 #111827;
+        box-shadow: 2.5px 2.5px 0 #111111;
       }
       .q-pack-search:focus {
-        background: #fefce8;
-        box-shadow: 3.5px 3.5px 0 #111827;
+        background: #fffdf8;
+        box-shadow: 3.5px 3.5px 0 #111111;
       }
       .q-pack-search::-webkit-search-cancel-button {
         -webkit-appearance: none;
@@ -860,22 +832,23 @@
         padding: 4px 9px;
         font-size: 0.74rem;
         font-weight: 900;
-        color: #111827;
-        background: #fef08a;
-        border: 2px solid #111827;
+        color: #111111;
+        background: #ffe666;
+        border: 2px solid #111111;
         border-radius: 0;
-        box-shadow: 2.5px 2.5px 0 #111827;
+        box-shadow: 2.5px 2.5px 0 #111111;
         cursor: pointer;
         user-select: none;
       }
       .q-print-select-label:hover {
-        background: #fde047;
+        background: #111111;
+        color: #ffe666;
       }
       .q-print-select-label input[type="checkbox"] {
         width: 14px;
         height: 14px;
         margin: 0;
-        accent-color: #111827;
+        accent-color: #111111;
         cursor: pointer;
       }
 
@@ -886,40 +859,30 @@
         margin-right: 6px;
         font-size: 0.71rem;
         font-weight: 900;
-        border: 2px solid #111827;
+        border: 2px solid #111111;
         border-radius: 0;
-        box-shadow: 2px 2px 0 #111827;
-        background: #bae6fd;
-        color: #0f172a;
+        box-shadow: 2px 2px 0 #111111;
+        background: #ffe666;
+        color: #111111;
         vertical-align: middle;
       }
       .teacher-name-bold {
         font-weight: 900;
-        color: #0f172a;
-        background: rgba(250, 204, 21, 0.32);
-        padding: 0 2px;
-        border-radius: 2px;
+        color: #111111;
+        background: #ffe666;
+        padding: 0 3px;
+        border-radius: 0;
       }
+      /* 과한 바운스/그라디언트 애니메이션 제거 → 정적 네오브루탈리즘 강조 */
       .frog-loud-effect {
         display: inline-block;
         font-weight: 900;
-        color: #052e16;
-        background: linear-gradient(90deg, #4ade80, #16a34a, #86efac, #15803d);
-        background-size: 240% 100%;
+        color: #111111;
+        background: #ffe666;
         padding: 0 5px;
-        border: 2px solid #14532d;
-        border-radius: 6px;
-        box-shadow: 0 0 10px rgba(34, 197, 94, 0.85), 2px 2px 0 #14532d;
-        text-shadow: 0 0 6px rgba(187, 247, 208, 0.95);
-        animation: frogLoudBounce 0.9s ease-in-out infinite, frogGradientShift 1.8s linear infinite;
-      }
-      @keyframes frogLoudBounce {
-        0%, 100% { transform: translateY(0) rotate(-1.5deg) scale(1); }
-        50% { transform: translateY(-2.5px) rotate(2deg) scale(1.08); }
-      }
-      @keyframes frogGradientShift {
-        0% { background-position: 0% 50%; }
-        100% { background-position: 100% 50%; }
+        border: 2px solid #111111;
+        border-radius: 0;
+        box-shadow: 2px 2px 0 #111111;
       }
 
       /* 입력 중 '개구리' 실시간 강조 미러 */
@@ -941,10 +904,10 @@
         background: transparent !important;
       }
       .frog-input-backdrop mark.frog-live-mark {
-        background: linear-gradient(90deg, rgba(74, 222, 128, 0.65), rgba(34, 197, 94, 0.72));
+        background: rgba(255, 230, 102, 0.75);
         color: transparent;
-        border-radius: 4px;
-        box-shadow: 0 0 8px rgba(34, 197, 94, 0.85), inset 0 0 0 1px rgba(20, 83, 45, 0.6);
+        border-radius: 0;
+        box-shadow: inset 0 0 0 1px #111111;
       }
       .frog-input-wrap > textarea.frog-live-target,
       .frog-input-wrap > input.frog-live-target {
@@ -959,7 +922,7 @@
         position: fixed;
         inset: 0;
         z-index: 99996;
-        background: rgba(0, 0, 0, 0.55);
+        background: rgba(17, 17, 17, 0.55);
         align-items: center;
         justify-content: center;
         padding: 16px;
@@ -971,10 +934,10 @@
         width: min(580px, 100%);
         max-height: 85vh;
         overflow: auto;
-        background: #fffdf5;
-        color: #111827;
-        border: 3px solid #111827;
-        box-shadow: 8px 8px 0 #111827;
+        background: #fffdf8;
+        color: #111111;
+        border: 3px solid #111111;
+        box-shadow: 8px 8px 0 #111111;
         border-radius: 0;
         padding: 16px;
       }
@@ -986,8 +949,8 @@
       .q-admin-qmeta {
         margin: 10px 0;
         padding: 8px 10px;
-        background: #f5f3ff;
-        border: 2px solid #111827;
+        background: #ffffff;
+        border: 2px solid #111111;
         font-size: 0.8rem;
         line-height: 1.45;
       }
@@ -1007,15 +970,17 @@
         padding: 1px 4px;
         font-size: 0.64rem;
         font-weight: 900;
-        border: 1.5px solid #111827;
-        background: #ffffff;
-        color: #111827;
+        border: 1.5px solid #111111;
+        background: #ffe5e5;
+        color: #b71c1c;
       }
       .q-admin-tab-dot.is-done {
-        background: #bbf7d0;
+        background: #ffe666;
+        color: #111111;
       }
       .q-admin-tab-dot.is-edited {
-        background: #ddd6fe;
+        background: #111111;
+        color: #ffe666;
       }
       .q-admin-info-bar {
         display: flex;
@@ -1025,7 +990,7 @@
         gap: 6px;
         font-size: 0.74rem;
         font-weight: 800;
-        color: #334155;
+        color: #111111;
         margin-bottom: 6px;
       }
       .q-admin-textarea {
@@ -1036,25 +1001,25 @@
         font-size: 0.88rem;
         font-weight: 600;
         line-height: 1.6;
-        color: #111827;
+        color: #111111;
         background: #ffffff;
-        border: 2.5px solid #111827;
+        border: 2.5px solid #111111;
         border-radius: 0;
-        box-shadow: 3px 3px 0 #111827;
+        box-shadow: 3px 3px 0 #111111;
         resize: vertical;
         outline: none;
       }
       .q-admin-textarea:focus {
-        background: #fefce8;
+        background: #fffdf8;
       }
       .q-admin-files-note {
         margin-top: 8px;
         padding: 6px 8px;
         font-size: 0.74rem;
         font-weight: 800;
-        color: #334155;
-        background: #f1f5f9;
-        border: 1.5px dashed #475569;
+        color: #111111;
+        background: #ffffff;
+        border: 1.5px dashed #111111;
       }
       .q-admin-actions {
         display: flex;
@@ -1071,22 +1036,23 @@
         font-size: 0.76rem;
         font-weight: 800;
         line-height: 1.45;
-        border: 2px solid #111827;
+        border: 2px solid #111111;
       }
       .q-admin-status.is-visible {
         display: block;
       }
       .q-admin-status.is-ok {
-        background: #dcfce7;
-        color: #14532d;
+        background: #ffe666;
+        color: #111111;
       }
       .q-admin-status.is-warn {
-        background: #fef3c7;
-        color: #92400e;
+        background: #fffdf8;
+        color: #111111;
       }
       .q-admin-status.is-err {
-        background: #fee2e2;
-        color: #7f1d1d;
+        background: #ffe5e5;
+        color: #b71c1c;
+        border-color: #ff5252;
       }
 
       .q-scale-panel {
@@ -1096,9 +1062,9 @@
         margin: 12px 0;
         padding: 12px;
         background: #ffffff;
-        border: 2.5px solid #111827;
+        border: 2.5px solid #111111;
         border-radius: 0;
-        box-shadow: 3px 3px 0 #111827;
+        box-shadow: 3px 3px 0 #111111;
       }
       .q-scale-row {
         display: flex;
@@ -1110,7 +1076,7 @@
         min-width: 78px;
         font-size: 0.82rem;
         font-weight: 900;
-        color: #111827;
+        color: #111111;
       }
       .q-scale-slider {
         flex: 1 1 160px;
@@ -1118,8 +1084,8 @@
         appearance: none;
         height: 8px;
         border-radius: 0;
-        background: #e2e8f0;
-        border: 2px solid #111827;
+        background: #ffffff;
+        border: 2px solid #111111;
         cursor: pointer;
       }
       .q-scale-slider::-webkit-slider-thumb {
@@ -1128,16 +1094,16 @@
         width: 18px;
         height: 18px;
         border-radius: 0;
-        background: #22c55e;
-        border: 2px solid #111827;
+        background: #ffe666;
+        border: 2px solid #111111;
         cursor: pointer;
       }
       .q-scale-slider::-moz-range-thumb {
         width: 18px;
         height: 18px;
         border-radius: 0;
-        background: #22c55e;
-        border: 2px solid #111827;
+        background: #ffe666;
+        border: 2px solid #111111;
         cursor: pointer;
       }
       .q-scale-number {
@@ -1146,16 +1112,16 @@
         font-size: 0.82rem;
         font-weight: 900;
         text-align: right;
-        color: #111827;
+        color: #111111;
         background: #ffffff;
-        border: 2px solid #111827;
+        border: 2px solid #111111;
         border-radius: 0;
       }
 
       .q-font-group-title {
         font-size: 0.74rem;
         font-weight: 900;
-        color: #111827;
+        color: #111111;
         margin: 12px 0 6px;
       }
       .q-font-grid {
@@ -1171,26 +1137,28 @@
         padding: 8px 10px;
         text-align: left;
         background: #ffffff;
-        border: 2px solid #111827;
+        border: 2px solid #111111;
         border-radius: 0;
-        box-shadow: 2.5px 2.5px 0 #111827;
+        box-shadow: 2.5px 2.5px 0 #111111;
         cursor: pointer;
         transition: transform 0.1s ease, box-shadow 0.1s ease;
       }
       .q-font-choice:hover {
+        background: #fffdf8;
         transform: translate(-1px, -1px);
-        box-shadow: 3.5px 3.5px 0 #111827;
+        box-shadow: 3.5px 3.5px 0 #111111;
       }
       .q-font-choice.is-selected {
-        background: #bbf7d0;
+        background: #ffe666;
         border-width: 2.5px;
-        box-shadow: 3px 3px 0 #111827;
+        box-shadow: 3px 3px 0 #111111;
       }
 
       .q-topbar-pie-btn {
         display: none;
       }
 
+      /* 데스크톱 플로팅 위젯 (노랑·검정·흰색) */
       .q-floating-widget {
         position: fixed;
         right: 18px;
@@ -1200,10 +1168,10 @@
         max-width: calc(100vw - 20px);
         max-height: calc(100vh - 20px);
         overflow: auto;
-        background: #111827;
-        color: #f8fafc;
-        border: 3px solid #111827;
-        box-shadow: 6px 6px 0 #22c55e, 10px 10px 0 #111827;
+        background: #111111;
+        color: #ffffff;
+        border: 3px solid #111111;
+        box-shadow: 6px 6px 0 #ffe666, 9px 9px 0 #111111;
         border-radius: 0;
         padding: 10px;
         touch-action: none;
@@ -1229,15 +1197,13 @@
         cursor: grabbing;
       }
       .q-floating-widget.is-bouncing {
-        transform: scale(0.985);
+        transform: translate(1px, 1px);
       }
       .q-graffiti-title {
         font-size: 0.86rem;
         font-weight: 900;
         letter-spacing: -0.02em;
-        color: #4ade80;
-        text-shadow: 2px 2px 0 #000, -1px -1px 0 #ec4899;
-        transform: skewX(-8deg) rotate(-1.5deg);
+        color: #ffe666;
       }
       .q-floating-grid {
         display: grid;
@@ -1245,8 +1211,9 @@
         gap: 8px;
       }
       .q-pie-item {
-        background: rgba(255, 255, 255, 0.06);
-        border: 1.5px solid rgba(255, 255, 255, 0.16);
+        background: #fffdf8;
+        color: #111111;
+        border: 2px solid #111111;
         border-radius: 0;
         padding: 8px 6px;
         display: flex;
@@ -1256,21 +1223,22 @@
       }
       .q-pie-name {
         font-size: 0.76rem;
-        font-weight: 800;
-        color: #e2e8f0;
+        font-weight: 900;
+        color: #111111;
       }
       .q-graffiti-pct {
         font-size: 0.95rem;
         font-weight: 900;
         line-height: 1;
-        color: #fde047;
-        text-shadow: 2px 2px 0 #000, 0 0 8px rgba(236, 72, 153, 0.65);
-        transform: skewX(-10deg) rotate(-2deg);
+        color: #111111;
+        background: #ffe666;
+        padding: 2px 5px;
+        border: 1.5px solid #111111;
       }
       .q-pie-sub {
         font-size: 0.68rem;
-        color: #94a3b8;
-        font-weight: 700;
+        color: #111111;
+        font-weight: 800;
       }
 
       @media (max-width: 768px) and (orientation: portrait) {
@@ -1279,6 +1247,15 @@
         }
         .q-topbar-pie-btn {
           display: inline-flex;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .q-pack-btn,
+        .q-font-choice,
+        .q-floating-widget {
+          transition: none !important;
+          animation: none !important;
         }
       }
 
@@ -1306,9 +1283,9 @@
         flex-direction: column;
         height: 100%;
         padding: 4mm 4.5mm;
-        border: 1.4pt dashed #111827;
+        border: 1.4pt dashed #111111;
         background: #ffffff;
-        color: #111827;
+        color: #111111;
         overflow: hidden;
         page-break-inside: avoid;
         break-inside: avoid;
@@ -1319,7 +1296,7 @@
       .q-batch-print-head {
         padding-bottom: 2.8mm;
         margin-bottom: 3mm;
-        border-bottom: 1.1pt dashed #334155;
+        border-bottom: 1.1pt dashed #111111;
       }
       .q-batch-print-meta {
         display: flex;
@@ -1328,14 +1305,14 @@
         gap: 4px;
         font-size: 7.4pt;
         font-weight: 800;
-        color: #334155;
+        color: #111111;
         margin-bottom: 1.8mm;
       }
       .q-batch-print-title {
         font-size: 10.2pt;
         font-weight: 900;
         line-height: 1.35;
-        color: #111827;
+        color: #111111;
         margin: 0;
         word-break: keep-all;
         overflow-wrap: break-word;
@@ -1344,7 +1321,7 @@
         flex: 0 0 auto;
         font-size: 9pt;
         line-height: 1.5;
-        color: #111827;
+        color: #111111;
         white-space: pre-line;
         word-break: keep-all;
         overflow-wrap: break-word;
@@ -1354,14 +1331,14 @@
         min-height: 14mm;
         margin-top: 3.5mm;
         padding-top: 1.5mm;
-        border-top: 1pt dashed #64748b;
+        border-top: 1pt dashed #111111;
         display: flex;
         flex-direction: column;
         overflow: hidden;
       }
       .q-batch-print-memo-line {
         flex: 0 0 7.5mm;
-        border-bottom: 0.75pt dashed #94a3b8;
+        border-bottom: 0.75pt dashed #555555;
       }
 
       @media print {
@@ -1387,7 +1364,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     1-B. 글꼴 및 보기 설정 (글꼴 + 글자 배율 + 화면 배율)
+     1-B. 글꼴 및 보기 설정
      ------------------------------------------------------------------------ */
   function loadFontStylesheet(font) {
     if (!font || !font.href) return;
@@ -1442,7 +1419,6 @@
     if (vRange) vRange.value = String(viewScale);
     if (vNum) vNum.value = String(viewScale);
 
-    // 배율 변경 직후 플로팅 위젯이 화면 밖으로 나가지 않게 즉시 보정
     requestAnimationFrame(() => clampFloatingWidgetToViewport());
   }
 
@@ -1500,7 +1476,7 @@
     backdrop.className = 'q-pack-modal-backdrop q-pack-reset';
     backdrop.innerHTML = `
       <div class="q-pack-modal-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2.5px solid #111827;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2.5px solid #111111;">
           <strong style="font-size:1rem; font-weight:900;">글꼴 및 보기 설정</strong>
           <button type="button" class="q-pack-btn is-active-alt" onclick="window.closeFontPackModal()">닫기</button>
         </div>
@@ -1557,7 +1533,7 @@
                 style="font-family:${f.family} !important;"
                 onclick="window.applyGlobalFontPack('${f.id}')">
                 <span data-keep-font="1" style="font-size:0.86rem; font-weight:800; font-family:${f.family} !important;">${escapeForRichText(f.label)}</span>
-                <span data-keep-font="1" style="font-size:0.72rem; color:#475569; font-family:${f.family} !important;">가나다라마 123 ABC</span>
+                <span data-keep-font="1" style="font-size:0.72rem; color:#444444; font-family:${f.family} !important;">가나다라마 123 ABC</span>
               </button>
             `).join('')}
           </div>
@@ -1581,7 +1557,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     1-C. 입력 중 '개구리' 실시간 초록 이펙트 강조 (textarea / input)
+     1-C. 입력 중 '개구리' 실시간 강조
      ------------------------------------------------------------------------ */
   function syncFrogLiveBackdrop(el, backdrop) {
     const cs = window.getComputedStyle(el);
@@ -1697,13 +1673,13 @@
   window.classifyQuestionByTitle = classifyQuestionByTitle;
 
   /* ------------------------------------------------------------------------
-     4. 개인별 달성도 계산 + 파이 차트 HTML
+     4. 개인별 달성도 계산 + 파이 차트 HTML (노랑·검정 통일)
      ------------------------------------------------------------------------ */
   function computeMemberAchievement(questions) {
     const members = getStudyMembers();
     const totalQ = questions.length;
 
-    return members.map((member, idx) => {
+    return members.map((member) => {
       let done = 0;
       questions.forEach((q) => {
         const parsed = typeof window.parseQuestionAnswersAndFeedback === 'function'
@@ -1715,14 +1691,13 @@
         if (hasText || hasFiles) done += 1;
       });
       const rateNum = totalQ > 0 ? (done / totalQ) * 100 : 0;
-      const colors = ['#22c55e', '#38bdf8', '#f472b6', '#fb923c'];
       return {
         member,
         done,
         total: totalQ,
         rateNum,
         rateText: rateNum.toFixed(1),
-        color: colors[idx % colors.length]
+        color: '#ffe666'
       };
     });
   }
@@ -1734,7 +1709,7 @@
     const dash = (clamped / 100) * c;
     return `
       <svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true">
-        <circle cx="23" cy="23" r="${r}" fill="#1f2937" stroke="#111" stroke-width="2"></circle>
+        <circle cx="23" cy="23" r="${r}" fill="#ffffff" stroke="#111111" stroke-width="2"></circle>
         <circle cx="23" cy="23" r="${r}" fill="transparent"
           stroke="${color}" stroke-width="10"
           stroke-dasharray="${dash.toFixed(2)} ${c.toFixed(2)}"
@@ -1763,7 +1738,7 @@
      4-B. 데스크톱 플로팅 위젯 드래그 + 관성 + 배율 대응 가장자리 충돌 물리
      ------------------------------------------------------------------------ */
   const FloatingPhysics = {
-    x: null, // viewport 기준 실제 px 좌표
+    x: null,
     y: null,
     vx: 0,
     vy: 0,
@@ -1785,46 +1760,28 @@
     return window.matchMedia('(max-width: 768px) and (orientation: portrait)').matches;
   }
 
-  /* ------------------------------------------------------------------------
-     4-B. 데스크톱 플로팅 위젯 드래그 + 관성 + 배율 대응 가장자리 충돌 물리 (수정본)
-     ------------------------------------------------------------------------ */
   function getWidgetBounds(widget) {
     const margin = 10;
-    const zoom = getBodyZoomFactor(); // body zoom (예: 1.25)
-    // 위젯 자체에 걸린 역보정 zoom (예: 1 / 1.25 = 0.8)
+    const zoom = getBodyZoomFactor();
     const widgetZoom = parseFloat(window.getComputedStyle(widget).zoom) || 1;
-
-    // 실제 화면(viewport) 기준 위젯 픽셀 크기
     const visualWidth = widget.offsetWidth * widgetZoom * zoom;
     const visualHeight = widget.offsetHeight * widgetZoom * zoom;
-
     const viewW = document.documentElement.clientWidth || window.innerWidth;
     const viewH = document.documentElement.clientHeight || window.innerHeight;
-
     const maxX = Math.max(margin, viewW - visualWidth - margin);
     const maxY = Math.max(margin, viewH - visualHeight - margin);
-
-    return {
-      margin,
-      maxX,
-      maxY,
-      width: visualWidth,
-      height: visualHeight
-    };
+    return { margin, maxX, maxY, width: visualWidth, height: visualHeight };
   }
 
   function applyFloatingPosition(widget, viewX, viewY) {
     const zoom = getBodyZoomFactor();
     const widgetZoom = parseFloat(window.getComputedStyle(widget).zoom) || 1;
-    // style.left / top은 (body zoom * widget zoom)의 영향을 받으므로 두 값의 곱으로 나눔
     const effectiveZoom = zoom * widgetZoom;
-
     widget.style.left = `${Math.round(viewX / effectiveZoom)}px`;
     widget.style.top = `${Math.round(viewY / effectiveZoom)}px`;
     widget.style.right = 'auto';
     widget.style.bottom = 'auto';
   }
-
 
   function clampFloatingWidgetToViewport() {
     const widget = document.getElementById('qFloatingAchievementWidget');
@@ -1988,7 +1945,7 @@
   });
 
   /* ------------------------------------------------------------------------
-     4-C. 상단 메뉴 팝오버 버튼 삽입 (이중 고정 상단 바 제거)
+     4-C. 상단 메뉴 팝오버 버튼 삽입
      ------------------------------------------------------------------------ */
   function ensureStickyFixedBar() {
     document.getElementById('qStickyFixedPrintBar')?.remove();
@@ -2068,7 +2025,7 @@
       const pieBtn = document.createElement('button');
       pieBtn.type = 'button';
       pieBtn.id = 'qTopbarPieBtn';
-      pieBtn.className = 'q-pack-btn is-active-alt q-topbar-pie-btn';
+      pieBtn.className = 'q-pack-btn is-active q-topbar-pie-btn';
       pieBtn.textContent = '달성도';
       pieBtn.onclick = () => {
         window.closeTopbarMoreMenu?.();
@@ -2088,10 +2045,10 @@
     backdrop.id = 'qMobilePieBackdrop';
     backdrop.className = 'q-pack-modal-backdrop q-pack-reset';
     backdrop.innerHTML = `
-      <div class="q-floating-widget" style="position:static; width:min(340px, 100%); box-shadow:6px 6px 0 #22c55e;">
+      <div class="q-floating-widget" style="position:static; width:min(340px, 100%); box-shadow:6px 6px 0 #ffe666;">
         <div class="q-floating-header" style="cursor:default;">
           <span class="q-graffiti-title" id="qMobilePieTitle">PIE</span>
-          <button type="button" class="q-pack-btn is-active-alt" onclick="window.closeMobilePiePopup()">닫기</button>
+          <button type="button" class="q-pack-btn is-active" onclick="window.closeMobilePiePopup()">닫기</button>
         </div>
         <div id="qMobilePieBody"></div>
       </div>
@@ -2137,7 +2094,7 @@
     widget.innerHTML = `
       <div class="q-floating-header">
         <span class="q-graffiti-title">PIE ${questions.length}Q</span>
-        <button type="button" class="q-pack-btn is-active-alt" onclick="window.toggleFloatingAchievementWidget()">
+        <button type="button" class="q-pack-btn is-active" onclick="window.toggleFloatingAchievementWidget()">
           ${FeatureState.floatingCollapsed ? '열기' : '접기'}
         </button>
       </div>
@@ -2167,7 +2124,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     5. 질문 분류 툴바(순수 필터 + 네오 브루탈리즘 버튼) & 필터링
+     5. 질문 분류 툴바 & 필터링
      ------------------------------------------------------------------------ */
   function getQuestionRoundLabel(q) {
     if (typeof window.resolveQuestionComputedRound === 'function') {
@@ -2177,9 +2134,6 @@
     return String(q?.sessionRound || '').trim();
   }
 
-  /**
-   * 내가 답변(텍스트 또는 첨부파일)을 작성한 질문인지 판별
-   */
   function isQuestionAnsweredByMe(q, currentMember) {
     if (!q || !currentMember) return false;
     const parsed = typeof window.parseQuestionAnswersAndFeedback === 'function'
@@ -2191,11 +2145,6 @@
     return hasText || hasFiles;
   }
 
-  /**
-   * 미답변 여부 판단.
-   * memberFilter가 빈 문자열('')이면 계정을 인식하지 못한 상태이므로
-   * 필터를 작동시키지 않고 항상 true(전체 통과)를 반환한다.
-   */
   function isQuestionUnansweredForFilter(q, memberFilter) {
     if (!memberFilter) return true;
 
@@ -2294,7 +2243,6 @@
     });
 
     inputEl.addEventListener('input', (e) => {
-      // 한글 자모 조합 중에는 DOM 필터링/재렌더링 건너뛰기
       if (isSearchComposing || e.isComposing) return;
       const nextVal = String(e.target.value || '');
       clearTimeout(searchDebounceTimer);
@@ -2312,7 +2260,6 @@
   }
 
   function getQuestionFilterBucket(post) {
-    // 1. core에서 동기화해 둔 메타데이터가 있으면 최우선 사용 (개수 계산과 100% 일치 보장)
     const status = typeof window.classifyQuestionStatus === 'function'
       ? window.classifyQuestionStatus(post)
       : post?.questionStatus;
@@ -2351,10 +2298,8 @@
       if (FeatureState.statusFilter === 'unanswered') {
         matches = isQuestionUnansweredForFilter(post, currentMember);
       } else if (FeatureState.statusFilter === 'current') {
-        // 답할 질문(current): 답변 여부와 관계없이 모두 표시하되 미답변을 위로 정렬
         matches = bucket === 'current';
       } else if (FeatureState.statusFilter === 'answered') {
-        // 내가 답변한 질문(이번 회차 포함)만 표시
         matches = answeredByMe;
       } else if (FeatureState.statusFilter !== 'ALL') {
         matches = bucket === FeatureState.statusFilter;
@@ -2382,23 +2327,14 @@
     );
 
     if (sectionHeaders.length === 0) {
-      // 섹션 헤더가 없는 경우에만 기존처럼 listEl 맨 뒤로 재정렬
-      const bucketOrder = {
-        current: 0,  // 답할 질문
-        upcoming: 1, // 예정된 질문
-        past: 2      // 지난 질문
-      };
+      const bucketOrder = { current: 0, upcoming: 1, past: 2 };
 
       if (FeatureState.statusFilter === 'ALL') {
         cardState.sort((a, b) => {
           const orderA = bucketOrder[a.bucket] ?? 99;
           const orderB = bucketOrder[b.bucket] ?? 99;
-          if (orderA !== orderB) {
-            return orderA - orderB;
-          }
-          if (a.answeredByMe !== b.answeredByMe) {
-            return a.answeredByMe ? 1 : -1;
-          }
+          if (orderA !== orderB) return orderA - orderB;
+          if (a.answeredByMe !== b.answeredByMe) return a.answeredByMe ? 1 : -1;
           return a.origIdx - b.origIdx;
         });
         cardState.forEach(({ card }) => listEl.appendChild(card));
@@ -2408,9 +2344,7 @@
         FeatureState.statusFilter === 'past'
       ) {
         cardState.sort((a, b) => {
-          if (a.answeredByMe !== b.answeredByMe) {
-            return a.answeredByMe ? 1 : -1;
-          }
+          if (a.answeredByMe !== b.answeredByMe) return a.answeredByMe ? 1 : -1;
           return a.origIdx - b.origIdx;
         });
         cardState.forEach(({ card }) => listEl.appendChild(card));
@@ -2418,7 +2352,6 @@
       return;
     }
 
-    // 섹션 헤더가 있는 경우: 각 헤더 텍스트에 맞춰 바로 아래에 카드 배치 (미답변 우선)
     const findHeader = (keyword) =>
       sectionHeaders.find((el) => (el.textContent || '').includes(keyword));
 
@@ -2429,9 +2362,7 @@
     const appendAfterHeader = (headerEl, items) => {
       if (!headerEl || !items.length) return;
       items.sort((a, b) => {
-        if (a.answeredByMe !== b.answeredByMe) {
-          return a.answeredByMe ? 1 : -1;
-        }
+        if (a.answeredByMe !== b.answeredByMe) return a.answeredByMe ? 1 : -1;
         return a.origIdx - b.origIdx;
       });
       let anchor = headerEl;
@@ -2446,7 +2377,6 @@
     appendAfterHeader(hPast, cardState.filter((c) => c.bucket === 'past'));
   }
 
-
   function ensureQuestionToolbar(listEl, allQuestions) {
     syncMemberFilterToCurrentUser();
 
@@ -2458,7 +2388,6 @@
       listEl.parentNode.insertBefore(toolbar, listEl);
     }
 
-    // 검색창에 포커스가 있거나 한글 조합 중이면 툴바 DOM을 재생성하지 않음
     const existingSearch = toolbar.querySelector('.q-pack-search');
     if (existingSearch && (document.activeElement === existingSearch || isSearchComposing)) {
       return;
@@ -2488,7 +2417,7 @@
 
     toolbar.innerHTML = `
       ${isUnansweredActive && !currentMember
-        ? `<div style="font-size:0.74rem; font-weight:900; color:#92400e; background:#fef3c7; border:2px solid #111827; padding:5px 8px;">※ 로그인 계정 미인식: 미답변 필터 미적용 (전체 표시)</div>`
+        ? `<div style="font-size:0.74rem; font-weight:900; color:#b71c1c; background:#ffe5e5; border:2px solid #111111; padding:5px 8px;">※ 로그인 계정 미인식: 미답변 필터 미적용 (전체 표시)</div>`
         : ''}
       <div class="q-filter-row">
         <span class="q-filter-tag">상태</span>
@@ -2546,7 +2475,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     6. 선택한 진짜 문제만 일괄 인쇄 (A4 가로 + 1페이지 3단 세로 문제지 + 점선)
+     6. 선택한 문제 일괄 인쇄 (A4 가로 + 1페이지 3단 세로 문제지 + 점선)
      ------------------------------------------------------------------------ */
   function ensureBatchPrintContainer() {
     let container = document.getElementById('qBatchPrintContainer');
@@ -2680,8 +2609,8 @@
     backdrop.className = 'q-pack-modal-backdrop q-pack-reset';
     backdrop.innerHTML = `
       <div class="q-pack-modal-card is-admin-wide" role="dialog" aria-modal="true" aria-label="관리자 답변 수정">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2.5px solid #111827;">
-          <strong style="font-size:1rem; font-weight:900;">관리자 답변 수정 <span style="font-size:0.78rem; color:#5b21b6;">(${ADMIN_MEMBER_NAME} 전용)</span></strong>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:2.5px solid #111111;">
+          <strong style="font-size:1rem; font-weight:900;">관리자 답변 수정 <span style="font-size:0.78rem; color:#111111; background:#ffe666; padding:1px 5px; border:1.5px solid #111111;">${ADMIN_MEMBER_NAME} 전용</span></strong>
           <button type="button" class="q-pack-btn is-active-alt" id="qAdminModalCloseBtn">닫기</button>
         </div>
         <div id="qAdminAnswerQMeta" class="q-admin-qmeta"></div>
@@ -2751,8 +2680,8 @@
     const metaEl = document.getElementById('qAdminAnswerQMeta');
     if (metaEl) {
       metaEl.innerHTML = `
-        <div style="font-weight:900; color:#4c1d95;">[${escapeForRichText(typeInfo.label)}]${roundLabel ? ` · ${escapeForRichText(roundLabel)}` : ''}</div>
-        <div style="font-weight:900; color:#111827; margin-top:2px;">Q. ${escapeForRichText(post.title || '(제목 없음)')}</div>
+        <div style="font-weight:900; color:#111111;">[${escapeForRichText(typeInfo.label)}]${roundLabel ? ` · ${escapeForRichText(roundLabel)}` : ''}</div>
+        <div style="font-weight:900; color:#111111; margin-top:2px;">Q. ${escapeForRichText(post.title || '(제목 없음)')}</div>
       `;
     }
 
@@ -2828,7 +2757,7 @@
             : `로컬 관리자 수정본 적용 중${updatedLabel}`)
         : (rawText.trim() ? `원본 불러옴 (${modeTag})` : `미작성 (${modeTag})`);
       infoBar.innerHTML = `
-        <span>대상 유저: <strong style="color:#4c1d95;">${escapeForRichText(activeMember)}</strong></span>
+        <span>대상 유저: <strong style="background:#ffe666; padding:0 4px; border:1px solid #111111;">${escapeForRichText(activeMember)}</strong></span>
         <span>${escapeForRichText(statusText)}</span>
       `;
     }
@@ -2984,7 +2913,6 @@
       const hookRes = await callHostAdminSaveHook(payload);
       if (hookRes.hooked && hookRes.persisted) {
         applyAdminEditToPostMemory(post, member, newText, rawAns, updatedAt, hookRes.commentId);
-        // 서버 영구 반영 완료: 이후 해당 유저가 다른 기기에서 수정한 내용을 덮어쓰지 않도록 로컬 오버라이드 정리
         removeAdminOverrideRecord(pid, member);
         AdminModalState.dirty = false;
         renderAdminAnswerModalContents();
@@ -3167,7 +3095,6 @@
       return;
     }
 
-    // 1) 질문 카드 상단 버튼 (미작성 멤버 답변도 수정/추가 가능)
     const topActions = card.querySelector('.post-top .row-actions:last-child') || card.querySelector('.post-top');
     if (topActions && !card.querySelector('.js-admin-card-btn')) {
       const btn = document.createElement('button');
@@ -3178,7 +3105,6 @@
       topActions.appendChild(btn);
     }
 
-    // 2) 각 타 유저 답변 블록 내부에 인라인 '관리자 수정' 버튼 추가
     const members = getStudyMembers();
     members.forEach((member) => {
       if (member === ADMIN_MEMBER_NAME) return;
@@ -3242,7 +3168,6 @@
         titleEl.prepend(badge);
       }
 
-      // 각 문제 카드 상단에는 '인쇄 선택' 체크박스 배치
       const topActions = card.querySelector('.post-top .row-actions:last-child') || card.querySelector('.post-top');
       if (topActions && !card.querySelector('.js-q-print-chk')) {
         const label = document.createElement('label');
@@ -3261,7 +3186,6 @@
         topActions.appendChild(label);
       }
 
-      // 관리자(문태양) 수정 오버라이드 반영 + 수정 버튼 동기화
       applyAdminOverrideDomPatch(card, postId);
       syncAdminControlsOnCard(card, postId);
     });
@@ -3284,7 +3208,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     8. 호스트 함수 래핑 (지연 로딩 포함)
+     8. 호스트 함수 래핑
      ------------------------------------------------------------------------ */
   function tryWrapHostFunctions() {
     const origParse = window.parseQuestionAnswersAndFeedback;
