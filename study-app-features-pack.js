@@ -309,7 +309,7 @@
   function getFloatingWidgetScaleStyle(viewScale) {
     const z = Number(viewScale) / 100;
     if (!Number.isFinite(z) || z <= 0) return '';
-    const inverse = z > 1 ? (1 / z) : Math.min(1.08, Math.max(0.95, 1 / z * 0.96));
+    const inverse = z > 1 ? (1 / z) : Math.min(1.08, Math.max(0.95, (1 / z) * 0.96));
     const maxW = Math.round(Math.max(190, Math.min(280, window.innerWidth - 24)));
     return `
       #qFloatingAchievementWidget {
@@ -640,7 +640,6 @@
         width: 100%;
       }
 
-      /* 네오 브루탈리즘 필터 툴바 */
       .q-feature-toolbar {
         display: flex;
         flex-direction: column;
@@ -674,7 +673,6 @@
         user-select: none;
       }
 
-      /* 네오 브루탈리즘 공통 버튼 */
       .q-pack-btn {
         display: inline-flex;
         align-items: center;
@@ -714,7 +712,6 @@
         box-shadow: 3px 3px 0 #ffe666, 4.5px 4.5px 0 #111111;
       }
 
-      /* 분류 버튼 강조 변형 (노랑·검정·흰색 통일) */
       .q-pack-btn.q-cat-btn {
         background: #ffffff;
         border-width: 2.5px;
@@ -768,7 +765,6 @@
         margin-left: 6px;
         box-shadow: 1.5px 1.5px 0 #111111;
       }
-      /* 경고·삭제만 빨강 */
       .q-pack-btn.is-danger-btn {
         background: #ffe5e5;
         color: #b71c1c;
@@ -873,7 +869,6 @@
         padding: 0 3px;
         border-radius: 0;
       }
-      /* 과한 바운스/그라디언트 애니메이션 제거 → 정적 네오브루탈리즘 강조 */
       .frog-loud-effect {
         display: inline-block;
         font-weight: 900;
@@ -885,7 +880,6 @@
         box-shadow: 2px 2px 0 #111111;
       }
 
-      /* 입력 중 '개구리' 실시간 강조 미러 */
       .frog-input-wrap {
         position: relative;
         display: block;
@@ -916,7 +910,6 @@
         background-color: transparent !important;
       }
 
-      /* 공통 모달 */
       .q-pack-modal-backdrop {
         display: none;
         position: fixed;
@@ -945,7 +938,6 @@
         width: min(650px, 100%);
       }
 
-      /* 관리자 답변 수정 모달 내부 */
       .q-admin-qmeta {
         margin: 10px 0;
         padding: 8px 10px;
@@ -1158,7 +1150,6 @@
         display: none;
       }
 
-      /* 데스크톱 플로팅 위젯 (노랑·검정·흰색) */
       .q-floating-widget {
         position: fixed;
         right: 18px;
@@ -1259,7 +1250,6 @@
         }
       }
 
-      /* 일괄 문제 인쇄 전용 컨테이너: 가로 용지 + 세로로 긴 3단 점선 문제지 */
       #qBatchPrintContainer {
         display: none;
       }
@@ -1399,7 +1389,7 @@
     const zoomRule = viewScale !== 100
       ? `\n        body {\n          zoom: ${zoomVal};\n        }`
       : '';
-    const widgetScaleRule = getFloatingWidgetScaleStyle(viewScale);
+    const widgetScaleRule = viewScale !== 100 ? getFloatingWidgetScaleStyle(viewScale) : '';
 
     scaleStyle.textContent = `
       @media screen {
