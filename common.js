@@ -33,7 +33,7 @@
   let isRedirectingToLogin = false;
 
   /* ----------------------------------------------------------------------
-     테마(☀️/🌙) & 개굴개굴 모드(🐸) - 루프 차단형
+     테마(☀️ 라이트 / 🌙 다크) & 개굴개굴 모드(🐸 개굴개굴) - 루프 차단형
      ---------------------------------------------------------------------- */
   const frogNodeMap = new WeakMap();
   let frogObserver = null;
@@ -258,6 +258,21 @@
     syncDisplaySwitcherButtons();
   }
 
+  function setLabeledButtonContent(btn, emoji, label) {
+    btn.textContent = '';
+    const icon = document.createElement('span');
+    icon.className = 'nb-btn-emoji';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = emoji;
+
+    const text = document.createElement('span');
+    text.className = 'nb-btn-label';
+    text.textContent = label;
+
+    btn.appendChild(icon);
+    btn.appendChild(text);
+  }
+
   function syncDisplaySwitcherButtons() {
     const dark = isDarkMode();
     const frog = isFrogMode();
@@ -265,15 +280,15 @@
     const frogBtn = document.getElementById('libGlobalFrogBtn');
 
     if (themeBtn) {
-      themeBtn.textContent = dark ? '☀️' : '🌙';
-      themeBtn.title = dark ? '라이트 모드' : '다크 모드';
+      setLabeledButtonContent(themeBtn, dark ? '☀️' : '🌙', dark ? '라이트' : '다크');
+      themeBtn.title = dark ? '라이트 모드로 전환' : '다크 모드로 전환';
       themeBtn.setAttribute('aria-label', dark ? '라이트 모드' : '다크 모드');
       themeBtn.setAttribute('aria-pressed', String(dark));
       themeBtn.classList.toggle('is-active', dark);
     }
 
     if (frogBtn) {
-      frogBtn.textContent = '🐸';
+      setLabeledButtonContent(frogBtn, '🐸', '개굴개굴');
       frogBtn.title = frog ? '개굴개굴 모드 끄기' : '개굴개굴 모드 켜기';
       frogBtn.setAttribute('aria-label', frog ? '개굴개굴 모드 끄기' : '개굴개굴 모드 켜기');
       frogBtn.setAttribute('aria-pressed', String(frog));
@@ -287,10 +302,12 @@
     style.id = 'libDisplaySwitcherStyle';
     style.textContent = [
       '#libDisplaySwitcher{position:fixed;top:12px;right:12px;z-index:10050;display:inline-flex;gap:6px;align-items:center;pointer-events:auto;}',
-      '#libDisplaySwitcher .nb-switch-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;width:40px;height:36px;padding:0;font-family:inherit;font-size:1.05rem;font-weight:900;border-radius:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1;}',
+      '#libDisplaySwitcher .nb-switch-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;height:36px;padding:0 10px;gap:5px;font-family:inherit;font-size:0.86rem;font-weight:900;border-radius:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap;}',
       '#libDisplaySwitcher .nb-switch-btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #111111;}',
       '#libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;}',
       '#libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44;color:#ffffff;border-color:#111111;}',
+      '#libDisplaySwitcher .nb-btn-emoji{font-size:1rem;line-height:1;}',
+      '#libDisplaySwitcher .nb-btn-label{letter-spacing:-0.02em;}',
       'html.theme-dark body,body.theme-dark{background:#141414;color:#ffffff;}',
       'body.theme-dark #libDisplaySwitcher .nb-switch-btn{background:#1e1e1e;color:#ffffff;border-color:#ffe666;box-shadow:3px 3px 0 #ffe666;}',
       'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;border-color:#111111;}',
