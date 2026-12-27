@@ -534,7 +534,7 @@
 
   async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
     if (!isGasConfigured()) {
-      return { ok: false, error: 'common_2.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
+      return { ok: false, error: 'common_3.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
     }
 
     const isAuthAction = action === 'login' || action === 'logout';
@@ -1151,10 +1151,6 @@
       host = document.createElement('div');
       host.id = 'libToastHost';
       host.className = 'lib-toast-host';
-      host.style.right = '18px';
-      host.style.bottom = '18px';
-      host.style.zIndex = '10000';
-      host.style.pointerEvents = 'none';
       document.body.appendChild(host);
     }
     return host;
@@ -1168,7 +1164,7 @@
     }
     const el = document.createElement('div');
     el.id = 'libUploadLoadingToast';
-    el.className = 'lib-toast info';
+    el.className = 'lib-toast loading';
     el.textContent = message;
     host.appendChild(el);
     activeLoadingToast = el;
@@ -1186,16 +1182,15 @@
 
   function showNotice(message, type = 'info', duration = 2600) {
     const host = ensureToastHost();
-    const normalizedType = type === 'success' ? 'ok' : (type === 'error' ? 'err' : 'info');
     const toast = document.createElement('div');
-    toast.className = `lib-toast ${normalizedType}`;
+    toast.className = `lib-toast ${type}`;
     toast.textContent = message;
     host.appendChild(toast);
 
     setTimeout(() => {
       toast.style.opacity = '0';
-      toast.style.transition = 'opacity 0.12s ease';
-      setTimeout(() => toast.remove(), 140);
+      toast.style.transition = 'opacity 0.2s ease';
+      setTimeout(() => toast.remove(), 220);
     }, duration);
   }
 
