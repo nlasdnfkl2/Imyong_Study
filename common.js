@@ -301,20 +301,46 @@
     const style = document.createElement('style');
     style.id = 'libDisplaySwitcherStyle';
     style.textContent = [
-      '#libDisplaySwitcher{position:fixed;top:12px;right:12px;z-index:10050;display:inline-flex;gap:6px;align-items:center;pointer-events:auto;}',
-      '#libDisplaySwitcher .nb-switch-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;height:36px;padding:0 10px;gap:5px;font-family:inherit;font-size:0.86rem;font-weight:900;border-radius:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap;}',
+      /* 우상단 전역 버튼 (잘림 방지) */
+      '#libDisplaySwitcher{position:fixed;top:12px;right:12px;z-index:10050;display:inline-flex;gap:6px;align-items:center;pointer-events:auto;max-width:calc(100vw - 24px);}',
+      '#libDisplaySwitcher .nb-switch-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;height:36px;padding:0 10px;gap:5px;font-family:inherit;font-size:0.86rem;font-weight:900;border-radius:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap;flex-shrink:0;}',
       '#libDisplaySwitcher .nb-switch-btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #111111;}',
       '#libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;}',
       '#libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44;color:#ffffff;border-color:#111111;}',
       '#libDisplaySwitcher .nb-btn-emoji{font-size:1rem;line-height:1;}',
       '#libDisplaySwitcher .nb-btn-label{letter-spacing:-0.02em;}',
-      'html.theme-dark body,body.theme-dark{background:#141414;color:#ffffff;}',
-      'body.theme-dark #libDisplaySwitcher .nb-switch-btn{background:#1e1e1e;color:#ffffff;border-color:#ffe666;box-shadow:3px 3px 0 #ffe666;}',
-      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;border-color:#111111;}',
-      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44;color:#ffffff;border-color:#ffffff;}'
-    ].join('');
+
+      /* 다크 모드 전역 기본 */
+      'html.theme-dark,html.theme-dark body,body.theme-dark{background-color:#121212 !important;color:#f5f5f5 !important;background-image:radial-gradient(rgba(255,230,102,0.14) 1.5px,transparent 1.5px) !important;background-size:18px 18px !important;}',
+
+      /* 다크 모드: 헤더 제목 가독성 */
+      'body.theme-dark header h1,body.theme-dark .brand-title,body.theme-dark .app-title{color:#111111 !important;}',
+
+      /* 다크 모드: 카드 / 패널 / 모달 / 섹션 / 탭 / 달력 컨테이너 일괄 어둡게 */
+      'body.theme-dark main > section,body.theme-dark section,body.theme-dark article,body.theme-dark aside,body.theme-dark .card,body.theme-dark .panel,body.theme-dark .box,body.theme-dark .widget,body.theme-dark .modal-content,body.theme-dark .nb-panel,body.theme-dark .calendar-card,body.theme-dark .calendar-wrap,body.theme-dark .schedule-panel,body.theme-dark .feed-card,body.theme-dark .tab-card,body.theme-dark .pie-card,body.theme-dark .pie-grid > div,body.theme-dark .day-cell,body.theme-dark .cal-cell,body.theme-dark .calendar-grid > div{background:#1b1b1b !important;color:#f5f5f5 !important;border-color:#ffe666 !important;box-shadow:5px 5px 0 rgba(255,230,102,0.28) !important;}',
+
+      /* 다크 모드: 이전/다음 달 비활성 칸 */
+      'body.theme-dark .day-cell.other-month,body.theme-dark .cal-cell.muted,body.theme-dark .other-month{background:#141414 !important;color:#777777 !important;}',
+
+      /* 다크 모드: 선택된 오늘 날짜 / 강조 탭은 노란색 유지 */
+      'body.theme-dark .day-cell.today,body.theme-dark .day-cell.selected,body.theme-dark .cal-cell.is-today,body.theme-dark .is-active,body.theme-dark .active{background:#ffe666 !important;color:#111111 !important;border-color:#111111 !important;}',
+
+      /* 다크 모드: 일반 버튼 */
+      'body.theme-dark button:not(#libGlobalFrogBtn):not(.is-active):not(.active):not(.btn-primary):not(.btn-danger):not([style*="#e03131"]){background:#242424 !important;color:#f5f5f5 !important;border-color:#ffe666 !important;box-shadow:3px 3px 0 rgba(255,230,102,0.35) !important;}',
+
+      /* 다크 모드: 입력 폼 요소 (날짜/시간/셀렉트/텍스트) */
+      'body.theme-dark input:not([type="checkbox"]):not([type="radio"]),body.theme-dark select,body.theme-dark textarea{background:#262626 !important;color:#f5f5f5 !important;border-color:#ffe666 !important;}',
+      'body.theme-dark input::placeholder,body.theme-dark textarea::placeholder{color:#a8a8a8 !important;}',
+      'body.theme-dark input[type="date"],body.theme-dark input[type="time"]{color-scheme:dark;}',
+
+      /* 다크 모드: 전역 전환 버튼 */
+      'body.theme-dark #libDisplaySwitcher .nb-switch-btn{background:#1e1e1e !important;color:#ffffff !important;border-color:#ffe666 !important;box-shadow:3px 3px 0 #ffe666 !important;}',
+      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666 !important;color:#111111 !important;border-color:#111111 !important;}',
+      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44 !important;color:#ffffff !important;border-color:#ffffff !important;}'
+    ].join('\n');
     (document.head || document.documentElement).appendChild(style);
   }
+
 
   function ensureGlobalDisplayControls() {
     if (!document.body) return;
