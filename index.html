@@ -26,7 +26,7 @@
     }
 
     .brand-header {
-      background: #ffffff;
+      background: var(--white);
       border: var(--border-thick);
       box-shadow: var(--shadow-md);
       padding: 14px 18px;
@@ -41,7 +41,8 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: var(--green);
+      background: var(--yellow);
+      color: var(--black);
       border: 2px solid var(--black);
       padding: 2px 9px;
       font-size: 0.74rem;
@@ -56,7 +57,7 @@
     }
 
     .login-card {
-      background: #ffffff;
+      background: var(--white);
       border: var(--border-thick);
       box-shadow: var(--shadow-lg);
       padding: 22px 20px;
@@ -78,6 +79,7 @@
 
     .sub-badge {
       background: var(--yellow);
+      color: var(--black);
       border: 2px solid var(--black);
       padding: 2px 8px;
       font-size: 0.72rem;
@@ -100,7 +102,7 @@
     }
 
     .member-chip-btn {
-      background: #ffffff;
+      background: var(--white);
       color: var(--black);
       border: 2px solid var(--black);
       box-shadow: 2px 2px 0 var(--black);
@@ -112,15 +114,17 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      transition: transform 0.1s ease, background-color 0.1s ease;
     }
 
     .member-chip-btn:hover {
-      background: var(--yellow);
+      background: var(--yellow-soft);
       transform: translate(-1px, -1px);
     }
 
     .member-chip-btn.is-selected {
-      background: var(--cyan);
+      background: var(--black);
+      color: var(--yellow);
     }
 
     @media (max-width: 440px) {
@@ -139,14 +143,14 @@
       line-height: 1.4;
     }
     .feedback-box.is-show { display: block; }
-    .feedback-box.is-error { background: #fff0f3; color: #7a0019; }
-    .feedback-box.is-ok { background: #e8fbe4; color: #114718; }
+    .feedback-box.is-error { background: var(--red-soft); color: #8a0000; border-color: var(--red); }
+    .feedback-box.is-ok { background: var(--yellow-soft); color: var(--black); }
 
     .mini-footer {
       text-align: center;
       font-size: 0.76rem;
       font-weight: 800;
-      color: #444;
+      color: #333333;
     }
   </style>
 </head>
@@ -163,7 +167,7 @@
           </span>
           <h1 class="brand-title">임용 2차 대비 스터디 // Imyong_Study</h1>
         </div>
-        <span style="font-size:0.74rem; font-weight:800; color:#444;">피드·파일·피드백·타이머</span>
+        <span style="font-size:0.74rem; font-weight:800; color:#333333;">피드·파일·피드백·타이머</span>
       </header>
 
       <section class="login-card" aria-label="스터디 계정 로그인">
@@ -197,7 +201,7 @@
         </form>
 
         <div style="border-top: 2px dashed var(--black); padding-top: 11px; display: flex; flex-direction: column; gap: 6px;">
-          <button type="button" class="btn yellow" style="width:100%; justify-content:center;" onclick="window.location.href=INTERVIEW_LOGIN_PAGE">임용 면접 로그인창 바로가기</button>
+          <button type="button" class="btn" style="width:100%; justify-content:center;" onclick="window.location.href=INTERVIEW_LOGIN_PAGE">임용 면접 로그인창 바로가기</button>
         </div>
       </section>
 
