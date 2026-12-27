@@ -23,17 +23,17 @@
       max-width: 100%;
     }
 
-    #postTitle::placeholder { color: #888; font-weight: 700; }
+    #postTitle::placeholder { color: #777777; font-weight: 700; }
 
     input[type="date"] {
-      appearance: none; -webkit-appearance: none; background: #fff; color: var(--black);
+      appearance: none; -webkit-appearance: none; background: var(--white); color: var(--black);
       border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black);
       padding: 7px 10px; font-family: inherit; font-size: 0.84rem; font-weight: 800;
       cursor: pointer; min-width: 0; max-width: 100%; display: block;
     }
-    input[type="date"]:focus { outline: none; background: #fffbe0; box-shadow: 3px 3px 0 var(--black); }
+    input[type="date"]:focus { outline: none; background: var(--yellow-soft); box-shadow: 3px 3px 0 var(--black); }
     input[type="date"]::-webkit-calendar-picker-indicator {
-      cursor: pointer; background-color: var(--yellow); border: 1.5px solid var(--black); padding: 2px; border-radius: 2px;
+      cursor: pointer; background-color: var(--yellow); border: 1.5px solid var(--black); padding: 2px; border-radius: 0;
     }
 
     .topbar {
@@ -43,27 +43,27 @@
     }
     .topbar > div { min-width: 0; max-width: 100%; }
     .topbar-title { font-size: 1.35rem; font-weight: 900; letter-spacing: -0.02em; overflow-wrap: anywhere; }
-    .topbar-sub { font-size: 0.8rem; font-weight: 800; color: #222; margin-top: 2px; overflow-wrap: anywhere; }
+    .topbar-sub { font-size: 0.8rem; font-weight: 800; color: #222222; margin-top: 2px; overflow-wrap: anywhere; }
 
     /* 미답변 질문 알림 아이콘 + 개수 배지 + 팝오버 */
     .unanswered-notif-wrap { position: relative; display: inline-flex; }
     .unanswered-notif-btn {
       display: inline-flex; align-items: center; gap: 6px;
-      background: #fff; color: var(--black); border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black);
+      background: var(--white); color: var(--black); border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black);
       padding: 5px 10px; font-family: inherit; font-size: 0.78rem; font-weight: 900; cursor: pointer;
     }
-    .unanswered-notif-btn:hover { background: var(--cyan); }
-    .unanswered-notif-btn.has-unread { background: #fff0f3; }
+    .unanswered-notif-btn:hover { background: var(--yellow-soft); }
+    .unanswered-notif-btn.has-unread { background: var(--red-soft); border-color: var(--red); }
     .unanswered-badge {
       display: inline-flex; align-items: center; justify-content: center;
       min-width: 20px; height: 20px; padding: 0 5px;
-      background: #ff4d4f; color: #fff; border: 1.5px solid var(--black);
+      background: var(--red); color: var(--white); border: 1.5px solid var(--black);
       font-size: 0.72rem; font-weight: 900; line-height: 1;
     }
-    .unanswered-badge.is-zero { background: var(--green); color: var(--black); }
+    .unanswered-badge.is-zero { background: var(--yellow); color: var(--black); }
     .unanswered-popover {
       display: none; position: absolute; right: 0; top: calc(100% + 8px); width: min(390px, calc(100vw - 28px));
-      background: #fff; border: 3px solid var(--black); box-shadow: 8px 8px 0 var(--black); padding: 12px; z-index: 900;
+      background: var(--white); border: 3px solid var(--black); box-shadow: 8px 8px 0 var(--black); padding: 12px; z-index: 900;
       flex-direction: column; gap: 8px;
     }
     .unanswered-popover.is-open { display: flex; }
@@ -72,10 +72,10 @@
       width: 100%; text-align: left; background: var(--bg-subtle); border: 2px solid var(--black); padding: 8px 10px;
       font-family: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
     }
-    .unanswered-item-btn:hover { background: #fff9c4; transform: translate(-1px, -1px); box-shadow: 2px 2px 0 var(--black); }
+    .unanswered-item-btn:hover { background: var(--yellow-soft); transform: translate(-1px, -1px); box-shadow: 2px 2px 0 var(--black); }
 
     .calendar-panel, .panel {
-      background: #fff; border: var(--border-thick); box-shadow: var(--shadow-lg); padding: 18px 20px; margin-bottom: 18px; min-width: 0; max-width: 100%;
+      background: var(--white); border: var(--border-thick); box-shadow: var(--shadow-lg); padding: 18px 20px; margin-bottom: 18px; min-width: 0; max-width: 100%;
     }
     #mainCalendarSection { display: block !important; visibility: visible !important; opacity: 1 !important; overflow: hidden; }
     .cal-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr); gap: 18px; align-items: start; width: 100%; }
@@ -87,16 +87,16 @@
     .cal-days { display: grid !important; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; width: 100%; min-height: 260px; }
     .cal-wd { text-align: center; font-size: 0.75rem; font-weight: 900; padding: 4px 0; background: var(--bg-subtle); border: 2px solid var(--black); min-width: 0; }
     .cal-day-btn {
-      min-width: 0; width: 100%; min-height: 64px; background: #fff; border: 2px solid var(--black);
+      min-width: 0; width: 100%; min-height: 64px; background: var(--white); border: 2px solid var(--black);
       padding: 5px 6px; font-family: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px; overflow: hidden;
     }
-    .cal-day-btn.is-muted { background: #f3f3f3; color: #888; }
-    .cal-day-btn.is-today { background: #fff8c4; }
-    .cal-day-btn.is-selected { background: var(--cyan); box-shadow: var(--shadow-sm); }
+    .cal-day-btn.is-muted { background: #f3f3f3; color: #777777; }
+    .cal-day-btn.is-today { background: var(--yellow-soft); }
+    .cal-day-btn.is-selected { background: var(--yellow); box-shadow: var(--shadow-sm); }
     .cal-day-num { font-size: 0.78rem; font-weight: 900; }
     .cal-dot-item {
       display: block; width: 100%; max-width: 100%; font-size: 0.68rem; font-weight: 800;
-      background: var(--green); border: 1.5px solid var(--black); padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      background: var(--yellow-soft); border: 1.5px solid var(--black); padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .cal-side-box { min-width: 0; width: 100%; background: var(--bg-subtle); border: 2px solid var(--black); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
     .sch-row-dt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -105,41 +105,40 @@
     .weekday-checks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; width: 100%; }
     .wd-chip {
       display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 0;
-      background: #fff; border: 2px solid var(--black); padding: 4px 2px; font-size: 0.75rem; font-weight: 800; cursor: pointer;
+      background: var(--white); border: 2px solid var(--black); padding: 4px 2px; font-size: 0.75rem; font-weight: 800; cursor: pointer;
     }
-    .sch-card { min-width: 0; background: #fff; border: 2px solid var(--black); padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; }
-    .sch-card.is-highlight { background: #e9fbe7; box-shadow: var(--shadow-sm); }
+    .sch-card { min-width: 0; background: var(--white); border: 2px solid var(--black); padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; }
+    .sch-card.is-highlight { background: var(--yellow-soft); box-shadow: var(--shadow-sm); }
 
     /* 일정 하위 연결 질문 목록 스타일 */
     .sch-linked-questions-box {
-      background: #f0f9ff; border: 1.5px solid var(--black); padding: 7px 9px;
+      background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 7px 9px;
       display: flex; flex-direction: column; gap: 5px;
     }
     .sch-linked-q-item {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      background: #fff; border: 1.5px solid #999; padding: 4px 7px; font-size: 0.75rem; font-weight: 700;
+      background: var(--white); border: 1.5px solid #888888; padding: 4px 7px; font-size: 0.75rem; font-weight: 700;
     }
     .sch-linked-q-link {
       background: none; border: none; padding: 0; font-family: inherit; font-size: 0.75rem; font-weight: 800;
-      color: #0b5394; text-align: left; cursor: pointer; overflow-wrap: anywhere; flex: 1;
+      color: var(--black); text-decoration: underline; text-align: left; cursor: pointer; overflow-wrap: anywhere; flex: 1;
     }
-    .sch-linked-q-link:hover { text-decoration: underline; }
 
     .nav-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 20px; }
     @media (max-width: 960px) { .nav-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; } }
     @media (max-width: 600px) { .nav-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .nav-card-btn {
-      min-width: 0; width: 100%; background: #fff; border: var(--border); box-shadow: var(--shadow-md); padding: 12px 13px;
-      font-family: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; transition: transform 0.12s ease, box-shadow 0.12s ease;
+      min-width: 0; width: 100%; background: var(--white); border: var(--border); box-shadow: var(--shadow-md); padding: 12px 13px;
+      font-family: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; transition: transform 0.1s ease, box-shadow 0.1s ease;
     }
-    .nav-card-btn:hover { transform: translate(-2px, -2px); box-shadow: var(--shadow-lg); }
-    .nav-card-btn.is-active { background: var(--cyan); }
-    .nav-card-btn[data-view="feedonly"].is-active { background: var(--yellow); }
-    .nav-card-btn[data-view="questions"].is-active { background: #a5d8ff; }
-    .nav-card-btn[data-view="myfeedback"].is-active { background: var(--pink); }
-    .nav-card-btn[data-view="timer"].is-active { background: var(--orange); }
+    .nav-card-btn:hover { transform: translate(-1px, -1px); box-shadow: var(--shadow-lg); }
+    .nav-card-btn.is-active,
+    .nav-card-btn[data-view="feedonly"].is-active,
+    .nav-card-btn[data-view="questions"].is-active,
+    .nav-card-btn[data-view="myfeedback"].is-active,
+    .nav-card-btn[data-view="timer"].is-active { background: var(--yellow); color: var(--black); }
     .nav-card-title { font-size: 0.94rem; font-weight: 900; }
-    .nav-card-desc { font-size: 0.72rem; font-weight: 700; color: #333; }
+    .nav-card-desc { font-size: 0.72rem; font-weight: 700; color: #333333; }
 
     .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr); gap: 20px; align-items: start; }
     .workspace-grid > div { min-width: 0; max-width: 100%; }
@@ -167,7 +166,7 @@
     .composer-link-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
     @media (max-width: 680px) { .composer-row, .composer-link-row { grid-template-columns: minmax(0, 1fr); } }
     .question-composer-hint {
-      display: none; background: #e7f5ff; border: 2px solid var(--black); padding: 8px 11px; margin-bottom: 10px;
+      display: none; background: var(--yellow-soft); border: 2px solid var(--black); padding: 8px 11px; margin-bottom: 10px;
       font-size: 0.79rem; font-weight: 800; color: var(--black); overflow-wrap: anywhere;
     }
     .composer-options { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
@@ -175,60 +174,52 @@
     .chk-label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 800; cursor: pointer; }
     .sr-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
     .custom-dropzone {
-      margin-top: 10px; background: #e9fbe7; border: 2px dashed var(--black); padding: 11px 12px;
-      display: flex; flex-direction: column; gap: 8px; transition: background 0.12s ease, transform 0.12s ease; min-width: 0; max-width: 100%;
+      margin-top: 10px; background: var(--bg-subtle); border: 2px dashed var(--black); padding: 11px 12px;
+      display: flex; flex-direction: column; gap: 8px; transition: background 0.1s ease; min-width: 0; max-width: 100%;
     }
-    .custom-dropzone.is-dragover { background: #fff9c4; border-style: solid; transform: translate(-1px, -1px); box-shadow: var(--shadow-sm); }
+    .custom-dropzone.is-dragover { background: var(--yellow-soft); border-style: solid; box-shadow: var(--shadow-sm); }
     .custom-dropzone-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .member-slots-grid { margin-top: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     @media (max-width: 640px) { .member-slots-grid { grid-template-columns: minmax(0, 1fr); } }
     .member-slot-box {
-      background: #fff; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+      background: var(--white); border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
     }
-    .member-slot-box.is-common { grid-column: 1 / -1; background: #fffbe0; }
-    .member-slot-box.is-dragover { background: #fff9c4; outline: 2px dashed var(--black); }
+    .member-slot-box.is-common { grid-column: 1 / -1; background: var(--yellow-soft); }
+    .member-slot-box.is-dragover { background: var(--yellow-soft); outline: 2px dashed var(--black); }
     .member-slot-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-    .member-slot-badge { display: inline-block; border: 1.5px solid var(--black); background: var(--cyan); padding: 1px 7px; font-size: 0.75rem; font-weight: 900; }
-    .member-slot-box.is-common .member-slot-badge { background: var(--yellow); }
+    .member-slot-badge { display: inline-block; border: 1.5px solid var(--black); background: var(--yellow); padding: 1px 7px; font-size: 0.75rem; font-weight: 900; }
     .custom-file-btn {
       display: inline-flex; align-items: center; gap: 5px; background: var(--yellow); color: var(--black);
       border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 5px 11px; font-family: inherit; font-size: 0.78rem; font-weight: 900; cursor: pointer;
     }
-    .custom-file-btn:hover { background: var(--cyan); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--black); }
-    .custom-file-btn.rec { background: #ffd8a8; }
-    .custom-file-btn.rec:hover { background: #ffc078; }
+    .custom-file-btn:hover { background: var(--yellow-soft); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--black); }
+    .custom-file-btn.rec { background: var(--white); }
+    .custom-file-btn.rec:hover { background: var(--yellow); }
     .staged-file-list { display: flex; flex-wrap: wrap; gap: 6px; }
-    .staged-file-pill { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 2px solid var(--black); padding: 3px 8px; font-size: 0.75rem; font-weight: 800; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
-    .staged-file-rename { background: var(--cyan); color: var(--black); border: 1.5px solid var(--black); font-family: inherit; font-size: 0.69rem; font-weight: 900; line-height: 1.1; padding: 2px 6px; cursor: pointer; }
-    .staged-file-rename:hover { background: var(--yellow); }
-    .staged-file-remove { background: #ff6b6b; color: var(--black); border: 1.5px solid var(--black); font-family: inherit; font-size: 0.7rem; font-weight: 900; line-height: 1.1; padding: 2px 5px; cursor: pointer; }
+    .staged-file-pill { display: inline-flex; align-items: center; gap: 5px; background: var(--white); border: 2px solid var(--black); padding: 3px 8px; font-size: 0.75rem; font-weight: 800; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
+    .staged-file-rename { background: var(--yellow); color: var(--black); border: 1.5px solid var(--black); font-family: inherit; font-size: 0.69rem; font-weight: 900; line-height: 1.1; padding: 2px 6px; cursor: pointer; }
+    .staged-file-remove { background: var(--red); color: var(--white); border: 1.5px solid var(--black); font-family: inherit; font-size: 0.7rem; font-weight: 900; line-height: 1.1; padding: 2px 5px; cursor: pointer; }
     .feed-list { display: flex; flex-direction: column; gap: 14px; }
-    .post-card { min-width: 0; background: var(--bg-subtle); border: var(--border); box-shadow: var(--shadow-sm); padding: 15px; display: flex; flex-direction: column; gap: 10px; transition: background 0.2s ease; }
-    .post-card.is-jump-target { background: #fff9c4; box-shadow: var(--shadow-md); }
+    .post-card { min-width: 0; background: var(--bg-subtle); border: var(--border); box-shadow: var(--shadow-sm); padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+    .post-card.is-jump-target { background: var(--yellow-soft); box-shadow: var(--shadow-md); }
     .post-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .pill { display: inline-block; border: 2px solid var(--black); padding: 2px 8px; font-size: 0.72rem; font-weight: 900; background: var(--yellow); }
-    .pill.study { background: var(--green); }
-    .pill.question { background: #a5d8ff; }
-    .pill.secret { background: var(--purple); }
-    .pill.anon { background: #fff; }
-    .pill.round { background: var(--cyan); }
-    .pill.mention { background: var(--pink); }
-    .pill.split { background: var(--orange); }
-    .schedule-link-badge { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 2px solid var(--black); padding: 2px 9px; font-family: inherit; font-size: 0.74rem; font-weight: 900; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+    .pill, .pill.study, .pill.question, .pill.secret, .pill.anon, .pill.round, .pill.mention, .pill.split {
+      display: inline-block; border: 2px solid var(--black); padding: 2px 8px; font-size: 0.72rem; font-weight: 900; background: var(--yellow); color: var(--black);
+    }
+    .schedule-link-badge { display: inline-flex; align-items: center; gap: 5px; background: var(--white); border: 2px solid var(--black); padding: 2px 9px; font-family: inherit; font-size: 0.74rem; font-weight: 900; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
     .schedule-link-badge:hover { background: var(--yellow); }
     .post-title { font-size: 1.04rem; font-weight: 900; overflow-wrap: anywhere; }
     .post-body { font-size: 0.9rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
     .mention-tag { background: var(--yellow); border: 1.5px solid var(--black); padding: 0 4px; font-weight: 900; }
 
     /* 질문 섹션 헤더 접기/펼치기 스타일 */
-    /* 질문 섹션 헤더 접기/펼치기 스타일 (네오브루탈리즘 통일) */
     .q-collapsible-header {
       cursor: pointer;
       user-select: none;
-      transition: background-color 0.12s ease, opacity 0.12s ease;
+      transition: background-color 0.1s ease;
     }
     .q-collapsible-header:hover {
-      background-color: #fffbe0;
+      background-color: var(--yellow-soft);
     }
     .q-section-toggle-icon {
       display: inline-flex;
@@ -245,40 +236,29 @@
       background: var(--yellow);
       color: var(--black);
       vertical-align: middle;
-      transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
-    }
-    .q-collapsible-header:hover .q-section-toggle-icon {
-      background: var(--cyan);
-      transform: translate(-1px, -1px);
-      box-shadow: 3px 3px 0 var(--black);
-    }
-    .q-collapsible-header:active .q-section-toggle-icon {
-      transform: translate(1px, 1px);
-      box-shadow: 1px 1px 0 var(--black);
     }
     .q-collapsible-header.is-collapsed .q-section-toggle-icon {
-      background: #fff;
+      background: var(--white);
     }
     .post-card.is-section-collapsed-card {
       display: none !important;
     }
 
-
     /* 질문 탭 4인 답변 및 개별 익명 피드백 영역 */
     .q-question-banner {
-      background: #fffbe0; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px 13px;
+      background: var(--yellow-soft); border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px 13px;
       display: flex; flex-direction: column; gap: 5px;
     }
-    .q-question-label { font-size: 0.76rem; font-weight: 900; color: #333; letter-spacing: -0.01em; }
+    .q-question-label { font-size: 0.76rem; font-weight: 900; color: #333333; letter-spacing: -0.01em; }
     .q-members-wrap { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
     .q-members-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.8rem; font-weight: 900; }
     .q-members-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     @media (max-width: 720px) { .q-members-grid { grid-template-columns: minmax(0, 1fr); } }
     .q-member-card {
-      background: #fff; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px;
+      background: var(--white); border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 11px;
       display: flex; flex-direction: column; gap: 7px; min-width: 0;
     }
-    .q-member-card.is-me { background: #f4fce3; }
+    .q-member-card.is-me { background: var(--yellow-soft); }
     .q-member-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
     .q-answer-collapsed-box {
       background: var(--bg-subtle); border: 1.5px dashed var(--black); padding: 8px 10px;
@@ -289,9 +269,9 @@
       font-size: 0.85rem; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere;
       background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 8px 10px; min-height: 54px; line-height: 1.5;
     }
-    .q-member-answer-text.is-empty { color: #777; font-size: 0.78rem; font-weight: 700; }
+    .q-member-answer-text.is-empty { color: #777777; font-size: 0.78rem; font-weight: 700; }
     .q-member-fb-box { border-top: 1.5px dashed var(--black); padding-top: 7px; display: flex; flex-direction: column; gap: 5px; }
-    .q-fb-item { font-size: 0.77rem; font-weight: 700; background: #f8f9fa; border: 1.5px solid #999; padding: 5px 7px; overflow-wrap: anywhere; }
+    .q-fb-item { font-size: 0.77rem; font-weight: 700; background: var(--bg-subtle); border: 1.5px solid #888888; padding: 5px 7px; overflow-wrap: anywhere; }
     .q-fb-form { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
 
     /* 답변 크게 보기 팝업 */
@@ -302,7 +282,7 @@
     }
     .q-modal-header {
       flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
-      border-bottom: 2px solid #111; padding-bottom: 10px;
+      border-bottom: 2px solid var(--black); padding-bottom: 10px;
     }
     .q-modal-tabs { flex-shrink: 0; }
     .q-modal-body-grid {
@@ -321,7 +301,7 @@
       .q-modal-side-col { position: static; max-height: none; overflow-y: visible; }
     }
     .q-modal-question-ref {
-      background: #fffbe0; border: 2px solid var(--black); padding: 10px 13px;
+      background: var(--yellow-soft); border: 2px solid var(--black); padding: 10px 13px;
       font-size: 0.9rem; font-weight: 700; white-space: pre-line; overflow-wrap: anywhere; word-break: keep-all; line-height: 1.55;
     }
     .q-modal-answer-large {
@@ -333,10 +313,10 @@
     .q-modal-answer-large.is-size-lg { font-size: clamp(1.18rem, 2.1vw, 1.45rem); }
     .q-modal-answer-large.is-size-xl { font-size: clamp(1.38rem, 2.6vw, 1.75rem); }
     .q-modal-answer-large.is-empty {
-      color: #666; font-size: 1rem !important; display: flex; align-items: center; justify-content: center; text-align: center;
+      color: #666666; font-size: 1rem !important; display: flex; align-items: center; justify-content: center; text-align: center;
     }
     .q-modal-side-panel {
-      background: #fff; border: 2px solid var(--black); box-shadow: var(--shadow-sm); padding: 11px 12px;
+      background: var(--white); border: 2px solid var(--black); box-shadow: var(--shadow-sm); padding: 11px 12px;
       display: flex; flex-direction: column; gap: 8px; min-width: 0;
     }
     .q-modal-fb-list { display: flex; flex-direction: column; gap: 6px; max-height: 28vh; overflow-y: auto; padding-right: 2px; }
@@ -349,76 +329,67 @@
       display: flex; align-items: center; justify-content: center; text-align: center;
     }
     .ocr-preview-box img { max-width: 100%; max-height: 28vh; border: 2px solid var(--black); object-fit: contain; }
-    .ocr-progress-bar { width: 100%; height: 12px; background: #fff; border: 2px solid var(--black); overflow: hidden; }
-    .ocr-progress-fill { height: 100%; width: 0%; background: var(--green); transition: width 0.15s ease; }
+    .ocr-progress-bar { width: 100%; height: 12px; background: var(--white); border: 2px solid var(--black); overflow: hidden; }
+    .ocr-progress-fill { height: 100%; width: 0%; background: var(--yellow); transition: width 0.15s ease; }
 
     /* 즉석 음성 녹음기 레벨 미터 */
-    .rec-meter-bar { width: 100%; height: 14px; background: #111; border: 2px solid var(--black); overflow: hidden; }
-    .rec-meter-fill { height: 100%; width: 0%; background: var(--cyan); transition: width 0.08s linear; }
+    .rec-meter-bar { width: 100%; height: 14px; background: var(--black); border: 2px solid var(--black); overflow: hidden; }
+    .rec-meter-fill { height: 100%; width: 0%; background: var(--yellow); transition: width 0.08s linear; }
 
     .attached-files-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
-    .attached-file-chip { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 4px 8px; font-size: 0.75rem; font-weight: 800; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
+    .attached-file-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--white); border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 4px 8px; font-size: 0.75rem; font-weight: 800; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
     .icon-btn {
       display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
-      background: var(--cyan); color: var(--black); border: 1.5px solid var(--black); box-shadow: 1.5px 1.5px 0 var(--black); cursor: pointer; flex-shrink: 0; transition: transform 0.08s ease, background 0.1s ease;
+      background: var(--white); color: var(--black); border: 1.5px solid var(--black); box-shadow: 1.5px 1.5px 0 var(--black); cursor: pointer; flex-shrink: 0;
     }
-    .icon-btn:hover { background: var(--yellow); transform: translate(-1px, -1px); }
-    .icon-btn.dl { background: var(--green); }
-    .icon-btn.dl:hover { background: var(--cyan); }
-    .icon-btn.rename { background: var(--yellow); }
-    .icon-btn.rename:hover { background: var(--green); }
-    .icon-btn.del { background: #ff8787; }
-    .icon-btn.del:hover { background: #ff6b6b; }
-    .icon-btn.fullscreen { background: #fff; }
-    .icon-btn.fullscreen:hover { background: var(--yellow); }
+    .icon-btn:hover, .icon-btn.dl, .icon-btn.rename, .icon-btn.fullscreen { background: var(--yellow); color: var(--black); }
+    .icon-btn.del { background: var(--red); color: var(--white); }
     .icon-btn svg { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .post-append-box { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; padding-top: 8px; border-top: 1.5px dashed var(--black); }
-    .comments-box { background: #fff; border: 2px solid var(--black); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; position: relative; min-width: 0; }
-    .comment-item { border-bottom: 1px dashed #999; padding-bottom: 6px; font-size: 0.82rem; font-weight: 700; overflow-wrap: anywhere; }
+    .comments-box { background: var(--white); border: 2px solid var(--black); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; position: relative; min-width: 0; }
+    .comment-item { border-bottom: 1px dashed #888888; padding-bottom: 6px; font-size: 0.82rem; font-weight: 700; overflow-wrap: anywhere; }
     .comment-item:last-of-type { border-bottom: none; padding-bottom: 0; }
     .comment-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
     .comment-form > input[type="text"] { flex: 1 1 180px; min-width: 0; padding: 6px 9px; font-size: 0.82rem; }
     .comment-file-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.76rem; font-weight: 800; background: var(--bg-subtle); border: 1.5px solid var(--black); padding: 6px 8px; width: 100%; }
     .mention-suggest-bar { display: none; gap: 5px; flex-wrap: wrap; align-items: center; background: var(--bg-subtle); border: 2px solid var(--black); padding: 6px 8px; margin-top: 4px; }
     .mention-suggest-bar.is-show { display: flex; }
-    .mention-pick-btn { background: #fff; border: 1.5px solid var(--black); padding: 2px 8px; font-family: inherit; font-size: 0.75rem; font-weight: 900; cursor: pointer; }
-    .mention-pick-btn:hover { background: var(--cyan); }
+    .mention-pick-btn { background: var(--white); border: 1.5px solid var(--black); padding: 2px 8px; font-family: inherit; font-size: 0.75rem; font-weight: 900; cursor: pointer; }
+    .mention-pick-btn:hover { background: var(--yellow); }
     .fb-item, .memo-item { background: var(--bg-subtle); border: 2px solid var(--black); padding: 11px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
-    .temp-memo-box { background: #fffbe0; border: 2px solid var(--black); padding: 10px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+    .temp-memo-box { background: var(--yellow-soft); border: 2px solid var(--black); padding: 10px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
     .row-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-width: 0; }
     .big-clock-box { background: var(--black); color: var(--yellow); border: var(--border-thick); box-shadow: var(--shadow-md); padding: 20px 16px; text-align: center; margin-bottom: 12px; }
-    .big-clock-mode { font-size: 0.78rem; font-weight: 900; color: var(--cyan); letter-spacing: 0.06em; margin-bottom: 4px; }
+    .big-clock-mode { font-size: 0.78rem; font-weight: 900; color: var(--white); letter-spacing: 0.06em; margin-bottom: 4px; }
     .big-clock-digits { font-size: clamp(2.4rem, 7vw, 4.4rem); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: 0.03em; }
     .timer-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
     .hidden-view { display: none; }
     .preview-stage { background: var(--bg-subtle); border: 2px solid var(--black); padding: 14px; min-height: 220px; max-height: 68vh; overflow: auto; display: flex; align-items: center; justify-content: center; }
     .preview-text-pre {
-      width: 100%; max-height: 60vh; overflow: auto; background: #fff; border: 2px solid var(--black); padding: 14px;
+      width: 100%; max-height: 60vh; overflow: auto; background: var(--white); border: 2px solid var(--black); padding: 14px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.84rem; font-weight: 600; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--black);
     }
-    .preview-img { max-width: 100%; max-height: 62vh; border: 2px solid var(--black); background: #fff; object-fit: contain; }
-    .preview-video { width: 100%; max-height: 62vh; background: #000; border: 2px solid var(--black); }
-    .nb-audio-player { width: 100%; background: #fffbe0; border: 3px solid var(--black); box-shadow: var(--shadow-md); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .preview-img { max-width: 100%; max-height: 62vh; border: 2px solid var(--black); background: var(--white); object-fit: contain; }
+    .preview-video { width: 100%; max-height: 62vh; background: var(--black); border: 2px solid var(--black); }
+    .nb-audio-player { width: 100%; background: var(--yellow-soft); border: 3px solid var(--black); box-shadow: var(--shadow-md); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     .nb-audio-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .nb-audio-title { font-size: 0.92rem; font-weight: 900; color: var(--black); overflow-wrap: anywhere; }
     .nb-audio-time { font-size: 0.78rem; font-weight: 900; font-variant-numeric: tabular-nums; background: var(--yellow); border: 2px solid var(--black); padding: 2px 8px; }
     .nb-audio-controls { display: flex; align-items: center; gap: 10px; }
     .nb-play-btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--green); color: var(--black);
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--yellow); color: var(--black);
       border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); padding: 7px 14px; font-family: inherit; font-size: 0.82rem; font-weight: 900; cursor: pointer; flex-shrink: 0;
     }
-    .nb-play-btn:hover { background: var(--cyan); }
-    .nb-play-btn.is-playing { background: var(--yellow); }
+    .nb-play-btn.is-playing { background: var(--black); color: var(--yellow); }
     .nb-seek-wrap { flex: 1; min-width: 80px; display: flex; align-items: center; }
-    .nb-seek-bar { -webkit-appearance: none; appearance: none; width: 100%; height: 12px; background: #fff; border: 2px solid var(--black); cursor: pointer; padding: 0; box-shadow: none; }
-    .nb-seek-bar::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 22px; background: var(--cyan); border: 2px solid var(--black); box-shadow: 1.5px 1.5px 0 var(--black); cursor: pointer; }
-    .nb-seek-bar::-moz-range-thumb { width: 18px; height: 22px; background: var(--cyan); border: 2px solid var(--black); border-radius: 0; box-shadow: 1.5px 1.5px 0 var(--black); cursor: pointer; }
+    .nb-seek-bar { -webkit-appearance: none; appearance: none; width: 100%; height: 12px; background: var(--white); border: 2px solid var(--black); cursor: pointer; padding: 0; box-shadow: none; }
+    .nb-seek-bar::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 22px; background: var(--yellow); border: 2px solid var(--black); box-shadow: 1.5px 1.5px 0 var(--black); cursor: pointer; }
+    .nb-seek-bar::-moz-range-thumb { width: 18px; height: 22px; background: var(--yellow); border: 2px solid var(--black); border-radius: 0; box-shadow: 1.5px 1.5px 0 var(--black); cursor: pointer; }
     .nb-mute-btn {
-      display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; background: #fff; color: var(--black);
+      display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; background: var(--white); color: var(--black);
       border: 2px solid var(--black); box-shadow: 2px 2px 0 var(--black); cursor: pointer; flex-shrink: 0;
     }
-    .nb-mute-btn:hover { background: var(--yellow); }
-    .nb-mute-btn.is-muted { background: #ff8787; }
+    .nb-mute-btn.is-muted { background: var(--red); color: var(--white); }
 
     /* 배경 블러 처리 + 팝업 모달 공통 스타일 */
     .modal-backdrop {
@@ -427,42 +398,22 @@
       backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
       align-items: center; justify-content: center; padding: 14px;
     }
-    .modal-card { background: #fff; border: 4px solid #111; box-shadow: 10px 10px 0 #111; width: 100%; max-height: 92vh; overflow-y: auto; }
+    .modal-card { background: var(--white); border: 4px solid var(--black); box-shadow: 10px 10px 0 var(--black); width: 100%; max-height: 92vh; overflow-y: auto; }
     .modal-card.q-modal-card { overflow: hidden; }
 
-    /* 단일 상단 고정 바 (레이아웃 밀림 없는 슬라이드 방식) */
+    /* 단일 상단 고정 바 */
     #portraitTopUtilityBar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 44px;
-      z-index: 9990;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 4px 10px;
-      background: rgba(255, 255, 255, 0.94);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      border-bottom: 2px solid var(--black, #111);
-      box-sizing: border-box;
-      overflow-x: auto;
-      scrollbar-width: none;
-      transform: translateY(-100%);
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-      transition: transform 0.16s ease, opacity 0.16s ease, visibility 0.16s ease;
+      position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 9990;
+      display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 10px;
+      background: rgba(255, 253, 248, 0.96); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border-bottom: 2px solid var(--black); box-sizing: border-box; overflow-x: auto; scrollbar-width: none;
+      transform: translateY(-100%); opacity: 0; visibility: hidden; pointer-events: none;
+      transition: transform 0.12s ease, opacity 0.12s ease, visibility 0.12s ease;
     }
     #portraitTopUtilityBar::-webkit-scrollbar { display: none; }
     body.has-portrait-top-bar #portraitTopUtilityBar,
     body.show-top-utility-bar #portraitTopUtilityBar {
-      transform: translateY(0);
-      opacity: 1;
-      visibility: visible;
-      pointer-events: auto;
+      transform: translateY(0); opacity: 1; visibility: visible; pointer-events: auto;
     }
     .top-utility-btn {
       display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -471,38 +422,20 @@
       padding: 4px 10px; font-family: inherit; font-size: 0.76rem; font-weight: 900;
       cursor: pointer; white-space: nowrap;
     }
-    .top-utility-btn:hover { background: var(--cyan); }
-    .top-utility-btn[data-top-modal="clock"] { background: var(--cyan); }
-    .top-utility-btn[data-top-modal="memo"] { background: var(--green); }
+    .top-utility-btn:hover { background: var(--yellow-soft); }
 
     /* 상단 메뉴 팝오버 (더보기) */
     .topbar-more-wrap { position: relative; display: inline-flex; }
     .topbar-more-menu {
-      display: none;
-      position: absolute;
-      right: 0;
-      top: calc(100% + 8px);
-      min-width: 170px;
-      max-width: calc(100vw - 24px);
-      background: #fff;
-      border: 3px solid var(--black);
-      box-shadow: 6px 6px 0 var(--black);
-      padding: 8px;
-      z-index: 9995;
-      flex-direction: column;
-      gap: 6px;
+      display: none; position: absolute; right: 0; top: calc(100% + 8px);
+      min-width: 170px; max-width: calc(100vw - 24px);
+      background: var(--white); border: 3px solid var(--black); box-shadow: 6px 6px 0 var(--black);
+      padding: 8px; z-index: 9995; flex-direction: column; gap: 6px;
     }
     .topbar-more-menu.is-open { display: flex; }
     .topbar-more-menu .btn,
-    .topbar-more-menu .q-pack-btn {
-      width: 100%;
-      justify-content: flex-start;
-    }
-    #topbarPackSlot {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
+    .topbar-more-menu .q-pack-btn { width: 100%; justify-content: flex-start; }
+    #topbarPackSlot { display: flex; flex-direction: column; gap: 6px; }
     #topbarPackSlot:empty { display: none; }
     .only-mobile-portrait { display: none; }
     @media (max-width: 768px) and (orientation: portrait) {
@@ -511,29 +444,18 @@
 
     /* 자동 백그라운드 새로고침 우하단 토스트 */
     #bgRefreshToast {
-      position: fixed;
-      right: 14px;
-      bottom: 14px;
-      z-index: 99998;
-      display: inline-flex;
-      align-items: center;
-      padding: 6px 11px;
-      background: #fff;
-      color: #111;
-      border: 2px solid #111;
-      box-shadow: 3px 3px 0 #111;
-      font-size: 0.75rem;
-      font-weight: 800;
-      pointer-events: none;
-      opacity: 0;
-      transform: translateY(8px);
-      transition: opacity 0.18s ease, transform 0.18s ease;
+      position: fixed; right: 18px; bottom: 18px; z-index: 99998;
+      display: inline-flex; align-items: center; padding: 8px 12px;
+      background: var(--white); color: var(--black);
+      border: 2.5px solid var(--black); box-shadow: var(--shadow-md);
+      font-size: 0.78rem; font-weight: 900; pointer-events: none;
+      opacity: 0; transform: translateY(6px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
     }
     #bgRefreshToast.is-show { opacity: 1; transform: translateY(0); }
-    #bgRefreshToast.is-ok { background: #d3f9d8; }
-    #bgRefreshToast.is-err { background: #ffe3e3; color: #7f1d1d; }
+    #bgRefreshToast.is-ok { background: var(--yellow); color: var(--black); }
+    #bgRefreshToast.is-err { background: var(--red); color: var(--white); }
 
-    /* 브라우저 자동 스크롤 앵커링으로 인한 급격한 위치 점프 방지 */
     body { overflow-anchor: none; }
 
     @media (max-width: 640px) {
@@ -562,7 +484,7 @@
       .post-title { font-size: 0.98rem; }
       .post-body { font-size: 0.86rem; }
       .composer-options > button[type="submit"] { width: 100%; }
-      .modal-card { box-shadow: 6px 6px 0 #111; padding: 15px !important; }
+      .modal-card { box-shadow: 6px 6px 0 var(--black); padding: 15px !important; }
       .q-modal-answer-large { padding: 14px 15px; line-height: 1.6; }
       .page-wrap input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
       .page-wrap select,
@@ -577,17 +499,17 @@
 
     .page-loading-overlay {
       position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
-      background: rgba(248, 247, 242, 0.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-      transition: opacity 0.22s ease, visibility 0.22s ease;
+      background: rgba(255, 253, 248, 0.78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      transition: opacity 0.14s ease, visibility 0.14s ease;
     }
     .page-loading-overlay.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
     .page-loading-card {
-      background: #fff; border: var(--border-thick); box-shadow: var(--shadow-lg); padding: 24px 32px;
+      background: var(--white); border: var(--border-thick); box-shadow: var(--shadow-lg); padding: 24px 32px;
       display: flex; flex-direction: column; align-items: center; gap: 14px; min-width: 240px; max-width: calc(100vw - 32px);
     }
     .page-loading-spinner {
       width: 40px; height: 40px; border: 4px solid var(--bg-subtle); border-top: 4px solid var(--black);
-      border-right: 4px solid var(--yellow); border-radius: 50%; animation: libSpin 0.8s linear infinite;
+      border-right: 4px solid var(--yellow); border-radius: 50%; animation: libSpin 0.85s linear infinite;
     }
     .page-loading-text { font-size: 0.92rem; font-weight: 900; color: var(--black); letter-spacing: -0.01em; }
     @keyframes libSpin { to { transform: rotate(360deg); } }
@@ -606,9 +528,9 @@
     <button type="button" class="top-utility-btn" data-top-modal="calendar" onclick="openTopPopup('calendar')">캘린더</button>
     <button type="button" class="top-utility-btn" data-top-modal="clock" onclick="openTopPopup('clock')">타이머</button>
     <button type="button" class="top-utility-btn" data-top-modal="memo" onclick="openTopPopup('memo')">메모</button>
-    <button type="button" class="top-utility-btn" id="portraitBarPrintBtn" style="display:none; background:#111; color:#fef08a;" onclick="window.printSelectedQuestions?.()">인쇄</button>
-    <button type="button" class="top-utility-btn" style="background:#fff;" onclick="window.openFontPackModal?.()">보기</button>
-    <button type="button" class="top-utility-btn only-mobile-portrait" style="background:#facc15;" onclick="window.openMobilePiePopup?.()">달성도</button>
+    <button type="button" class="top-utility-btn" id="portraitBarPrintBtn" style="display:none; background:var(--black); color:var(--yellow);" onclick="window.printSelectedQuestions?.()">인쇄</button>
+    <button type="button" class="top-utility-btn" style="background:var(--white);" onclick="window.openFontPackModal?.()">보기</button>
+    <button type="button" class="top-utility-btn only-mobile-portrait" style="background:var(--yellow);" onclick="window.openMobilePiePopup?.()">달성도</button>
   </div>
   <div id="bgRefreshToast" role="status" aria-live="polite"></div>
 
@@ -622,8 +544,8 @@
       </div>
       <div class="row-actions">
         <button type="button" class="btn sm yellow" onclick="openTopPopup('calendar')">캘린더</button>
-        <button type="button" class="btn sm cyan" onclick="openTopPopup('clock')">타이머</button>
-        <button type="button" class="btn sm green" onclick="openTopPopup('memo')">메모</button>
+        <button type="button" class="btn sm" onclick="openTopPopup('clock')">타이머</button>
+        <button type="button" class="btn sm" onclick="openTopPopup('memo')">메모</button>
 
         <div class="unanswered-notif-wrap" id="unansweredNotifWrap">
           <button type="button" class="unanswered-notif-btn" id="unansweredNotifBtn" onclick="toggleUnansweredPopover(event)" aria-label="미답변 질문">
@@ -647,8 +569,8 @@
           <button type="button" class="btn sm" id="topbarMoreBtn" onclick="toggleTopbarMoreMenu(event)">메뉴</button>
           <div class="topbar-more-menu" id="topbarMoreMenu" onclick="event.stopPropagation()">
             <div id="topbarPackSlot"></div>
-            <button type="button" class="btn green sm" onclick="closeTopbarMoreMenu(); openPasswordModal(false)">비밀번호</button>
-            <button type="button" class="btn orange sm" onclick="window.location.href='myeonjeob_login.html'">면접 이동</button>
+            <button type="button" class="btn yellow sm" onclick="closeTopbarMoreMenu(); openPasswordModal(false)">비밀번호</button>
+            <button type="button" class="btn sm" onclick="window.location.href='myeonjeob_login.html'">면접 이동</button>
             <button type="button" class="btn sm" onclick="handleStudyLogout()">로그아웃</button>
           </div>
         </div>
@@ -714,7 +636,7 @@
               </div>
               <input type="text" id="schMemo" placeholder="메모 / 준비물 / 링크">
               <div class="row-actions">
-                <button type="submit" class="btn green sm" id="schSaveBtn">일정 저장</button>
+                <button type="submit" class="btn yellow sm" id="schSaveBtn">일정 저장</button>
                 <button type="button" class="btn sm" onclick="startNewSchedule()">입력 초기화</button>
               </div>
             </form>
@@ -752,7 +674,7 @@
               <button type="button" class="btn sm" data-cat="수업실연" onclick="filterFeed('수업실연', this)">수업실연</button>
               <button type="button" class="btn sm" data-cat="스터디" onclick="filterFeed('스터디', this)">스터디</button>
               <button type="button" class="btn sm" data-cat="질문" onclick="filterFeed('질문', this)">질문</button>
-              <button type="button" class="btn sm cyan" onclick="switchView('questions', document.querySelector('.nav-card-btn[data-view=&quot;questions&quot;]'))">질문만 보기</button>
+              <button type="button" class="btn sm yellow" onclick="switchView('questions', document.querySelector('.nav-card-btn[data-view=&quot;questions&quot;]'))">질문만 보기</button>
             </div>
           </div>
 
@@ -768,7 +690,7 @@
               질문을 등록하면 멤버 4명(양승민 · 박은정 · 이인혜 · 문태양)별 답변·첨부·피드백 칸이 생성됩니다.
             </div>
             <div class="row-actions" style="justify-content:space-between; margin-bottom:6px;">
-              <span style="font-size:0.75rem; font-weight:800; color:#444;">이미지 텍스트 OCR 추출 지원</span>
+              <span style="font-size:0.75rem; font-weight:800; color:#444444;">이미지 텍스트 OCR 추출 지원</span>
               <button type="button" class="btn sm yellow" onclick="openOcrModal('post')">OCR 입력</button>
             </div>
             <textarea id="postContent" rows="3" placeholder="연습 내용, 질문, 공유할 생각을 입력하세요." required></textarea>
@@ -787,10 +709,10 @@
                 </div>
               </div>
               <input type="file" id="postFiles" class="sr-file-input" multiple onchange="onStagedPostFilesChange(this)">
-              <div class="staged-file-list" id="stagedPostFilesList"><span style="font-size:0.74rem; color:#444; font-weight:700;">선택된 파일이 없습니다.</span></div>
+              <div class="staged-file-list" id="stagedPostFilesList"><span style="font-size:0.74rem; color:#444444; font-weight:700;">선택된 파일이 없습니다.</span></div>
             </div>
 
-            <div class="custom-dropzone" id="memberSplitDropzone" style="display:none; background:#eef7ff;">
+            <div class="custom-dropzone" id="memberSplitDropzone" style="display:none; background:var(--yellow-soft);">
               <div class="custom-dropzone-top">
                 <span style="font-size:0.8rem; font-weight:900; overflow-wrap:anywhere;">멤버별 첨부</span>
                 <button type="button" class="btn sm" onclick="clearAllMemberSplitFiles()">전체 비우기</button>
@@ -819,7 +741,7 @@
               <button type="button" class="btn sm" data-feedonly-cat="수업실연" onclick="filterFeedOnly('수업실연', this)">수업실연</button>
               <button type="button" class="btn sm" data-feedonly-cat="스터디" onclick="filterFeedOnly('스터디', this)">스터디</button>
               <button type="button" class="btn sm" data-feedonly-cat="질문" onclick="filterFeedOnly('질문', this)">질문</button>
-              <button type="button" class="btn sm cyan" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=&quot;feed&quot;]'))">글쓰기 열기</button>
+              <button type="button" class="btn sm yellow" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=&quot;feed&quot;]'))">글쓰기 열기</button>
             </div>
           </div>
           <div class="feed-list" id="feedOnlyList"></div>
@@ -829,7 +751,7 @@
           <div class="panel-head">
             <h2>질문 목록</h2>
             <div class="row-actions">
-              <button type="button" class="btn sm green" onclick="openQuestionComposer()">질문 작성</button>
+              <button type="button" class="btn sm yellow" onclick="openQuestionComposer()">질문 작성</button>
               <button type="button" class="btn sm" onclick="switchView('feed', document.querySelector('.nav-card-btn[data-view=&quot;feed&quot;]'))">전체 피드로</button>
             </div>
           </div>
@@ -854,7 +776,7 @@
             <div class="row-actions">
               <button type="button" class="btn sm is-active" id="modeTimerBtn" onclick="setClockMode('timer')">타이머</button>
               <button type="button" class="btn sm" id="modeStopwatchBtn" onclick="setClockMode('stopwatch')">스톱워치</button>
-              <button type="button" class="btn sm cyan" onclick="openBigClockModal()">큰 화면 보기</button>
+              <button type="button" class="btn sm yellow" onclick="openBigClockModal()">큰 화면 보기</button>
             </div>
           </div>
           <div class="big-clock-box">
@@ -870,8 +792,8 @@
             <button type="button" class="btn sm" onclick="setTimerMinutes(10)">10분</button>
           </div>
           <div class="row-actions">
-            <button type="button" class="btn green" id="clockStartBtn" onclick="toggleClockRun()">시작</button>
-            <button type="button" class="btn yellow" onclick="resetClock()">초기화</button>
+            <button type="button" class="btn yellow" id="clockStartBtn" onclick="toggleClockRun()">시작</button>
+            <button type="button" class="btn" onclick="resetClock()">초기화</button>
             <button type="button" class="btn" onclick="recordLap()">랩 기록</button>
           </div>
           <div id="lapList" style="margin-top:12px; font-size:0.82rem; font-weight:800;"></div>
@@ -886,7 +808,7 @@
             <form onsubmit="handleAddMemo(event)" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px; min-width:0;">
               <input type="text" id="memoTitle" placeholder="제목" required>
               <textarea id="memoBody" rows="3" placeholder="개인 메모를 적으세요..." required></textarea>
-              <button type="submit" class="btn orange">저장</button>
+              <button type="submit" class="btn yellow">저장</button>
             </form>
             <div id="memoList"></div>
           </section>
@@ -910,7 +832,7 @@
   <!-- 1. 상단 캘린더 팝업 (배경 블러) -->
   <div id="topCalendarModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'calendar')">
     <div class="modal-card" style="max-width:1120px; padding:18px 20px; display:flex; flex-direction:column; gap:12px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid var(--black); padding-bottom:10px;">
         <strong style="font-size:1.08rem;">캘린더</strong>
         <button type="button" class="btn sm red" onclick="closeTopPopup('calendar')">닫기</button>
       </div>
@@ -921,7 +843,7 @@
   <!-- 2. 상단 타이머/스톱워치 통합 팝업 (배경 블러) -->
   <div id="topClockModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'clock')">
     <div class="modal-card" style="max-width:780px; padding:22px; display:flex; flex-direction:column; gap:12px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid var(--black); padding-bottom:10px;">
         <div class="row-actions">
           <strong style="font-size:1.08rem; margin-right:6px;">타이머</strong>
           <button type="button" class="btn sm is-active" id="topModalModeTimerBtn" onclick="setClockMode('timer')">타이머</button>
@@ -942,8 +864,8 @@
         <button type="button" class="btn sm" onclick="setTimerMinutes(10)">10분</button>
       </div>
       <div class="row-actions" style="justify-content:center;">
-        <button type="button" class="btn green" id="topModalClockStartBtn" onclick="toggleClockRun()">시작</button>
-        <button type="button" class="btn yellow" onclick="resetClock()">초기화</button>
+        <button type="button" class="btn yellow" id="topModalClockStartBtn" onclick="toggleClockRun()">시작</button>
+        <button type="button" class="btn" onclick="resetClock()">초기화</button>
         <button type="button" class="btn" onclick="recordLap()">랩 기록</button>
       </div>
       <div id="topModalLapList" style="font-size:0.82rem; font-weight:800;"></div>
@@ -953,7 +875,7 @@
   <!-- 3. 상단 개인별 메모 팝업 (배경 블러) -->
   <div id="topMemoModal" class="modal-backdrop" style="z-index:9995;" onclick="handleTopPopupBackdrop(event, 'memo')">
     <div class="modal-card" style="max-width:740px; padding:18px 20px; display:flex; flex-direction:column; gap:12px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #111; padding-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid var(--black); padding-bottom:10px;">
         <strong style="font-size:1.08rem;">메모</strong>
         <button type="button" class="btn sm red" onclick="closeTopPopup('memo')">닫기</button>
       </div>
@@ -967,7 +889,7 @@
       <div class="q-modal-header">
         <div style="min-width:0;">
           <strong style="font-size:1.12rem; overflow-wrap:anywhere;" id="qAnsModalTitle">면접 답변 크게 보기</strong>
-          <div style="font-size:0.78rem; font-weight:800; color:#555;" id="qAnsModalMeta"></div>
+          <div style="font-size:0.78rem; font-weight:800; color:#555555;" id="qAnsModalMeta"></div>
         </div>
         <div class="row-actions" style="gap:5px;">
           <button type="button" class="btn sm" id="qModalFontMdBtn" onclick="setQuestionModalFontSize('md')">보통</button>
@@ -983,18 +905,18 @@
       <div class="q-modal-body-grid">
         <div class="q-modal-main-col">
           <div id="qAnsModalQuestionWrap" style="display:flex; flex-direction:column; gap:4px;">
-            <span style="font-size:0.74rem; font-weight:900; color:#333;">Q. 면접 질문</span>
+            <span style="font-size:0.74rem; font-weight:900; color:#333333;">Q. 면접 질문</span>
             <div class="q-modal-question-ref" id="qAnsModalQuestionText"></div>
           </div>
 
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:0.76rem; font-weight:900; color:#333;">A. 답변 및 첨부·녹음</span>
+            <span style="font-size:0.76rem; font-weight:900; color:#333333;">A. 답변 및 첨부·녹음</span>
             <div class="row-actions" id="qAnsModalAttachActions" style="gap:5px;"></div>
           </div>
 
           <div class="q-modal-answer-large is-size-lg" id="qAnsModalAnswerBody"></div>
           <div id="qAnsModalFiles"></div>
-          <div style="font-size:0.76rem; font-weight:800; color:#555; text-align:right;" id="qAnsModalFooter"></div>
+          <div style="font-size:0.76rem; font-weight:800; color:#555555; text-align:right;" id="qAnsModalFooter"></div>
         </div>
 
         <div class="q-modal-side-col">
@@ -1013,7 +935,7 @@
               <textarea id="qAnsModalFbInput" rows="2" placeholder="피드백을 작성하세요..." style="font-size:0.82rem; padding:7px 9px;" required></textarea>
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                 <label class="chk-label" style="font-size:0.76rem;"><input type="checkbox" id="qAnsModalFbAnon" checked><span>익명</span></label>
-                <button type="submit" class="btn sm cyan" id="qAnsModalFbSubmitBtn">피드백 등록</button>
+                <button type="submit" class="btn sm yellow" id="qAnsModalFbSubmitBtn">피드백 등록</button>
               </div>
             </form>
           </div>
@@ -1023,7 +945,7 @@
             <form id="qModalMemoForm" onsubmit="handleAddMemoFromModal(event)" style="display:flex; flex-direction:column; gap:6px;">
               <input type="text" id="qModalMemoTitle" placeholder="제목" style="font-size:0.8rem; padding:5px 8px;" required>
               <textarea id="qModalMemoBody" rows="2" placeholder="개인 메모 작성..." style="font-size:0.8rem; padding:5px 8px;" required></textarea>
-              <button type="submit" class="btn sm orange">저장</button>
+              <button type="submit" class="btn sm yellow">저장</button>
             </form>
             <div id="qModalMemoList" style="max-height:20vh; overflow-y:auto;"></div>
           </div>
@@ -1044,10 +966,10 @@
   <!-- OCR 텍스트 추출 & 편집 모달 -->
   <div id="ocrModal" class="modal-backdrop" style="z-index:9999;" onclick="handleOcrBackdropClick(event)">
     <div class="modal-card" style="max-width:740px; padding:20px; display:flex; flex-direction:column; gap:12px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid var(--black); padding-bottom:10px;">
         <div>
           <strong style="font-size:1.05rem;">OCR 입력</strong>
-          <div style="font-size:0.76rem; font-weight:800; color:#444;" id="ocrTargetLabel">적용 대상: 스터디 피드 본문</div>
+          <div style="font-size:0.76rem; font-weight:800; color:#444444;" id="ocrTargetLabel">적용 대상: 스터디 피드 본문</div>
         </div>
         <button type="button" class="btn sm red" onclick="closeOcrModal()">닫기</button>
       </div>
@@ -1062,11 +984,11 @@
             <option value="eng">영어 전용</option>
           </select>
         </div>
-        <span style="font-size:0.74rem; font-weight:800; color:#555;">드래그 / Ctrl+V 지원</span>
+        <span style="font-size:0.74rem; font-weight:800; color:#555555;">드래그 / Ctrl+V 지원</span>
       </div>
 
       <div class="ocr-preview-box" id="ocrImagePreviewBox" ondragover="event.preventDefault()" ondrop="onOcrImageDrop(event)">
-        <span style="font-size:0.8rem; font-weight:800; color:#555;">이미지를 선택하거나 드래그 / Ctrl+V 하세요.</span>
+        <span style="font-size:0.8rem; font-weight:800; color:#555555;">이미지를 선택하거나 드래그 / Ctrl+V 하세요.</span>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:5px;">
@@ -1084,8 +1006,8 @@
 
       <div class="row-actions" style="justify-content:flex-end;">
         <button type="button" class="btn sm" onclick="closeOcrModal()">취소</button>
-        <button type="button" class="btn sm cyan" onclick="applyOcrText('append')">이어붙이기</button>
-        <button type="button" class="btn sm green" onclick="applyOcrText('replace')">적용</button>
+        <button type="button" class="btn sm" onclick="applyOcrText('append')">이어붙이기</button>
+        <button type="button" class="btn sm yellow" onclick="applyOcrText('replace')">적용</button>
       </div>
     </div>
   </div>
@@ -1093,10 +1015,10 @@
   <!-- 즉석 음성 녹음 모달 -->
   <div id="voiceRecorderModal" class="modal-backdrop" style="z-index:9999;" onclick="handleVoiceRecorderBackdropClick(event)">
     <div class="modal-card" style="max-width:520px; padding:20px; display:flex; flex-direction:column; gap:12px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid var(--black); padding-bottom:10px;">
         <div>
           <strong style="font-size:1.05rem;">음성 녹음</strong>
-          <div style="font-size:0.76rem; font-weight:800; color:#444;" id="recTargetLabel">첨부 대상: 스터디 피드</div>
+          <div style="font-size:0.76rem; font-weight:800; color:#444444;" id="recTargetLabel">첨부 대상: 스터디 피드</div>
         </div>
         <button type="button" class="btn sm red" onclick="closeVoiceRecorderModal()">닫기</button>
       </div>
@@ -1109,8 +1031,8 @@
       <div class="rec-meter-bar"><div class="rec-meter-fill" id="recMeterFill"></div></div>
 
       <div class="row-actions" style="justify-content:center;">
-        <button type="button" class="btn green" id="recStartBtn" onclick="startVoiceRecording()">시작</button>
-        <button type="button" class="btn yellow" id="recPauseBtn" onclick="togglePauseVoiceRecording()" disabled>일시정지</button>
+        <button type="button" class="btn yellow" id="recStartBtn" onclick="startVoiceRecording()">시작</button>
+        <button type="button" class="btn" id="recPauseBtn" onclick="togglePauseVoiceRecording()" disabled>일시정지</button>
         <button type="button" class="btn red" id="recStopBtn" onclick="stopVoiceRecording()" disabled>완료</button>
       </div>
 
@@ -1122,7 +1044,7 @@
         </div>
         <div class="row-actions" style="justify-content:flex-end;">
           <button type="button" class="btn sm" onclick="resetVoiceRecorderState()">다시 녹음</button>
-          <button type="button" class="btn sm green" id="recAttachConfirmBtn" onclick="confirmAttachVoiceRecording()">첨부</button>
+          <button type="button" class="btn sm yellow" id="recAttachConfirmBtn" onclick="confirmAttachVoiceRecording()">첨부</button>
         </div>
       </div>
     </div>
@@ -1131,13 +1053,13 @@
   <!-- 파일 미리보기 모달 -->
   <div id="filePreviewModal" class="modal-backdrop" style="z-index:9997;" onclick="handlePreviewBackdropClick(event)">
     <div class="modal-card" style="max-width:860px; padding:20px; display:flex; flex-direction:column; gap:12px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid #111; padding-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:2px solid var(--black); padding-bottom:10px;">
         <div style="min-width:0;">
           <strong style="font-size:1rem; overflow-wrap:anywhere;" id="previewModalTitle">파일 미리보기</strong>
-          <div style="font-size:0.75rem; font-weight:800; color:#555;" id="previewModalMeta"></div>
+          <div style="font-size:0.75rem; font-weight:800; color:#555555;" id="previewModalMeta"></div>
         </div>
         <div class="row-actions">
-          <a id="previewDownloadLink" href="#" download class="btn sm green" style="display:none; text-decoration:none;">파일 저장</a>
+          <a id="previewDownloadLink" href="#" download class="btn sm yellow" style="display:none; text-decoration:none;">파일 저장</a>
           <button type="button" class="btn sm red" onclick="closeFilePreviewModal()">닫기</button>
         </div>
       </div>
@@ -1148,18 +1070,18 @@
   <!-- 비밀번호 변경 모달 -->
   <div id="passwordModal" class="modal-backdrop" style="z-index:9999;">
     <div class="modal-card" style="max-width:430px; padding:22px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #111; padding-bottom:10px; margin-bottom:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--black); padding-bottom:10px; margin-bottom:14px;">
         <strong style="font-size:1.05rem;" id="pwModalTitle">비밀번호 변경</strong>
         <button type="button" class="btn sm red" id="pwModalCloseBtn" onclick="closePasswordModal()">닫기</button>
       </div>
-      <div id="pwForceNotice" style="display:none; background:#fff3cd; border:2px solid #111; padding:9px 11px; font-size:0.8rem; font-weight:800; margin-bottom:12px;">
+      <div id="pwForceNotice" style="display:none; background:var(--red-soft); border:2px solid var(--red); color:#8a0000; padding:9px 11px; font-size:0.8rem; font-weight:800; margin-bottom:12px;">
         생일(초기 비밀번호)로 로그인하셨습니다. 보안을 위해 새 비밀번호를 설정해야 합니다. (생일은 새 비밀번호로 사용할 수 없습니다.)
       </div>
       <form onsubmit="handleChangePassword(event)" style="display:flex; flex-direction:column; gap:10px; min-width:0;">
         <div style="display:flex; flex-direction:column; gap:4px; min-width:0;"><label for="curPwInput" style="font-size:0.8rem; font-weight:900;">현재 비밀번호</label><input type="password" id="curPwInput" required></div>
         <div style="display:flex; flex-direction:column; gap:4px; min-width:0;"><label for="newPwInput" style="font-size:0.8rem; font-weight:900;">새 비밀번호 (4자 이상 · 생일 불가)</label><input type="password" id="newPwInput" minlength="4" required></div>
         <div style="display:flex; flex-direction:column; gap:4px; min-width:0;"><label for="newPwConfirmInput" style="font-size:0.8rem; font-weight:900;">새 비밀번호 확인</label><input type="password" id="newPwConfirmInput" minlength="4" required></div>
-        <button type="submit" class="btn green" id="pwChangeSubmitBtn">변경 저장</button>
+        <button type="submit" class="btn yellow" id="pwChangeSubmitBtn">변경 저장</button>
       </form>
     </div>
   </div>
@@ -1186,8 +1108,8 @@
         <button type="button" class="btn sm" onclick="setTimerMinutes(10)">10분</button>
       </div>
       <div class="row-actions" style="justify-content:center;">
-        <button type="button" class="btn green" id="modalClockStartBtn" onclick="toggleClockRun()">시작</button>
-        <button type="button" class="btn yellow" onclick="resetClock()">초기화</button>
+        <button type="button" class="btn yellow" id="modalClockStartBtn" onclick="toggleClockRun()">시작</button>
+        <button type="button" class="btn" onclick="resetClock()">초기화</button>
         <button type="button" class="btn" onclick="recordLap()">랩 기록</button>
       </div>
     </div>
@@ -1294,7 +1216,6 @@
 
     window.attachBirthdateDateInputGuards = attachBirthdateDateInputGuards;
 
-    /* 상단 메뉴 팝오버 (더보기) 제어 */
     function toggleTopbarMoreMenu(event) {
       event?.stopPropagation?.();
       if (typeof window.closeUnansweredPopover === 'function') {
@@ -1318,7 +1239,6 @@
       }
     });
 
-    /* 상단 3버튼 팝업 제어 (캘린더 / 타이머 / 메모) */
     function syncTopClockModalDisplay() {
       const srcDisplay = document.getElementById('clockDisplay');
       const srcMode = document.getElementById('clockModeLabel');
@@ -1422,7 +1342,7 @@
     window.openTopPopup = openTopPopup;
     window.closeTopPopup = closeTopPopup;
     window.handleTopPopupBackdrop = handleTopPopupBackdrop;
-    /* 질문 섹션 헤더(답할 질문 / 예정된 질문 / 지난 질문) 접기·펼치기 */
+
     const collapsedQuestionSections = new Set(['upcoming', 'past']);
 
     function getQuestionSectionKey(headerEl) {
@@ -1459,7 +1379,6 @@
             }
             toggleBadge.textContent = isCollapsed ? '펼치기 ▼' : '접기 ▶';
 
-
             if (el.dataset.collapseBound !== '1') {
               el.dataset.collapseBound = '1';
               el.addEventListener('click', () => {
@@ -1489,7 +1408,6 @@
 
     window.syncCollapsibleQuestionSections = syncCollapsibleQuestionSections;
 
-    /* 메모 리스트 렌더링 시 수정 버튼이 없으면 자동 보완 */
     function ensureMemoEditButtonsInDom() {
       const configs = [
         { containerId: 'memoList', kind: 'memo', attrName: 'data-edit-memo-id', clsName: 'js-edit-memo-btn' },
@@ -1539,7 +1457,6 @@
     }
 
     window.addEventListener('DOMContentLoaded', function () {
-      // 스크립트 로드 실패나 네트워크 지연으로 인한 무한 로딩 방지 안전장치
       setTimeout(() => {
         const overlay = document.getElementById('pageLoadingOverlay');
         if (overlay && !overlay.classList.contains('is-hidden')) {
