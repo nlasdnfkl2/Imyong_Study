@@ -31,6 +31,8 @@
   let __scrollRestoreRaf = null;
   let __lastProgrammaticScrollAt = 0;
   let isRedirectingToLogin = false;
+  let menuMountObserver = null;
+  let menuMountTimer = null;
 
   /* ----------------------------------------------------------------------
      테마(☀️ 라이트 / 🌙 다크) & 개굴개굴 모드(🐸 개굴개굴) - 루프 차단형
@@ -87,7 +89,7 @@
     if (!node || node.nodeType !== 3) return true;
     const el = node.parentElement;
     if (!el) return true;
-    if (el.closest('[data-no-frog="1"], #libDisplaySwitcher, script, style, noscript, textarea, input, select, option')) {
+    if (el.closest('[data-no-frog="1"], #libDisplaySwitcher, .nb-menu-display-group, script, style, noscript, textarea, input, select, option')) {
       return true;
     }
     return Boolean(el.isContentEditable);
@@ -273,27 +275,76 @@
     btn.appendChild(text);
   }
 
+  function findHamburgerMenuContainer() {
+    const selectors = [
+      '#topbarMoreMenu',
+      '#topbarMorePopover',
+      '#topbarMenuPopover',
+      '#topbarPopover',
+      '#hamburgerMenu',
+      '#navDrawer',
+      '[data-topbar-more-menu]',
+      '[data-more-menu]',
+      '.topbar-more-menu',
+      '.more-menu-popover',
+      '.menu-popover'
+    ];
+    for (let i = 0; i < selectors.length; i++) {
+      const el = document.querySelector(selectors[i]);
+      if (el) return el;
+    }
+
+    const moreBtn = document.getElementById('topbarMoreBtn') ||
+      document.querySelector('[aria-controls*="more" i], [aria-controls*="menu" i], .hamburger-btn, .menu-toggle-btn');
+    if (moreBtn) {
+      const controlledId = moreBtn.getAttribute('aria-controls');
+      if (controlledId) {
+        const controlledEl = document.getElementById(controlledId);
+        if (controlledEl) return controlledEl;
+      }
+      const parent = moreBtn.parentElement;
+      if (parent) {
+        const siblingMenu = parent.querySelector('[role="menu"], .dropdown-menu, .popover-menu, .menu-list');
+        if (siblingMenu) return siblingMenu;
+      }
+    }
+    return null;
+  }
+
+  function createDisplayControlButton(id, className, onClick) {
+    const btn = document.createElement('button');
+    btn.id = id;
+    btn.type = 'button';
+    btn.className = className;
+    btn.setAttribute('data-no-frog', '1');
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onClick();
+    });
+    return btn;
+  }
+
   function syncDisplaySwitcherButtons() {
     const dark = isDarkMode();
     const frog = isFrogMode();
-    const themeBtn = document.getElementById('libGlobalThemeBtn');
-    const frogBtn = document.getElementById('libGlobalFrogBtn');
+    const themeBtns = document.querySelectorAll('#libGlobalThemeBtn, [data-nb-display-btn="theme"]');
+    const frogBtns = document.querySelectorAll('#libGlobalFrogBtn, [data-nb-display-btn="frog"]');
 
-    if (themeBtn) {
+    themeBtns.forEach((themeBtn) => {
       setLabeledButtonContent(themeBtn, dark ? '☀️' : '🌙', dark ? '라이트' : '다크');
       themeBtn.title = dark ? '라이트 모드로 전환' : '다크 모드로 전환';
       themeBtn.setAttribute('aria-label', dark ? '라이트 모드' : '다크 모드');
       themeBtn.setAttribute('aria-pressed', String(dark));
       themeBtn.classList.toggle('is-active', dark);
-    }
+    });
 
-    if (frogBtn) {
+    frogBtns.forEach((frogBtn) => {
       setLabeledButtonContent(frogBtn, '🐸', '개굴개굴');
       frogBtn.title = frog ? '개굴개굴 모드 끄기' : '개굴개굴 모드 켜기';
       frogBtn.setAttribute('aria-label', frog ? '개굴개굴 모드 끄기' : '개굴개굴 모드 켜기');
       frogBtn.setAttribute('aria-pressed', String(frog));
       frogBtn.classList.toggle('is-frog-active', frog);
-    }
+    });
   }
 
   function injectDisplaySwitcherStyles() {
@@ -301,14 +352,22 @@
     const style = document.createElement('style');
     style.id = 'libDisplaySwitcherStyle';
     style.textContent = [
-      /* 우상단 전역 버튼 (잘림 방지) */
+      /* 햄버거/메뉴 팝오버 내부 표시 설정 그룹 */
+      '.nb-menu-display-group{display:flex;flex-direction:column;gap:6px;padding:8px;margin-top:6px;border-top:2px solid #111111;background:#fffdf8;}',
+      '.nb-menu-display-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;}',
+      '.nb-menu-display-btn{background:#ffffff;color:#111111;border:2px solid #111111;box-shadow:2.5px 2.5px 0 #111111;min-height:34px;padding:6px 8px;gap:5px;font-family:inherit;font-size:0.82rem;font-weight:900;border-radius:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap;}',
+      '.nb-menu-display-btn:hover{transform:translate(-1px,-1px);box-shadow:3.5px 3.5px 0 #111111;}',
+      '.nb-menu-display-btn.is-active{background:#ffe666;color:#111111;}',
+      '.nb-menu-display-btn.is-frog-active{background:#2f9e44;color:#ffffff;border-color:#111111;}',
+
+      /* 메뉴 버튼이 없는 페이지용 우상단 폴백 */
       '#libDisplaySwitcher{position:fixed;top:12px;right:12px;z-index:10050;display:inline-flex;gap:6px;align-items:center;pointer-events:auto;max-width:calc(100vw - 24px);}',
       '#libDisplaySwitcher .nb-switch-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;height:36px;padding:0 10px;gap:5px;font-family:inherit;font-size:0.86rem;font-weight:900;border-radius:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap;flex-shrink:0;}',
       '#libDisplaySwitcher .nb-switch-btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #111111;}',
       '#libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;}',
       '#libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44;color:#ffffff;border-color:#111111;}',
-      '#libDisplaySwitcher .nb-btn-emoji{font-size:1rem;line-height:1;}',
-      '#libDisplaySwitcher .nb-btn-label{letter-spacing:-0.02em;}',
+      '.nb-btn-emoji{font-size:1rem;line-height:1;}',
+      '.nb-btn-label{letter-spacing:-0.02em;}',
 
       /* 다크 모드 전역 기본 */
       'html.theme-dark,html.theme-dark body,body.theme-dark{background-color:#121212 !important;color:#f5f5f5 !important;background-image:radial-gradient(rgba(255,230,102,0.14) 1.5px,transparent 1.5px) !important;background-size:18px 18px !important;}',
@@ -326,56 +385,106 @@
       'body.theme-dark .day-cell.today,body.theme-dark .day-cell.selected,body.theme-dark .cal-cell.is-today,body.theme-dark .is-active,body.theme-dark .active{background:#ffe666 !important;color:#111111 !important;border-color:#111111 !important;}',
 
       /* 다크 모드: 일반 버튼 */
-      'body.theme-dark button:not(#libGlobalFrogBtn):not(.is-active):not(.active):not(.btn-primary):not(.btn-danger):not([style*="#e03131"]){background:#242424 !important;color:#f5f5f5 !important;border-color:#ffe666 !important;box-shadow:3px 3px 0 rgba(255,230,102,0.35) !important;}',
+      'body.theme-dark button:not(#libGlobalFrogBtn):not([data-nb-display-btn="frog"]):not(.is-active):not(.active):not(.btn-primary):not(.btn-danger):not([style*="#e03131"]){background:#242424 !important;color:#f5f5f5 !important;border-color:#ffe666 !important;box-shadow:3px 3px 0 rgba(255,230,102,0.35) !important;}',
 
-      /* 다크 모드: 입력 폼 요소 (날짜/시간/셀렉트/텍스트) */
+      /* 다크 모드: 입력 폼 요소 */
       'body.theme-dark input:not([type="checkbox"]):not([type="radio"]),body.theme-dark select,body.theme-dark textarea{background:#262626 !important;color:#f5f5f5 !important;border-color:#ffe666 !important;}',
       'body.theme-dark input::placeholder,body.theme-dark textarea::placeholder{color:#a8a8a8 !important;}',
       'body.theme-dark input[type="date"],body.theme-dark input[type="time"]{color-scheme:dark;}',
 
-      /* 다크 모드: 전역 전환 버튼 */
-      'body.theme-dark #libDisplaySwitcher .nb-switch-btn{background:#1e1e1e !important;color:#ffffff !important;border-color:#ffe666 !important;box-shadow:3px 3px 0 #ffe666 !important;}',
-      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666 !important;color:#111111 !important;border-color:#111111 !important;}',
-      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44 !important;color:#ffffff !important;border-color:#ffffff !important;}'
+      /* 다크 모드: 메뉴 내 그룹 및 전환 버튼 */
+      'body.theme-dark .nb-menu-display-group{background:#1a1a1a !important;border-color:#ffe666 !important;}',
+      'body.theme-dark .nb-menu-display-btn,body.theme-dark #libDisplaySwitcher .nb-switch-btn{background:#1e1e1e !important;color:#ffffff !important;border-color:#ffe666 !important;box-shadow:3px 3px 0 #ffe666 !important;}',
+      'body.theme-dark .nb-menu-display-btn.is-active,body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666 !important;color:#111111 !important;border-color:#111111 !important;}',
+      'body.theme-dark .nb-menu-display-btn.is-frog-active,body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44 !important;color:#ffffff !important;border-color:#ffffff !important;}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(style);
   }
 
+  function ensureHamburgerMenuObserver() {
+    if (menuMountObserver || typeof MutationObserver === 'undefined' || !document.body) return;
+    menuMountObserver = new MutationObserver(() => {
+      if (menuMountTimer !== null) return;
+      menuMountTimer = setTimeout(() => {
+        menuMountTimer = null;
+        ensureGlobalDisplayControls();
+      }, 60);
+    });
+    menuMountObserver.observe(document.body, {
+      subtree: true,
+      childList: true
+    });
+  }
 
   function ensureGlobalDisplayControls() {
     if (!document.body) return;
     injectDisplaySwitcherStyles();
+    ensureHamburgerMenuObserver();
 
-    let host = document.getElementById('libDisplaySwitcher');
-    if (!host) {
-      host = document.createElement('div');
-      host.id = 'libDisplaySwitcher';
-      host.setAttribute('data-no-frog', '1');
-      document.body.appendChild(host);
-    }
-    host.style.display = 'inline-flex';
-    host.style.visibility = 'visible';
+    const menuContainer = findHamburgerMenuContainer();
+    const fallbackHost = document.getElementById('libDisplaySwitcher');
 
-    let themeBtn = document.getElementById('libGlobalThemeBtn');
-    if (!themeBtn) {
-      themeBtn = document.createElement('button');
-      themeBtn.id = 'libGlobalThemeBtn';
-      themeBtn.type = 'button';
-      themeBtn.className = 'nb-switch-btn';
-      themeBtn.setAttribute('data-no-frog', '1');
-      themeBtn.addEventListener('click', () => applyThemeMode(!isDarkMode()));
-      host.appendChild(themeBtn);
-    }
+    if (menuContainer) {
+      if (fallbackHost) fallbackHost.remove();
 
-    let frogBtn = document.getElementById('libGlobalFrogBtn');
-    if (!frogBtn) {
-      frogBtn = document.createElement('button');
-      frogBtn.id = 'libGlobalFrogBtn';
-      frogBtn.type = 'button';
-      frogBtn.className = 'nb-switch-btn';
-      frogBtn.setAttribute('data-no-frog', '1');
-      frogBtn.addEventListener('click', () => setFrogMode(!isFrogMode()));
-      host.appendChild(frogBtn);
+      let group = menuContainer.querySelector('.nb-menu-display-group');
+      if (!group) {
+        group = document.createElement('div');
+        group.className = 'nb-menu-display-group';
+        group.setAttribute('data-no-frog', '1');
+
+        const row = document.createElement('div');
+        row.className = 'nb-menu-display-row';
+
+        const themeBtn = createDisplayControlButton(
+          'libGlobalThemeBtn',
+          'nb-menu-display-btn',
+          () => applyThemeMode(!isDarkMode())
+        );
+        themeBtn.setAttribute('data-nb-display-btn', 'theme');
+
+        const frogBtn = createDisplayControlButton(
+          'libGlobalFrogBtn',
+          'nb-menu-display-btn',
+          () => setFrogMode(!isFrogMode())
+        );
+        frogBtn.setAttribute('data-nb-display-btn', 'frog');
+
+        row.appendChild(themeBtn);
+        row.appendChild(frogBtn);
+        group.appendChild(row);
+        menuContainer.appendChild(group);
+      }
+    } else {
+      let host = fallbackHost;
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'libDisplaySwitcher';
+        host.setAttribute('data-no-frog', '1');
+        document.body.appendChild(host);
+      }
+      host.style.display = 'inline-flex';
+      host.style.visibility = 'visible';
+
+      if (!document.getElementById('libGlobalThemeBtn')) {
+        const themeBtn = createDisplayControlButton(
+          'libGlobalThemeBtn',
+          'nb-switch-btn',
+          () => applyThemeMode(!isDarkMode())
+        );
+        themeBtn.setAttribute('data-nb-display-btn', 'theme');
+        host.appendChild(themeBtn);
+      }
+
+      if (!document.getElementById('libGlobalFrogBtn')) {
+        const frogBtn = createDisplayControlButton(
+          'libGlobalFrogBtn',
+          'nb-switch-btn',
+          () => setFrogMode(!isFrogMode())
+        );
+        frogBtn.setAttribute('data-nb-display-btn', 'frog');
+        host.appendChild(frogBtn);
+      }
     }
 
     syncDisplaySwitcherButtons();
