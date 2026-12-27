@@ -11,6 +11,7 @@
 - 세로로 긴 화면에서 스크롤 시 상단 기능 바 클래스 전환 (리플로우 없음)
 - 초기 로딩 가속(캐시 선반영, 세션 검증 병렬화, 통합 부트스트랩 + 폴백)
 - 자동 백그라운드 새로고침 & 우하단 상태 토스트 (변경점 없을 때 재렌더링 생략)
+- 네오브루탈리즘 스타일 통일 (노랑 #ffe666 + 검정 #111111 + 흰색 #ffffff/#fffdf8 / 경고·삭제·오류만 빨강 #ff5252/#ffe5e5)
    ========================================================================== */
 
 const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
@@ -113,9 +114,9 @@ function ensureSharedLoadingOverlayDom() {
         display: none;
         align-items: center;
         justify-content: center;
-        background: rgba(255, 255, 255, 0.42);
-        backdrop-filter: blur(4px);
-        -webkit-backdrop-filter: blur(4px);
+        background: rgba(255, 253, 248, 0.72);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
         cursor: wait;
       }
       #qSaveLoadingOverlay.is-active {
@@ -127,24 +128,30 @@ function ensureSharedLoadingOverlayDom() {
         align-items: center;
         gap: 12px;
         padding: 20px 28px;
-        background: #fff;
-        border: 2.5px solid #111;
-        box-shadow: 5px 5px 0 #111;
-        border-radius: 10px;
-        color: #111;
+        background: #ffffff;
+        border: 2.5px solid #111111;
+        box-shadow: 5px 5px 0 #111111;
+        border-radius: 0;
+        color: #111111;
         font-weight: 800;
         font-size: 0.92rem;
       }
       .q-save-spinner {
-        width: 34px;
-        height: 34px;
-        border: 4px solid rgba(17, 17, 17, 0.16);
-        border-top-color: #111;
+        width: 32px;
+        height: 32px;
+        border: 4px solid #ffe666;
+        border-top-color: #111111;
         border-radius: 50%;
-        animation: qSpin 0.75s linear infinite;
+        animation: qSpin 0.8s linear infinite;
       }
       @keyframes qSpin {
         to { transform: rotate(360deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .q-save-spinner {
+          animation: none;
+          border-style: dashed;
+        }
       }
     `;
     document.head.appendChild(style);
@@ -711,7 +718,6 @@ function initAutoExpandTextareas() {
     answerTextareaObserver.disconnect();
   }
 
-  // style/class 속성 감시 제거: 스크롤 중 상단 바·메모 위치 변경에 반응해 높이가 리셋되지 않게 함
   answerTextareaObserver = new MutationObserver(mutations => {
     if (isExpandingTextareas) return;
     let hasNewTextarea = false;
@@ -736,7 +742,6 @@ function initAutoExpandTextareas() {
     subtree: true
   });
 
-  // 모바일 주소창 숨김(세로 높이만 변화)으로 인한 불필요한 재계산 무시
   window.addEventListener('resize', () => {
     if (window.innerWidth === lastExpandWinWidth) return;
     lastExpandWinWidth = window.innerWidth;
@@ -861,9 +866,6 @@ window.handleChangePassword = handleChangePassword;
 
 /* ==========================================================================
    전역 회차 자동 계산 엔진 (단일·반복 스터디 일정 날짜/시간순 자동 부여)
-   - 이전 날짜에 일정이 추가/삭제/이동되어도 이후 반복 일정 회차가 자동 변경됨
-   - 비스터디 일정(휴일·공휴일·시험일·발표일)은 회차 계산에서 제외
-   - 피드 게시물(postRound) 회차 중복 방지는 기존대로 유지
    ========================================================================== */
 
 let autoRoundCache = {
@@ -1299,7 +1301,6 @@ function getRegisteredPostRoundsMap(excludePostId = '') {
   return map;
 }
 
-// 스터디 일정은 날짜·시간순 자동 회차 계산이므로 일정 간 회차 충돌로 저장을 막지 않음
 function findScheduleRoundConflict() {
   return null;
 }
@@ -1534,7 +1535,6 @@ function parseLinkedQuestionIds(rawIds) {
   return [];
 }
 
-// 레거시 중복 데이터까지 포함해 실제 존재하는 모든 연결 일정 조회
 function getLinkedSchedulesForQuestionRaw(question) {
   const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
   const qId = String(question?.id || '').trim();
@@ -1549,7 +1549,6 @@ function getLinkedSchedulesForQuestionRaw(question) {
     matched.push(sch);
   };
 
-  // post.scheduleId (레거시 쉼표 구분 문자열 포함 안전 조회)
   const directRaw = String(question?.scheduleId || '').trim();
   if (directRaw) {
     directRaw.split(',').map(s => s.trim()).filter(Boolean).forEach(dirId => {
@@ -1557,7 +1556,6 @@ function getLinkedSchedulesForQuestionRaw(question) {
     });
   }
 
-  // 모든 일정의 linkedQuestionIds 전수 검사
   if (qId) {
     schedules.forEach(s => {
       if (parseLinkedQuestionIds(s?.linkedQuestionIds).includes(qId)) {
@@ -1569,13 +1567,11 @@ function getLinkedSchedulesForQuestionRaw(question) {
   return matched;
 }
 
-// 질문 1개당 최대 1개의 스터디 일정만 반환 (스터디 1 : 질문 N)
 function getLinkedSchedulesForQuestion(question) {
   const allMatched = getLinkedSchedulesForQuestionRaw(question);
   return allMatched.length <= 1 ? allMatched : [allMatched[0]];
 }
 
-// 이미 어떤 스터디 일정에라도 연결되어 있는지 여부 (삭제된 일정 ID는 자동 제외)
 function isQuestionLinkedToAnySchedule(question) {
   return getLinkedSchedulesForQuestionRaw(question).length > 0;
 }
@@ -1585,6 +1581,7 @@ function getLinkedScheduleIdsForQuestion(question) {
     .map(s => String(s.id || '').trim())
     .filter(Boolean);
 }
+
 function resolveDateForQuestionSchedule(question, sch) {
   if (!question || !sch) return '';
   const todayStr = getTodayKstDateStr();
@@ -1701,25 +1698,20 @@ function classifyQuestionStatus(question, todayOverride = '') {
     return 'scheduled';
   }
 
-  // 오늘을 포함한 이후 날짜(>=)를 기준으로 판별
   const upcomingOrTodayDates = targetDates.filter(d => compareIsoDate(d, todayStr) >= 0);
   if (upcomingOrTodayDates.length) {
     const nextDate = upcomingOrTodayDates[0];
-    // 오늘 날짜(nextDate === todayStr)이면 바로 'answerable'
     if (compareIsoDate(nextDate, todayStr) === 0) {
       return 'answerable';
     }
-    // 오늘보다 미래일 때, 오늘과 해당 날짜 사이에 다른 스터디가 있으면 'scheduled'
     if (hasStudyBetweenDates(todayStr, nextDate)) {
       return 'scheduled';
     }
     return 'answerable';
   }
 
-  // 오늘보다 이전(< 0) 날짜만 있는 경우에만 'past'
   return 'past';
 }
-
 
 function getQuestionStatusLabel(status) {
   if (status === 'answerable') return '답할 질문';
@@ -1855,18 +1847,20 @@ function renderMemoEditEditors() {
   editor.style.cssText = [
     'margin-top:6px',
     'padding:8px',
-    'background:#fffef5',
-    'border:2px solid var(--black, #111)',
+    'background:#fffdf8',
+    'border:2px solid #111111',
+    'border-radius:0',
+    'box-shadow:3px 3px 0 #111111',
     'display:flex',
     'flex-direction:column',
     'gap:6px'
   ].join(';');
 
   editor.innerHTML = `
-    <textarea class="js-memo-edit-textarea" rows="3" style="width:100%; box-sizing:border-box; padding:6px; font-size:0.82rem; font-weight:700; border:1.5px solid var(--black, #111); resize:vertical;">${escapeHtml(currentText)}</textarea>
+    <textarea class="js-memo-edit-textarea" rows="3" style="width:100%; box-sizing:border-box; padding:6px; font-size:0.82rem; font-weight:700; color:#111111; background:#ffffff; border:1.5px solid #111111; border-radius:0; resize:vertical;">${escapeHtml(currentText)}</textarea>
     <div style="display:flex; gap:6px; justify-content:flex-end;">
-      <button type="button" class="btn sm green js-memo-edit-save" style="padding:3px 9px; font-size:0.74rem; font-weight:800;">수정 저장</button>
-      <button type="button" class="btn sm js-memo-edit-cancel" style="padding:3px 9px; font-size:0.74rem; font-weight:800;">취소</button>
+      <button type="button" class="btn sm js-memo-edit-save" style="padding:3px 9px; font-size:0.74rem; font-weight:800; background:#ffe666; color:#111111; border:1.5px solid #111111; border-radius:0;">수정 저장</button>
+      <button type="button" class="btn sm js-memo-edit-cancel" style="padding:3px 9px; font-size:0.74rem; font-weight:800; background:#ffffff; color:#111111; border:1.5px solid #111111; border-radius:0;">취소</button>
     </div>
   `;
 
@@ -1983,7 +1977,6 @@ window.renderMemoEditEditors = renderMemoEditEditors;
    캘린더 & 일정 CRUD + 인라인 질문 연결 패널 (스터디 1 : 질문 N, 질문당 최대 1개 일정)
    ========================================================================== */
 
-// 과거 중복 연결된 질문도 달력에서 확인하고 직접 해제할 수 있도록 양방향 조회 유지
 function getLinkedQuestionsForSchedule(sch) {
   const schId = String(sch?.id || '').trim();
   const explicitIds = parseLinkedQuestionIds(sch?.linkedQuestionIds);
@@ -2054,7 +2047,6 @@ function renderCalendar() {
     nextDay += 1;
   }
 
-  // 표시 달력 마지막 날짜까지 한 번에 자동 회차 캐시 확보
   const lastVisibleIso = cells.length ? cells[cells.length - 1].iso : todayStr;
   getAutoRoundIndex(lastVisibleIso);
 
@@ -2076,7 +2068,7 @@ function renderCalendar() {
     }).join('');
 
     const moreHtml = occs.length > 2
-      ? `<span style="font-size:0.65rem; font-weight:900; color:#333;">+${occs.length - 2}건</span>`
+      ? `<span style="font-size:0.65rem; font-weight:900; color:#111111;">+${occs.length - 2}건</span>`
       : '';
 
     return `
@@ -2122,7 +2114,6 @@ function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
   const linking = AppState.linkingSchedule;
   if (!linking || String(linking.scheduleId) !== String(sch.id)) return '';
 
-  // 이미 어떤 스터디 일정에라도 연결된 질문은 전부 제외 (질문 1개 : 스터디 1개)
   const candidates = (AppState.posts || []).filter(p => {
     if (String(p?.category || '').trim() !== '질문') return false;
     return !isQuestionLinkedToAnySchedule(p);
@@ -2130,10 +2121,10 @@ function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
 
   if (!candidates.length) {
     return `
-      <div class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#f8f9fa; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
-        <div style="font-size:0.76rem; font-weight:800; color:#555;">연결 가능한 미연결 질문이 없습니다.</div>
+      <div class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#fffdf8; border:2px solid #111111; border-radius:0; display:flex; flex-direction:column; gap:6px;">
+        <div style="font-size:0.76rem; font-weight:800; color:#111111;">연결 가능한 미연결 질문이 없습니다.</div>
         <div class="row-actions" style="gap:4px;">
-          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">닫기</button>
+          <button type="button" class="btn sm" style="padding:2px 8px; font-size:0.72rem; background:#ffffff; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="cancelScheduleQuestionLinker()">닫기</button>
         </div>
       </div>
     `;
@@ -2144,22 +2135,22 @@ function buildInlineLinkerPanelHtml(sch, occurrenceDate, computedRound) {
     const dateInfo = q.scheduleDate ? ` (${q.scheduleDate})` : '';
     const titleText = q.title || String(q.content || '').slice(0, 40);
     return `
-      <label style="display:flex; align-items:flex-start; gap:6px; font-size:0.76rem; font-weight:700; padding:4px 6px; background:#fff; border:1px solid #ddd; cursor:pointer;">
-        <input type="checkbox" class="js-linker-q-cb" value="${escapeHtml(q.id)}" id="${escapeHtml(`${checkIdPrefix}_${idx}`)}" style="margin-top:2px;">
+      <label style="display:flex; align-items:flex-start; gap:6px; font-size:0.76rem; font-weight:700; padding:4px 6px; background:#ffffff; border:1.5px solid #111111; border-radius:0; cursor:pointer; color:#111111;">
+        <input type="checkbox" class="js-linker-q-cb" value="${escapeHtml(q.id)}" id="${escapeHtml(`${checkIdPrefix}_${idx}`)}" style="margin-top:2px; accent-color:#111111;">
         <span style="overflow-wrap:anywhere;">Q. ${escapeHtml(titleText)}${escapeHtml(dateInfo)}</span>
       </label>
     `;
   }).join('');
 
   return `
-    <div id="inlineLinkerBox_${escapeHtml(sch.id)}" class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#eef6ff; border:1.5px solid var(--black); display:flex; flex-direction:column; gap:6px;">
-      <div style="font-size:0.76rem; font-weight:900; color:#0b5394;">연결할 질문 선택 (미연결 · 복수 선택)</div>
+    <div id="inlineLinkerBox_${escapeHtml(sch.id)}" class="inline-linker-panel" style="margin-top:8px; padding:8px; background:#fff7cc; border:2px solid #111111; border-radius:0; display:flex; flex-direction:column; gap:6px;">
+      <div style="font-size:0.76rem; font-weight:900; color:#111111;">연결할 질문 선택 (미연결 · 복수 선택)</div>
       <div style="display:flex; flex-direction:column; gap:4px; max-height:170px; overflow-y:auto;">
         ${itemsHtml}
       </div>
       <div class="row-actions" style="gap:6px; justify-content:flex-end;">
-        <button type="button" class="btn sm green" style="padding:3px 9px; font-size:0.72rem;" onclick="submitInlineQuestionLinks('${escapeHtml(sch.id)}', '${escapeHtml(occurrenceDate || sch.date)}', '${escapeHtml(computedRound || '')}')">연결 저장</button>
-        <button type="button" class="btn sm" style="padding:3px 9px; font-size:0.72rem;" onclick="cancelScheduleQuestionLinker()">취소</button>
+        <button type="button" class="btn sm" style="padding:3px 9px; font-size:0.72rem; background:#ffe666; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="submitInlineQuestionLinks('${escapeHtml(sch.id)}', '${escapeHtml(occurrenceDate || sch.date)}', '${escapeHtml(computedRound || '')}')">연결 저장</button>
+        <button type="button" class="btn sm" style="padding:3px 9px; font-size:0.72rem; background:#ffffff; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="cancelScheduleQuestionLinker()">취소</button>
       </div>
     </div>
   `;
@@ -2173,7 +2164,7 @@ function renderDayScheduleList() {
   const occs = getSchedulesForDate(targetDate);
 
   if (!occs.length) {
-    listEl.innerHTML = `<div style="font-size:0.78rem; font-weight:700; color:#555; background:#fff; border:1.5px dashed var(--black); padding:8px 10px;">등록된 일정이 없습니다.</div>`;
+    listEl.innerHTML = `<div style="font-size:0.78rem; font-weight:700; color:#111111; background:#fffdf8; border:1.5px dashed #111111; border-radius:0; padding:8px 10px;">등록된 일정이 없습니다.</div>`;
     return;
   }
 
@@ -2183,7 +2174,7 @@ function renderDayScheduleList() {
     const formattedRound = String(occ.computedRound || '').trim();
     const roundTitleAttr = isAutoRoundSchedule(sch) ? ' title="일정 순서 기준 자동 계산"' : '';
     const roundBadge = formattedRound
-      ? `<span class="pill round"${roundTitleAttr}>${escapeHtml(formattedRound)}</span>`
+      ? `<span class="pill round"${roundTitleAttr} style="background:#ffe666; color:#111111; border:1.5px solid #111111; border-radius:0;">${escapeHtml(formattedRound)}</span>`
       : '';
     const timeText = sch.time ? ` · ${escapeHtml(sch.time)}` : '';
     const repeatDays = getNormalizedRepeatDays(sch.repeatDays);
@@ -2200,15 +2191,15 @@ function renderDayScheduleList() {
     const linkedHtml = `
       <div class="sch-linked-questions-box">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-          <strong style="font-size:0.75rem; color:#0b5394;">연결된 질문 (${linkedQuestions.length})</strong>
-          <button type="button" class="btn sm cyan" style="padding:2px 6px; font-size:0.68rem;" onclick="openScheduleQuestionLinker('${escapeHtml(sch.id)}', '${escapeHtml(occ.occurrenceDate)}', '${escapeHtml(formattedRound)}')">+ 질문 연결</button>
+          <strong style="font-size:0.75rem; color:#111111;">연결된 질문 (${linkedQuestions.length})</strong>
+          <button type="button" class="btn sm" style="padding:2px 6px; font-size:0.68rem; background:#ffe666; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="openScheduleQuestionLinker('${escapeHtml(sch.id)}', '${escapeHtml(occ.occurrenceDate)}', '${escapeHtml(formattedRound)}')">+ 질문 연결</button>
         </div>
         ${linkedQuestions.length ? linkedQuestions.map(q => `
           <div class="sch-linked-q-item">
             <button type="button" class="sch-linked-q-link" onclick="jumpToPost('${escapeHtml(q.id)}', 'questions')">Q. ${escapeHtml(q.title || String(q.content || '').slice(0, 40))}</button>
-            <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.66rem;" onclick="unlinkQuestionFromSchedule('${escapeHtml(sch.id)}', '${escapeHtml(q.id)}')">해제</button>
+            <button type="button" class="btn sm red" style="padding:1px 6px; font-size:0.66rem; background:#ffe5e5; color:#111111; border:1.5px solid #ff5252; border-radius:0;" onclick="unlinkQuestionFromSchedule('${escapeHtml(sch.id)}', '${escapeHtml(q.id)}')">해제</button>
           </div>
-        `).join('') : '<span style="font-size:0.72rem; font-weight:700; color:#666;">연결된 질문이 없습니다.</span>'}
+        `).join('') : '<span style="font-size:0.72rem; font-weight:700; color:#444444;">연결된 질문이 없습니다.</span>'}
         ${inlineLinkerHtml}
       </div>
     `;
@@ -2217,17 +2208,17 @@ function renderDayScheduleList() {
       <div class="sch-card ${isEditing ? 'is-highlight' : ''}">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; flex-wrap:wrap;">
           <div style="min-width:0;">
-            <span class="pill" style="background:var(--green);">${escapeHtml(sch.category || '스터디')}</span>
+            <span class="pill" style="background:#111111; color:#ffffff; border:1.5px solid #111111; border-radius:0;">${escapeHtml(sch.category || '스터디')}</span>
             ${roundBadge}
-            <strong style="font-size:0.88rem; margin-left:4px; overflow-wrap:anywhere;">${escapeHtml(sch.title || '')}</strong>
-            <div style="font-size:0.73rem; font-weight:700; color:#444; margin-top:2px;">${escapeHtml(occ.occurrenceDate)}${timeText}${repeatText}</div>
+            <strong style="font-size:0.88rem; margin-left:4px; overflow-wrap:anywhere; color:#111111;">${escapeHtml(sch.title || '')}</strong>
+            <div style="font-size:0.73rem; font-weight:700; color:#333333; margin-top:2px;">${escapeHtml(occ.occurrenceDate)}${timeText}${repeatText}</div>
           </div>
           <div class="row-actions" style="gap:4px;">
-            <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.72rem;" onclick="editScheduleById('${escapeHtml(sch.id)}')">수정</button>
-            <button type="button" class="btn sm red" style="padding:2px 7px; font-size:0.72rem;" onclick="deleteScheduleById('${escapeHtml(sch.id)}')">삭제</button>
+            <button type="button" class="btn sm" style="padding:2px 7px; font-size:0.72rem; background:#ffffff; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="editScheduleById('${escapeHtml(sch.id)}')">수정</button>
+            <button type="button" class="btn sm red" style="padding:2px 7px; font-size:0.72rem; background:#ffe5e5; color:#111111; border:1.5px solid #ff5252; border-radius:0;" onclick="deleteScheduleById('${escapeHtml(sch.id)}')">삭제</button>
           </div>
         </div>
-        ${sch.memo ? `<div style="font-size:0.78rem; font-weight:700; color:#222; white-space:pre-line; overflow-wrap:anywhere;">${escapeHtml(sch.memo)}</div>` : ''}
+        ${sch.memo ? `<div style="font-size:0.78rem; font-weight:700; color:#111111; white-space:pre-line; overflow-wrap:anywhere;">${escapeHtml(sch.memo)}</div>` : ''}
         ${linkedHtml}
       </div>
     `;
@@ -2293,7 +2284,6 @@ function editScheduleById(schId) {
     cb.checked = repeatSet.has(Number(cb.value));
   });
 
-  // 모든 입력값을 먼저 채운 뒤 실시간 자동 회차 미리보기를 갱신
   refreshRoundDropdowns();
   renderDayScheduleList();
 }
@@ -2325,7 +2315,6 @@ async function handleSaveSchedule(event) {
     return;
   }
 
-  // 반복 및 일반 스터디 일정은 자동 계산되므로 시트에는 ''를 저장하고, 단일 커스텀 비숫자 라벨만 보존
   const isStudy = isStudyScheduleItem({ category, title });
   const keepCustomRound = isStudy && repeatDays.length === 0 && isCustomNonNumericRound(rawRoundLabel);
   const roundLabelToSave = keepCustomRound ? rawRoundLabel : '';
@@ -2414,7 +2403,6 @@ async function deleteScheduleById(schId) {
       const delIdStr = String(schId || '').trim();
       AppState.schedules = (AppState.schedules || []).filter(s => String(s.id) !== delIdStr);
 
-      // 로컬 게시물의 scheduleId에서도 삭제된 일정 ID 제거
       (AppState.posts || []).forEach(p => {
         if (!p || !p.scheduleId) return;
         const remainingIds = String(p.scheduleId)
@@ -2495,7 +2483,6 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
     return;
   }
 
-  // 저장 직전 중복 연결 방지 (질문 1개 : 스터디 1개)
   const alreadyLinkedElsewhere = newlyPickedIds.filter(qId => {
     const post = (AppState.posts || []).find(p => String(p?.id || '').trim() === qId);
     if (!post) return false;
@@ -2532,7 +2519,6 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
         ? parseLinkedQuestionIds(res.linkedQuestionIds)
         : chosenIds;
 
-      // 로컬 게시물 상태도 단일 일정 ID·날짜로 즉시 반영
       newlyPickedIds.forEach(qId => {
         const post = (AppState.posts || []).find(p => String(p?.id || '').trim() === qId);
         if (post) {
@@ -2592,7 +2578,6 @@ async function unlinkQuestionFromSchedule(scheduleId, questionId) {
           : parseLinkedQuestionIds(sch.linkedQuestionIds).filter(id => String(id) !== String(questionId));
       }
 
-      // 로컬 게시물의 scheduleId에서도 해제된 일정 ID 제거
       const targetPost = (AppState.posts || []).find(p => String(p?.id || '') === String(questionId));
       if (targetPost) {
         const remainingIds = String(targetPost.scheduleId || '')
@@ -2772,9 +2757,10 @@ function ensureFloatingMiniTimerInMemoCol() {
   widget.style.cssText = [
     'margin-top:12px',
     'padding:10px 12px',
-    'background:#fff',
-    'border:2px solid var(--black, #111)',
-    'box-shadow:3px 3px 0 var(--black, #111)',
+    'background:#fffdf8',
+    'border:2px solid #111111',
+    'border-radius:0',
+    'box-shadow:3px 3px 0 #111111',
     'display:flex',
     'flex-direction:column',
     'gap:8px'
@@ -2782,14 +2768,14 @@ function ensureFloatingMiniTimerInMemoCol() {
 
   widget.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-      <button type="button" id="miniTimerModeBtn" class="btn sm" style="padding:2px 7px; font-size:0.72rem; font-weight:800;" onclick="toggleMiniTimerMode()">타이머</button>
-      <span id="miniTimerDisplay" style="font-size:1.15rem; font-weight:900; letter-spacing:0.04em; font-variant-numeric:tabular-nums;">02:30</span>
+      <button type="button" id="miniTimerModeBtn" class="btn sm" style="padding:2px 7px; font-size:0.72rem; font-weight:800; background:#ffffff; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="toggleMiniTimerMode()">타이머</button>
+      <span id="miniTimerDisplay" style="font-size:1.15rem; font-weight:900; letter-spacing:0.04em; font-variant-numeric:tabular-nums; color:#111111;">02:30</span>
     </div>
     <div style="display:flex; gap:4px; flex-wrap:wrap;">
-      <button type="button" id="miniTimerToggleBtn" class="btn sm green" style="flex:1; padding:3px 6px; font-size:0.74rem; font-weight:800;" onclick="toggleMiniTimerRunning()">시작</button>
-      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.74rem; font-weight:800;" onclick="resetMiniTimer()">초기화</button>
-      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800;" onclick="setMiniTimerPreset(150)">2:30</button>
-      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800;" onclick="setMiniTimerPreset(300)">5:00</button>
+      <button type="button" id="miniTimerToggleBtn" class="btn sm" style="flex:1; padding:3px 6px; font-size:0.74rem; font-weight:800; background:#ffe666; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="toggleMiniTimerRunning()">시작</button>
+      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.74rem; font-weight:800; background:#ffffff; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="resetMiniTimer()">초기화</button>
+      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800; background:#ffffff; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="setMiniTimerPreset(150)">2:30</button>
+      <button type="button" class="btn sm" style="padding:3px 6px; font-size:0.72rem; font-weight:800; background:#ffffff; color:#111111; border:1.5px solid #111111; border-radius:0;" onclick="setMiniTimerPreset(300)">5:00</button>
     </div>
   `;
 
@@ -3112,7 +3098,6 @@ async function fetchInitialBundle() {
   };
 }
 
-
 async function refreshPostsOnly() {
   if (isAnyRedirectingToLogin()) return;
   const { postsKey } = getScopedCacheKeys();
@@ -3355,7 +3340,6 @@ async function refreshAllData(showOverlay = false, options = {}) {
         memos: pickedRawForSig
       };
 
-      // 백그라운드 새로고침 시 변경점이 없으면 DOM 재렌더링 자체를 건너뛰어 스크롤·포커스 흔들림 차단
       if (silentBackground && !postsChanged && !schedulesChanged && !memosChanged) {
         return;
       }
@@ -3512,6 +3496,7 @@ window.addEventListener('DOMContentLoaded', async function () {
     });
   }
 });
+
 /* ==========================================================================
    미답변 알림 -> 질문/멤버별 답안 팝업 (기본 접힘 + 팝업 내 즉시 입력/저장)
    ========================================================================== */
@@ -3538,9 +3523,10 @@ function ensureUnansweredQuestionModalDom() {
         max-height: 88vh;
         display: flex;
         flex-direction: column;
-        background: #fff;
-        border: 2.5px solid #111;
-        box-shadow: 6px 6px 0 #111;
+        background: #ffffff;
+        border: 2.5px solid #111111;
+        border-radius: 0;
+        box-shadow: 6px 6px 0 #111111;
         overflow: hidden;
       }
       .uq-modal-header {
@@ -3549,8 +3535,8 @@ function ensureUnansweredQuestionModalDom() {
         align-items: center;
         gap: 10px;
         padding: 12px 16px;
-        background: #fff7cc;
-        border-bottom: 2px solid #111;
+        background: #ffe666;
+        border-bottom: 2px solid #111111;
       }
       .uq-modal-body {
         padding: 14px 16px;
@@ -3558,11 +3544,13 @@ function ensureUnansweredQuestionModalDom() {
         display: flex;
         flex-direction: column;
         gap: 12px;
+        background: #fffdf8;
       }
       .uq-question-box {
         padding: 12px;
-        background: #f8f9fa;
-        border: 2px solid #111;
+        background: #ffffff;
+        border: 2px solid #111111;
+        border-radius: 0;
       }
       .uq-member-list {
         display: flex;
@@ -3570,8 +3558,9 @@ function ensureUnansweredQuestionModalDom() {
         gap: 8px;
       }
       .uq-member-acc {
-        border: 2px solid #111;
-        background: #fff;
+        border: 2px solid #111111;
+        border-radius: 0;
+        background: #ffffff;
       }
       .uq-member-summary {
         list-style: none;
@@ -3582,24 +3571,29 @@ function ensureUnansweredQuestionModalDom() {
         align-items: center;
         font-weight: 800;
         font-size: 0.88rem;
-        background: #f4f4f5;
+        background: #ffffff;
+        color: #111111;
       }
       .uq-member-summary::-webkit-details-marker { display: none; }
       .uq-member-acc[open] .uq-member-summary {
-        border-bottom: 1.5px solid #111;
-        background: #e9f5ff;
+        border-bottom: 1.5px solid #111111;
+        background: #fff7cc;
       }
       .uq-member-body {
         padding: 10px 12px;
         display: flex;
         flex-direction: column;
         gap: 8px;
+        background: #fffdf8;
       }
       .uq-answer-ta {
         width: 100%;
         box-sizing: border-box;
         padding: 8px 10px;
-        border: 1.5px solid #111;
+        border: 1.5px solid #111111;
+        border-radius: 0;
+        background: #ffffff;
+        color: #111111;
         font-size: 0.88rem;
         line-height: 1.45;
         resize: vertical;
@@ -3608,12 +3602,22 @@ function ensureUnansweredQuestionModalDom() {
       .uq-badge {
         font-size: 0.72rem;
         padding: 2px 7px;
-        border: 1.5px solid #111;
+        border: 1.5px solid #111111;
+        border-radius: 0;
         font-weight: 900;
-        background: #fff;
+        background: #ffffff;
+        color: #111111;
       }
-      .uq-badge.is-done { background: #b8f2c2; }
-      .uq-badge.is-empty { background: #ffd6d6; }
+      .uq-badge.is-done {
+        background: #ffe666;
+        border-color: #111111;
+        color: #111111;
+      }
+      .uq-badge.is-empty {
+        background: #ffe5e5;
+        border-color: #ff5252;
+        color: #111111;
+      }
     `;
     document.head.appendChild(style);
   }
@@ -3626,19 +3630,19 @@ function ensureUnansweredQuestionModalDom() {
       <div class="uq-modal-card" role="dialog" aria-modal="true" aria-labelledby="uqModalTitle">
         <div class="uq-modal-header">
           <div style="min-width:0;">
-            <strong id="uqModalTitle" style="font-size:0.96rem; display:block; overflow-wrap:anywhere;">질문 보기</strong>
-            <span id="uqModalMeta" style="font-size:0.75rem; font-weight:700; color:#444;"></span>
+            <strong id="uqModalTitle" style="font-size:0.96rem; display:block; overflow-wrap:anywhere; color:#111111;">질문 보기</strong>
+            <span id="uqModalMeta" style="font-size:0.75rem; font-weight:700; color:#111111;"></span>
           </div>
           <div style="display:flex; gap:6px; flex-shrink:0;">
-            <button type="button" class="btn sm" id="uqOpenInFeedBtn">목록에서 보기</button>
-            <button type="button" class="btn sm red" id="uqCloseBtn">닫기</button>
+            <button type="button" class="btn sm" id="uqOpenInFeedBtn" style="background:#ffffff; color:#111111; border:1.5px solid #111111; border-radius:0;">목록에서 보기</button>
+            <button type="button" class="btn sm red" id="uqCloseBtn" style="background:#ffe5e5; color:#111111; border:1.5px solid #ff5252; border-radius:0;">닫기</button>
           </div>
         </div>
         <div class="uq-modal-body">
           <div class="uq-question-box">
-            <div id="uqQuestionContent" style="font-size:0.9rem; font-weight:700; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5;"></div>
+            <div id="uqQuestionContent" style="font-size:0.9rem; font-weight:700; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; color:#111111;"></div>
           </div>
-          <div style="font-size:0.8rem; font-weight:900; color:#333;">멤버별 답안 (클릭해서 펼치기)</div>
+          <div style="font-size:0.8rem; font-weight:900; color:#111111;">멤버별 답안 (클릭해서 펼치기)</div>
           <div id="uqMemberAnswersList" class="uq-member-list"></div>
         </div>
       </div>
@@ -3682,7 +3686,6 @@ function renderUnansweredQuestionModalBody(postId) {
     };
   }
 
-  // 기본 접힘 상태 (<details>에 open 속성 없음)
   const members = Array.isArray(STUDY_MEMBERS) ? STUDY_MEMBERS : ['양승민', '박은정', '이인혜', '문태양'];
   if (listEl) {
     listEl.innerHTML = members.map(member => {
@@ -3713,7 +3716,8 @@ function renderUnansweredQuestionModalBody(postId) {
             <div style="display:flex; justify-content:flex-end; gap:6px;">
               <button
                 type="button"
-                class="btn sm green js-uq-save-btn"
+                class="btn sm js-uq-save-btn"
+                style="background:#ffe666; color:#111111; border:1.5px solid #111111; border-radius:0;"
                 data-post-id="${safePostId}"
                 data-member="${safeMember}"
                 data-comment-id="${safeCmtId}"
