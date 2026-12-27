@@ -5,6 +5,8 @@
   const MYBOX_INDEX_DATA_KEY = 'mybox_files_index';
   const LOCAL_CACHE_PREFIX = 'libteacher_cache_v2_';
   const VIEW_STATE_STORAGE_KEY = 'libteacher_study_view_state_v2';
+  const THEME_STORAGE_KEY = 'libteacher_theme_mode_v1';
+  const FROG_STORAGE_KEY = 'libteacher_frog_mode_v1';
   const MYBOX_FOLDER_PATH = '/study';
   const SYNC_CHANNEL_NAME = 'libteacher_study_sync_v2';
   const API_TIMEOUT_MS = 25000;
@@ -29,6 +31,238 @@
   let __scrollRestoreRaf = null;
   let __lastProgrammaticScrollAt = 0;
   let isRedirectingToLogin = false;
+
+  /* ----------------------------------------------------------------------
+     전역 테마(다크/라이트) & 개굴개굴 모드
+     ---------------------------------------------------------------------- */
+  const frogOriginalTextMap = new WeakMap();
+  let frogObserver = null;
+  let frogApplying = false;
+
+  function isDarkMode() {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isFrogMode() {
+    try {
+      return localStorage.getItem(FROG_STORAGE_KEY) === '1';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function transformFrogText(raw) {
+    const str = String(raw == null ? '' : raw);
+    if (!str || !/\S/.test(str)) return str;
+
+    const longSentence = str.replace(/\s+/g, '').length >= 18;
+    let seq = 0;
+    const out = str.replace(/(\s+)|(\S+)/g, (_, spaces, word) => {
+      if (spaces) return spaces;
+      const chars = Array.from(word);
+      const len = chars.length;
+      let built = '';
+      for (let i = 0; i < len; i++) {
+        built += (seq % 2 === 0) ? '개' : '굴';
+        seq += 1;
+        if (len >= 6 && i === Math.floor(len / 2) - 1) {
+          built += '♪';
+        }
+      }
+      if (longSentence && len >= 3 && !built.endsWith('♪')) {
+        built += '♪';
+      }
+      return built;
+    });
+    return out;
+  }
+
+  function shouldSkipFrogNode(node) {
+    if (!node || !node.parentElement) return true;
+    const el = node.parentElement;
+    if (el.closest('[data-no-frog="1"], #libDisplaySwitcher, script, style, noscript, textarea, input, select, option')) {
+      return true;
+    }
+    if (el.isContentEditable) return true;
+    return false;
+  }
+
+  function applyFrogModeToDom(enabled) {
+    if (!document.body || frogApplying) return;
+    frogApplying = true;
+    try {
+      document.body.classList.toggle('mode-frog', Boolean(enabled));
+      const walker = document.createTreeWalker(
+        document.body,
+        NodeFilter.SHOW_TEXT,
+        {
+          acceptNode: (n) => (shouldSkipFrogNode(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+        }
+      );
+      let node;
+      while ((node = walker.nextNode())) {
+        if (!frogOriginalTextMap.has(node)) {
+          frogOriginalTextMap.set(node, node.nodeValue);
+        }
+        const orig = frogOriginalTextMap.get(node);
+        const nextVal = enabled ? transformFrogText(orig) : orig;
+        if (node.nodeValue !== nextVal) {
+          node.nodeValue = nextVal;
+        }
+      }
+    } finally {
+      frogApplying = false;
+    }
+  }
+
+  function ensureFrogObserver() {
+    if (frogObserver || typeof MutationObserver === 'undefined' || !document.body) return;
+    frogObserver = new MutationObserver((mutations) => {
+      if (!isFrogMode() || frogApplying) return;
+      frogApplying = true;
+      try {
+        mutations.forEach((m) => {
+          if (m.type === 'characterData' && m.target && m.target.nodeType === 3) {
+            if (shouldSkipFrogNode(m.target)) return;
+            frogOriginalTextMap.set(m.target, m.target.nodeValue);
+            const nextVal = transformFrogText(m.target.nodeValue);
+            if (m.target.nodeValue !== nextVal) m.target.nodeValue = nextVal;
+            return;
+          }
+          m.addedNodes.forEach((added) => {
+            if (!added) return;
+            if (added.nodeType === 3) {
+              if (shouldSkipFrogNode(added)) return;
+              frogOriginalTextMap.set(added, added.nodeValue);
+              const nextVal = transformFrogText(added.nodeValue);
+              if (added.nodeValue !== nextVal) added.nodeValue = nextVal;
+            } else if (added.nodeType === 1) {
+              const walker = document.createTreeWalker(
+                added,
+                NodeFilter.SHOW_TEXT,
+                {
+                  acceptNode: (n) => (shouldSkipFrogNode(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+                }
+              );
+              let n;
+              while ((n = walker.nextNode())) {
+                frogOriginalTextMap.set(n, n.nodeValue);
+                const nextVal = transformFrogText(n.nodeValue);
+                if (n.nodeValue !== nextVal) n.nodeValue = nextVal;
+              }
+            }
+          });
+        });
+      } finally {
+        frogApplying = false;
+      }
+    });
+    frogObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true
+    });
+  }
+
+  function applyThemeMode(dark) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, dark ? 'dark' : 'light');
+    } catch (_) {}
+    document.documentElement.classList.toggle('theme-dark', Boolean(dark));
+    if (document.body) {
+      document.body.classList.toggle('theme-dark', Boolean(dark));
+    }
+    if (window.InterviewApp && window.InterviewApp.SceneCore && typeof window.InterviewApp.SceneCore.setDarkMode === 'function') {
+      try {
+        window.InterviewApp.SceneCore.setDarkMode(Boolean(dark));
+      } catch (_) {}
+    }
+    syncDisplaySwitcherButtons();
+  }
+
+  function setFrogMode(enabled) {
+    try {
+      localStorage.setItem(FROG_STORAGE_KEY, enabled ? '1' : '0');
+    } catch (_) {}
+    applyFrogModeToDom(Boolean(enabled));
+    syncDisplaySwitcherButtons();
+  }
+
+  function syncDisplaySwitcherButtons() {
+    const dark = isDarkMode();
+    const frog = isFrogMode();
+    const themeBtn = document.getElementById('libGlobalThemeBtn');
+    const frogBtn = document.getElementById('libGlobalFrogBtn');
+    if (themeBtn) {
+      themeBtn.textContent = dark ? '라이트 모드' : '다크 모드';
+      themeBtn.setAttribute('aria-pressed', String(dark));
+      themeBtn.classList.toggle('is-active', dark);
+    }
+    if (frogBtn) {
+      frogBtn.textContent = frog ? '개굴개굴 OFF' : '개굴개굴 ON';
+      frogBtn.setAttribute('aria-pressed', String(frog));
+      frogBtn.classList.toggle('is-active', frog);
+    }
+  }
+
+  function injectDisplaySwitcherStyles() {
+    if (document.getElementById('libDisplaySwitcherStyle')) return;
+    const style = document.createElement('style');
+    style.id = 'libDisplaySwitcherStyle';
+    style.textContent = [
+      '#libDisplaySwitcher{position:fixed;top:12px;right:12px;z-index:10050;display:inline-flex;gap:6px;align-items:center;pointer-events:auto;}',
+      '#libDisplaySwitcher .nb-switch-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;padding:6px 10px;font-family:inherit;font-size:0.78rem;font-weight:900;border-radius:0;cursor:pointer;line-height:1.1;transition:transform 0.08s ease,box-shadow 0.08s ease;}',
+      '#libDisplaySwitcher .nb-switch-btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #111111;}',
+      '#libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;}',
+      'html.theme-dark body,body.theme-dark{background:#141414;color:#ffffff;}',
+      'body.theme-dark #libDisplaySwitcher .nb-switch-btn{background:#1e1e1e;color:#ffffff;border-color:#ffe666;box-shadow:3px 3px 0 #ffe666;}',
+      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;border-color:#111111;}'
+    ].join('');
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function ensureGlobalDisplayControls() {
+    if (!document.body) return;
+    injectDisplaySwitcherStyles();
+    let host = document.getElementById('libDisplaySwitcher');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'libDisplaySwitcher';
+      host.setAttribute('data-no-frog', '1');
+
+      const themeBtn = document.createElement('button');
+      themeBtn.id = 'libGlobalThemeBtn';
+      themeBtn.type = 'button';
+      themeBtn.className = 'nb-switch-btn';
+      themeBtn.setAttribute('data-no-frog', '1');
+      themeBtn.addEventListener('click', () => {
+        applyThemeMode(!isDarkMode());
+      });
+
+      const frogBtn = document.createElement('button');
+      frogBtn.id = 'libGlobalFrogBtn';
+      frogBtn.type = 'button';
+      frogBtn.className = 'nb-switch-btn';
+      frogBtn.setAttribute('data-no-frog', '1');
+      frogBtn.addEventListener('click', () => {
+        setFrogMode(!isFrogMode());
+      });
+
+      host.appendChild(themeBtn);
+      host.appendChild(frogBtn);
+      document.body.appendChild(host);
+    }
+    syncDisplaySwitcherButtons();
+    applyThemeMode(isDarkMode());
+    ensureFrogObserver();
+    if (isFrogMode()) {
+      applyFrogModeToDom(true);
+    }
+  }
 
   if (typeof window.__userScrolledSinceLoad !== 'boolean') {
     window.__userScrolledSinceLoad = false;
@@ -182,6 +416,7 @@
       ? `${s.name || s.userId} (${s.role || s.mode || '스터디원'})`
       : '로컬/게스트 세션';
     el.textContent = `${who} · 동기화: ${lastSyncLabel}`;
+    if (isFrogMode()) applyFrogModeToDom(true);
   }
 
   function broadcastSync(kind = 'all') {
@@ -1184,7 +1419,7 @@
     const host = ensureToastHost();
     const toast = document.createElement('div');
     toast.className = `lib-toast ${type}`;
-    toast.textContent = message;
+    toast.textContent = isFrogMode() ? transformFrogText(message) : message;
     host.appendChild(toast);
 
     setTimeout(() => {
@@ -1213,13 +1448,21 @@
   window.addEventListener('storage', (e) => {
     if (e.key === `${LOCAL_CACHE_PREFIX}__last_sync__`) {
       handleExternalSyncEvent();
+    } else if (e.key === THEME_STORAGE_KEY) {
+      applyThemeMode(isDarkMode());
+    } else if (e.key === FROG_STORAGE_KEY) {
+      setFrogMode(isFrogMode());
     }
   });
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => updateSessionBanner(), { once: true });
+    document.addEventListener('DOMContentLoaded', () => {
+      updateSessionBanner();
+      ensureGlobalDisplayControls();
+    }, { once: true });
   } else {
     updateSessionBanner();
+    ensureGlobalDisplayControls();
   }
 
   const apiObj = {
@@ -1270,7 +1513,13 @@
     hideLoadingNotice,
     hidePageLoadingOverlay,
     updateSessionBanner,
-    showNotice
+    showNotice,
+    isDarkMode,
+    isFrogMode,
+    applyThemeMode,
+    setFrogMode,
+    transformFrogText,
+    ensureGlobalDisplayControls
   };
 
   window.ImyongHub = apiObj;
