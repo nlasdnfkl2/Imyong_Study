@@ -1,15 +1,16 @@
 /* ==========================================================================
-   study-app-feed.js
-- 공용 중첩 안전 블러 로딩 오버레이 폴백 (core / feed / questions-media 공유)
-- 피드 및 피드 모아보기 렌더링, 게시물 작성/인라인 수정/삭제
-- 1:N 연결 일정 기준 자동 회차·반복 발생일 실시간 반영 (linkedQuestionIds 포함)
-- 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
-- 뷰별 고유 ID·데이터 속성 분리 (인라인 수정 / 댓글 / @멘션 / OCR 연동)
-- 작성자별 개인 메모 및 개인별 임시 메모
+   study-app-feed.js (v3-studio-aligned)
+   - 공용 중첩 안전 블러 로딩 오버레이 폴백 (core / feed / questions-media 공유)
+   - 피드 및 피드 모아보기 렌더링, 게시물 작성/인라인 수정/삭제
+   - 1:N 연결 일정 기준 자동 회차·반복 발생일 실시간 반영 (linkedQuestionIds 포함)
+   - 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
+   - 뷰별 고유 ID·데이터 속성 분리 (인라인 수정 / 댓글 / @멘션 / OCR 연동)
+   - 작성자별 개인 메모 및 개인별 임시 메모 + InterviewApp 랩 기록 연동
    ========================================================================== */
 
 const MYBOX_FOLDER_DEFAULT = '/study';
 const PERSONAL_MEMOS_DATA_KEY = 'personal_memos_v1';
+const STUDIO_LAP_STORAGE_KEY = 'InterviewApp_v3_laps';
 
 /* ==========================================================================
    공용 중첩 안전 블러 로딩 오버레이 폴백 (core / feed / questions-media 공유)
@@ -48,7 +49,7 @@ function ensureSharedLoadingOverlayDom() {
         background: #fff;
         border: 2.5px solid #111;
         box-shadow: 5px 5px 0 #111;
-        border-radius: 10px;
+        border-radius: 0;
         color: #111;
         font-weight: 800;
         font-size: 0.92rem;
@@ -334,11 +335,22 @@ function renderPostScheduleBadgesHtml(post) {
   }).join('');
 }
 
+function readStudioLapHistory() {
+  try {
+    const raw = localStorage.getItem(STUDIO_LAP_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
 window.onPostCategoryChange = onPostCategoryChange;
 window.openQuestionComposer = openQuestionComposer;
 window.resolvePostLinkedSchedules = resolvePostLinkedSchedules;
 window.resolvePostScheduleDisplay = resolvePostScheduleDisplay;
 window.renderPostScheduleBadgesHtml = renderPostScheduleBadgesHtml;
+window.readStudioLapHistory = readStudioLapHistory;
 
 /* ==========================================================================
    파일 스테이징 & 멤버 구분 5칸 & 즉석 녹음 연결
@@ -353,11 +365,7 @@ function onStagedPostFilesChange(inputEl) {
   const files = Array.from(inputEl?.files || []);
   if (!files.length) return;
   files.forEach(f => {
-    AppState.stagedPostFiles.push({
-      file: f,
-      customName: f.name,
-      slot: ''
-    });
+    AppState.stagedPostFiles.push({ file: f, customName: f.name, slot: '' });
   });
   inputEl.value = '';
   renderStagedPostFiles();
@@ -472,9 +480,7 @@ function onMemberSplitFilesSelected(inputEl, slotName) {
   const files = Array.from(inputEl?.files || []);
   if (!files.length) return;
   if (!AppState.memberSplitFiles[slotName]) AppState.memberSplitFiles[slotName] = [];
-  files.forEach(f => {
-    AppState.memberSplitFiles[slotName].push({ file: f, customName: f.name, slot: slotName });
-  });
+  files.forEach(f => AppState.memberSplitFiles[slotName].push({ file: f, customName: f.name, slot: slotName }));
   inputEl.value = '';
   renderMemberSplitSlots();
 }
@@ -485,9 +491,7 @@ function onMemberSplitDrop(event, slotName, boxEl) {
   const files = Array.from(event.dataTransfer?.files || []);
   if (!files.length) return;
   if (!AppState.memberSplitFiles[slotName]) AppState.memberSplitFiles[slotName] = [];
-  files.forEach(f => {
-    AppState.memberSplitFiles[slotName].push({ file: f, customName: f.name, slot: slotName });
-  });
+  files.forEach(f => AppState.memberSplitFiles[slotName].push({ file: f, customName: f.name, slot: slotName }));
   renderMemberSplitSlots();
 }
 
@@ -517,8 +521,7 @@ function readFileAsBase64(file) {
     const reader = new FileReader();
     reader.onload = () => {
       const res = String(reader.result || '');
-      const base64 = res.includes(',') ? res.split(',')[1] : res;
-      resolve(base64);
+      resolve(res.includes(',') ? res.split(',')[1] : res);
     };
     reader.onerror = () => reject(new Error('파일을 읽는 중 오류가 발생했습니다.'));
     reader.readAsDataURL(file);
@@ -630,9 +633,7 @@ async function handleCreatePost(event) {
       const allStaged = [...AppState.stagedPostFiles];
       if (memberSplit) {
         MEMBER_SLOTS.forEach(slot => {
-          (AppState.memberSplitFiles[slot] || []).forEach(it => {
-            allStaged.push(Object.assign({}, it, { slot }));
-          });
+          (AppState.memberSplitFiles[slot] || []).forEach(it => allStaged.push(Object.assign({}, it, { slot })));
         });
       }
 
@@ -1032,10 +1033,7 @@ async function renameAttachedFile(postId, commentId, fileIdx) {
 
   try {
     await window.withScreenLoading('파일 이름 변경 중...', async () => {
-      await window.callStudyApi('proxyMyboxRename', {
-        resourceId: resId,
-        name: nextName.trim()
-      });
+      await window.callStudyApi('proxyMyboxRename', { resourceId: resId, name: nextName.trim() });
       files[fileIdx] = Object.assign({}, target, { name: nextName.trim() });
       await window.callStudyApi('updatePostFiles', { postId, commentId, files });
       window.updateScreenLoadingText?.('목록 새로고침 중...');
@@ -1056,9 +1054,7 @@ async function removeAttachedFile(postId, commentId, fileIdx) {
   const resId = getFileResourceId(target);
   try {
     await window.withScreenLoading('파일 삭제 중...', async () => {
-      if (resId) {
-        await window.callStudyApi('proxyMyboxDelete', { resourceId: resId });
-      }
+      if (resId) await window.callStudyApi('proxyMyboxDelete', { resourceId: resId });
       files.splice(fileIdx, 1);
       await window.callStudyApi('updatePostFiles', { postId, commentId, files });
       window.updateScreenLoadingText?.('목록 새로고침 중...');
@@ -1272,7 +1268,6 @@ function buildStandardPostCardHtml(post, options = {}) {
     : '';
   const splitPill = post.memberSplit ? `<span class="pill split">멤버구분</span>` : '';
   const anonPill = post.isAnonymous ? `<span class="pill anon">익명</span>` : '';
-
   const schBadgeHtml = renderPostScheduleBadgesHtml(post);
 
   const comments = Array.isArray(post.comments) ? post.comments : [];
@@ -1437,9 +1432,8 @@ function getScopedMemoCacheKey(ownerId) {
 
 function writeScopedMemoCache(ownerId, bundle) {
   if (!ownerId) return;
-  const cacheKey = getScopedMemoCacheKey(ownerId);
   try {
-    localStorage.setItem(cacheKey, JSON.stringify(bundle));
+    localStorage.setItem(getScopedMemoCacheKey(ownerId), JSON.stringify(bundle));
   } catch (_) {}
 }
 
@@ -1472,11 +1466,7 @@ async function persistPersonalMemos() {
   AppState.memos = ownedMemos;
   AppState.tempMemos = ownedTempMemos;
 
-  const bundle = {
-    ownerId,
-    memos: ownedMemos,
-    tempMemos: ownedTempMemos
-  };
+  const bundle = { ownerId, memos: ownedMemos, tempMemos: ownedTempMemos };
   writeScopedMemoCache(ownerId, bundle);
 
   const hub = window.ImyongHub;
