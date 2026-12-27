@@ -33,11 +33,13 @@
   let isRedirectingToLogin = false;
 
   /* ----------------------------------------------------------------------
-     전역 테마(다크/라이트) & 개굴개굴 모드
+     테마(☀️/🌙) & 개굴개굴 모드(🐸) - 루프 차단형
      ---------------------------------------------------------------------- */
-  const frogOriginalTextMap = new WeakMap();
+  const frogNodeMap = new WeakMap();
   let frogObserver = null;
   let frogApplying = false;
+  let frogQueueTimer = null;
+  const frogPendingRoots = new Set();
 
   function isDarkMode() {
     try {
@@ -59,12 +61,13 @@
     const str = String(raw == null ? '' : raw);
     if (!str || !/\S/.test(str)) return str;
 
-    const longSentence = str.replace(/\s+/g, '').length >= 18;
+    const compactLen = str.replace(/\s+/g, '').length;
+    const longSentence = compactLen >= 18;
     let seq = 0;
-    const out = str.replace(/(\s+)|(\S+)/g, (_, spaces, word) => {
+
+    return str.replace(/(\s+)|(\S+)/g, (_, spaces, word) => {
       if (spaces) return spaces;
-      const chars = Array.from(word);
-      const len = chars.length;
+      const len = Array.from(word).length;
       let built = '';
       for (let i = 0; i < len; i++) {
         built += (seq % 2 === 0) ? '개' : '굴';
@@ -78,94 +81,151 @@
       }
       return built;
     });
-    return out;
   }
 
   function shouldSkipFrogNode(node) {
-    if (!node || !node.parentElement) return true;
+    if (!node || node.nodeType !== 3) return true;
     const el = node.parentElement;
+    if (!el) return true;
     if (el.closest('[data-no-frog="1"], #libDisplaySwitcher, script, style, noscript, textarea, input, select, option')) {
       return true;
     }
-    if (el.isContentEditable) return true;
-    return false;
+    return Boolean(el.isContentEditable);
   }
 
-  function applyFrogModeToDom(enabled) {
-    if (!document.body || frogApplying) return;
-    frogApplying = true;
-    try {
-      document.body.classList.toggle('mode-frog', Boolean(enabled));
-      const walker = document.createTreeWalker(
-        document.body,
-        NodeFilter.SHOW_TEXT,
-        {
-          acceptNode: (n) => (shouldSkipFrogNode(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
-        }
-      );
-      let node;
-      while ((node = walker.nextNode())) {
-        if (!frogOriginalTextMap.has(node)) {
-          frogOriginalTextMap.set(node, node.nodeValue);
-        }
-        const orig = frogOriginalTextMap.get(node);
-        const nextVal = enabled ? transformFrogText(orig) : orig;
-        if (node.nodeValue !== nextVal) {
-          node.nodeValue = nextVal;
-        }
+  function processFrogTextNode(node, enabled) {
+    if (shouldSkipFrogNode(node)) return;
+    const cur = node.nodeValue;
+    if (cur == null) return;
+
+    const prev = frogNodeMap.get(node);
+    if (prev && cur === prev.transformed) {
+      if (!enabled && node.nodeValue !== prev.original) {
+        node.nodeValue = prev.original;
       }
-    } finally {
-      frogApplying = false;
+      return;
+    }
+
+    const original = cur;
+    const transformed = enabled ? transformFrogText(original) : original;
+    frogNodeMap.set(node, { original, transformed });
+    if (node.nodeValue !== transformed) {
+      node.nodeValue = transformed;
     }
   }
 
-  function ensureFrogObserver() {
-    if (frogObserver || typeof MutationObserver === 'undefined' || !document.body) return;
-    frogObserver = new MutationObserver((mutations) => {
-      if (!isFrogMode() || frogApplying) return;
-      frogApplying = true;
-      try {
-        mutations.forEach((m) => {
-          if (m.type === 'characterData' && m.target && m.target.nodeType === 3) {
-            if (shouldSkipFrogNode(m.target)) return;
-            frogOriginalTextMap.set(m.target, m.target.nodeValue);
-            const nextVal = transformFrogText(m.target.nodeValue);
-            if (m.target.nodeValue !== nextVal) m.target.nodeValue = nextVal;
-            return;
-          }
-          m.addedNodes.forEach((added) => {
-            if (!added) return;
-            if (added.nodeType === 3) {
-              if (shouldSkipFrogNode(added)) return;
-              frogOriginalTextMap.set(added, added.nodeValue);
-              const nextVal = transformFrogText(added.nodeValue);
-              if (added.nodeValue !== nextVal) added.nodeValue = nextVal;
-            } else if (added.nodeType === 1) {
-              const walker = document.createTreeWalker(
-                added,
-                NodeFilter.SHOW_TEXT,
-                {
-                  acceptNode: (n) => (shouldSkipFrogNode(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
-                }
-              );
-              let n;
-              while ((n = walker.nextNode())) {
-                frogOriginalTextMap.set(n, n.nodeValue);
-                const nextVal = transformFrogText(n.nodeValue);
-                if (n.nodeValue !== nextVal) n.nodeValue = nextVal;
-              }
-            }
-          });
-        });
-      } finally {
-        frogApplying = false;
-      }
-    });
+  function pauseFrogObserver() {
+    if (frogObserver) frogObserver.disconnect();
+  }
+
+  function resumeFrogObserver() {
+    if (!frogObserver || !document.body) return;
     frogObserver.observe(document.body, {
       subtree: true,
       childList: true,
       characterData: true
     });
+  }
+
+  function runFrogScanNow(rootNode) {
+    if (!document.body || frogApplying) return;
+    frogApplying = true;
+    pauseFrogObserver();
+    try {
+      const enabled = isFrogMode();
+      document.body.classList.toggle('mode-frog', enabled);
+      const root = (rootNode && rootNode.isConnected) ? rootNode : document.body;
+
+      if (root.nodeType === 3) {
+        processFrogTextNode(root, enabled);
+      } else if (root.nodeType === 1) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let n;
+        let visited = 0;
+        while ((n = walker.nextNode())) {
+          processFrogTextNode(n, enabled);
+          visited += 1;
+          if (visited > 4000) break;
+        }
+      }
+    } finally {
+      frogApplying = false;
+      if (isFrogMode()) resumeFrogObserver();
+    }
+  }
+
+  function flushFrogQueue() {
+    frogQueueTimer = null;
+    if (!document.body || frogApplying) return;
+    const roots = Array.from(frogPendingRoots);
+    frogPendingRoots.clear();
+
+    if (!roots.length || roots.includes(document.body)) {
+      runFrogScanNow(document.body);
+      return;
+    }
+
+    frogApplying = true;
+    pauseFrogObserver();
+    try {
+      const enabled = isFrogMode();
+      document.body.classList.toggle('mode-frog', enabled);
+      let visited = 0;
+      for (let i = 0; i < roots.length; i++) {
+        const r = roots[i];
+        if (!r || !r.isConnected) continue;
+        if (r.nodeType === 3) {
+          processFrogTextNode(r, enabled);
+          visited += 1;
+        } else if (r.nodeType === 1) {
+          const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
+          let n;
+          while ((n = walker.nextNode())) {
+            processFrogTextNode(n, enabled);
+            visited += 1;
+            if (visited > 4000) break;
+          }
+        }
+        if (visited > 4000) break;
+      }
+    } finally {
+      frogApplying = false;
+      if (isFrogMode()) resumeFrogObserver();
+    }
+  }
+
+  function scheduleFrogScan(rootNode) {
+    if (!isFrogMode() || !document.body) return;
+    frogPendingRoots.add(rootNode || document.body);
+    if (frogQueueTimer !== null) return;
+    frogQueueTimer = setTimeout(flushFrogQueue, 30);
+  }
+
+  function ensureFrogObserver() {
+    if (frogObserver || typeof MutationObserver === 'undefined' || !document.body) return;
+    frogObserver = new MutationObserver((mutations) => {
+      if (frogApplying || !isFrogMode()) return;
+      for (let i = 0; i < mutations.length; i++) {
+        const m = mutations[i];
+        if (m.type === 'characterData' && m.target) {
+          const prev = frogNodeMap.get(m.target);
+          if (prev && m.target.nodeValue === prev.transformed) continue;
+          frogPendingRoots.add(m.target);
+        } else if (m.addedNodes && m.addedNodes.length) {
+          for (let j = 0; j < m.addedNodes.length; j++) {
+            const added = m.addedNodes[j];
+            if (!added) continue;
+            if (added.nodeType === 3 || added.nodeType === 1) {
+              frogPendingRoots.add(added);
+            }
+          }
+        }
+      }
+      if (frogPendingRoots.size > 0 && frogQueueTimer === null) {
+        frogQueueTimer = setTimeout(flushFrogQueue, 30);
+      }
+    });
+    if (isFrogMode()) resumeFrogObserver();
   }
 
   function applyThemeMode(dark) {
@@ -185,10 +245,16 @@
   }
 
   function setFrogMode(enabled) {
+    const next = Boolean(enabled);
     try {
-      localStorage.setItem(FROG_STORAGE_KEY, enabled ? '1' : '0');
+      localStorage.setItem(FROG_STORAGE_KEY, next ? '1' : '0');
     } catch (_) {}
-    applyFrogModeToDom(Boolean(enabled));
+    frogPendingRoots.clear();
+    if (frogQueueTimer !== null) {
+      clearTimeout(frogQueueTimer);
+      frogQueueTimer = null;
+    }
+    runFrogScanNow(document.body);
     syncDisplaySwitcherButtons();
   }
 
@@ -197,15 +263,21 @@
     const frog = isFrogMode();
     const themeBtn = document.getElementById('libGlobalThemeBtn');
     const frogBtn = document.getElementById('libGlobalFrogBtn');
+
     if (themeBtn) {
-      themeBtn.textContent = dark ? '라이트 모드' : '다크 모드';
+      themeBtn.textContent = dark ? '☀️' : '🌙';
+      themeBtn.title = dark ? '라이트 모드' : '다크 모드';
+      themeBtn.setAttribute('aria-label', dark ? '라이트 모드' : '다크 모드');
       themeBtn.setAttribute('aria-pressed', String(dark));
       themeBtn.classList.toggle('is-active', dark);
     }
+
     if (frogBtn) {
-      frogBtn.textContent = frog ? '개굴개굴 OFF' : '개굴개굴 ON';
+      frogBtn.textContent = '🐸';
+      frogBtn.title = frog ? '개굴개굴 모드 끄기' : '개굴개굴 모드 켜기';
+      frogBtn.setAttribute('aria-label', frog ? '개굴개굴 모드 끄기' : '개굴개굴 모드 켜기');
       frogBtn.setAttribute('aria-pressed', String(frog));
-      frogBtn.classList.toggle('is-active', frog);
+      frogBtn.classList.toggle('is-frog-active', frog);
     }
   }
 
@@ -215,12 +287,14 @@
     style.id = 'libDisplaySwitcherStyle';
     style.textContent = [
       '#libDisplaySwitcher{position:fixed;top:12px;right:12px;z-index:10050;display:inline-flex;gap:6px;align-items:center;pointer-events:auto;}',
-      '#libDisplaySwitcher .nb-switch-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;padding:6px 10px;font-family:inherit;font-size:0.78rem;font-weight:900;border-radius:0;cursor:pointer;line-height:1.1;transition:transform 0.08s ease,box-shadow 0.08s ease;}',
+      '#libDisplaySwitcher .nb-switch-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;width:40px;height:36px;padding:0;font-family:inherit;font-size:1.05rem;font-weight:900;border-radius:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1;}',
       '#libDisplaySwitcher .nb-switch-btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #111111;}',
       '#libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;}',
+      '#libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44;color:#ffffff;border-color:#111111;}',
       'html.theme-dark body,body.theme-dark{background:#141414;color:#ffffff;}',
       'body.theme-dark #libDisplaySwitcher .nb-switch-btn{background:#1e1e1e;color:#ffffff;border-color:#ffe666;box-shadow:3px 3px 0 #ffe666;}',
-      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;border-color:#111111;}'
+      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666;color:#111111;border-color:#111111;}',
+      'body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44;color:#ffffff;border-color:#ffffff;}'
     ].join('');
     (document.head || document.documentElement).appendChild(style);
   }
@@ -228,39 +302,44 @@
   function ensureGlobalDisplayControls() {
     if (!document.body) return;
     injectDisplaySwitcherStyles();
+
     let host = document.getElementById('libDisplaySwitcher');
     if (!host) {
       host = document.createElement('div');
       host.id = 'libDisplaySwitcher';
       host.setAttribute('data-no-frog', '1');
+      document.body.appendChild(host);
+    }
+    host.style.display = 'inline-flex';
+    host.style.visibility = 'visible';
 
-      const themeBtn = document.createElement('button');
+    let themeBtn = document.getElementById('libGlobalThemeBtn');
+    if (!themeBtn) {
+      themeBtn = document.createElement('button');
       themeBtn.id = 'libGlobalThemeBtn';
       themeBtn.type = 'button';
       themeBtn.className = 'nb-switch-btn';
       themeBtn.setAttribute('data-no-frog', '1');
-      themeBtn.addEventListener('click', () => {
-        applyThemeMode(!isDarkMode());
-      });
+      themeBtn.addEventListener('click', () => applyThemeMode(!isDarkMode()));
+      host.appendChild(themeBtn);
+    }
 
-      const frogBtn = document.createElement('button');
+    let frogBtn = document.getElementById('libGlobalFrogBtn');
+    if (!frogBtn) {
+      frogBtn = document.createElement('button');
       frogBtn.id = 'libGlobalFrogBtn';
       frogBtn.type = 'button';
       frogBtn.className = 'nb-switch-btn';
       frogBtn.setAttribute('data-no-frog', '1');
-      frogBtn.addEventListener('click', () => {
-        setFrogMode(!isFrogMode());
-      });
-
-      host.appendChild(themeBtn);
+      frogBtn.addEventListener('click', () => setFrogMode(!isFrogMode()));
       host.appendChild(frogBtn);
-      document.body.appendChild(host);
     }
+
     syncDisplaySwitcherButtons();
     applyThemeMode(isDarkMode());
     ensureFrogObserver();
     if (isFrogMode()) {
-      applyFrogModeToDom(true);
+      scheduleFrogScan(document.body);
     }
   }
 
@@ -416,7 +495,7 @@
       ? `${s.name || s.userId} (${s.role || s.mode || '스터디원'})`
       : '로컬/게스트 세션';
     el.textContent = `${who} · 동기화: ${lastSyncLabel}`;
-    if (isFrogMode()) applyFrogModeToDom(true);
+    if (isFrogMode()) scheduleFrogScan(el);
   }
 
   function broadcastSync(kind = 'all') {
@@ -1394,13 +1473,13 @@
   function showLoadingNotice(message = '업로드 중입니다...') {
     const host = ensureToastHost();
     if (activeLoadingToast) {
-      activeLoadingToast.textContent = message;
+      activeLoadingToast.textContent = isFrogMode() ? transformFrogText(message) : message;
       return activeLoadingToast;
     }
     const el = document.createElement('div');
     el.id = 'libUploadLoadingToast';
     el.className = 'lib-toast loading';
-    el.textContent = message;
+    el.textContent = isFrogMode() ? transformFrogText(message) : message;
     host.appendChild(el);
     activeLoadingToast = el;
     return el;
