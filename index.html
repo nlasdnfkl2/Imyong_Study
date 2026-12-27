@@ -7,6 +7,24 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="common.css">
   <style>
+    body {
+      background-color: #ffe666;
+      background-image: radial-gradient(rgba(17, 17, 17, 0.22) 2px, transparent 2px);
+      background-size: 20px 20px;
+      color: #111111;
+    }
+
+    body.theme-dark {
+      background-color: #121212;
+      background-image: radial-gradient(rgba(255, 230, 102, 0.18) 1.5px, transparent 1.5px);
+      background-size: 20px 20px;
+      color: #f5f5f5;
+    }
+
+    .lib-grid-bg {
+      display: none;
+    }
+
     .login-page-wrap {
       min-height: 100vh;
       padding: 20px;
@@ -26,105 +44,169 @@
     }
 
     .brand-header {
-      background: var(--white);
-      border: var(--border-thick);
-      box-shadow: var(--shadow-md);
-      padding: 14px 18px;
+      background: #111111;
+      color: #ffe666;
+      border: 3.5px solid #111111;
+      box-shadow: 7px 7px 0 #111111;
+      padding: 16px 18px;
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       justify-content: space-between;
       gap: 8px;
       flex-wrap: wrap;
+    }
+
+    body.theme-dark .brand-header {
+      border-color: #ffe666;
+      box-shadow: 7px 7px 0 #ffe666;
     }
 
     .brand-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: var(--yellow);
-      color: var(--black);
-      border: 2px solid var(--black);
+      background: #ffe666;
+      color: #111111;
+      border: 2px solid #111111;
       padding: 2px 9px;
       font-size: 0.74rem;
       font-weight: 900;
     }
 
     .brand-title {
-      font-size: 1.18rem;
+      font-size: 1.22rem;
       font-weight: 900;
       letter-spacing: -0.02em;
-      margin-top: 6px;
+      margin-top: 8px;
+      color: #ffffff;
+    }
+
+    .brand-sub {
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: #ffe666;
     }
 
     .login-card {
-      background: var(--white);
-      border: var(--border-thick);
-      box-shadow: var(--shadow-lg);
-      padding: 22px 20px;
+      background: #ffffff;
+      color: #111111;
+      border: 3.5px solid #111111;
+      box-shadow: 8px 8px 0 #111111;
+      padding: 0 0 20px 0;
       display: flex;
       flex-direction: column;
       gap: 14px;
+      overflow: hidden;
+    }
+
+    body.theme-dark .login-card {
+      background: #1b1b1b;
+      color: #f5f5f5;
+      border-color: #ffe666;
+      box-shadow: 8px 8px 0 #ffe666;
     }
 
     .card-heading {
-      border-bottom: 2px solid var(--black);
-      padding-bottom: 8px;
+      background: #ffe666;
+      color: #111111;
+      border-bottom: 3px solid #111111;
+      padding: 12px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
     }
 
-    .card-heading h2 { font-size: 1.05rem; font-weight: 900; }
+    body.theme-dark .card-heading {
+      background: #ffe666;
+      color: #111111;
+      border-bottom-color: #111111;
+    }
+
+    .card-heading h2 {
+      font-size: 1.05rem;
+      font-weight: 900;
+      margin: 0;
+    }
 
     .sub-badge {
-      background: var(--yellow);
-      color: var(--black);
-      border: 2px solid var(--black);
-      padding: 2px 8px;
+      background: #111111;
+      color: #ffe666;
+      border: 2px solid #111111;
+      padding: 2px 9px;
       font-size: 0.72rem;
       font-weight: 900;
     }
 
-    .member-quick-box {
-      background: var(--bg-subtle);
-      border: 2px solid var(--black);
-      padding: 10px 12px;
+    .card-body {
+      padding: 0 20px;
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 14px;
+    }
+
+    .member-quick-box {
+      background-color: #fffdf0;
+      background-image: radial-gradient(rgba(17, 17, 17, 0.14) 1.2px, transparent 1.2px);
+      background-size: 14px 14px;
+      border: 2.5px solid #111111;
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    body.theme-dark .member-quick-box {
+      background-color: #242424;
+      background-image: radial-gradient(rgba(255, 230, 102, 0.16) 1.2px, transparent 1.2px);
+      border-color: #ffe666;
     }
 
     .member-quick-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px;
+      gap: 7px;
     }
 
     .member-chip-btn {
-      background: var(--white);
-      color: var(--black);
-      border: 2px solid var(--black);
-      box-shadow: 2px 2px 0 var(--black);
-      padding: 7px 10px;
+      background: #ffffff;
+      color: #111111;
+      border: 2.5px solid #111111;
+      box-shadow: 3px 3px 0 #111111;
+      padding: 8px 10px;
       font-family: inherit;
-      font-size: 0.8rem;
+      font-size: 0.84rem;
       font-weight: 900;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: transform 0.1s ease, background-color 0.1s ease;
+      transition: transform 0.08s ease, background-color 0.08s ease;
     }
 
     .member-chip-btn:hover {
-      background: var(--yellow-soft);
+      background: #ffe666;
       transform: translate(-1px, -1px);
+      box-shadow: 4px 4px 0 #111111;
     }
 
     .member-chip-btn.is-selected {
-      background: var(--black);
-      color: var(--yellow);
+      background: #111111;
+      color: #ffe666;
+      box-shadow: 2px 2px 0 #ffe666;
+    }
+
+    body.theme-dark .member-chip-btn {
+      background: #161616;
+      color: #ffffff;
+      border-color: #ffe666;
+      box-shadow: 3px 3px 0 rgba(255, 230, 102, 0.4);
+    }
+
+    body.theme-dark .member-chip-btn.is-selected {
+      background: #ffe666;
+      color: #111111;
+      border-color: #111111;
     }
 
     @media (max-width: 440px) {
@@ -132,25 +214,84 @@
     }
 
     .field { display: flex; flex-direction: column; gap: 5px; }
-    .field label { font-size: 0.8rem; font-weight: 900; }
+    .field label { font-size: 0.82rem; font-weight: 900; }
+
+    .field input {
+      border: 2.5px solid #111111;
+      background: #ffffff;
+      color: #111111;
+      padding: 9px 11px;
+      font-weight: 700;
+      box-shadow: 3px 3px 0 #111111;
+    }
+
+    .field input:focus {
+      outline: none;
+      background: #fffbe0;
+    }
+
+    #personalLoginBtn {
+      background: #111111;
+      color: #ffe666;
+      border: 2.5px solid #111111;
+      box-shadow: 4px 4px 0 #ffe666, 4px 4px 0 2px #111111;
+      padding: 11px 14px;
+      font-size: 0.92rem;
+      font-weight: 900;
+      margin-top: 4px;
+    }
+
+    #personalLoginBtn:hover {
+      background: #ffe666;
+      color: #111111;
+      box-shadow: 4px 4px 0 #111111;
+    }
+
+    .alt-route-btn {
+      width: 100%;
+      justify-content: center;
+      background: #ffe666;
+      color: #111111;
+      border: 2.5px solid #111111;
+      box-shadow: 3px 3px 0 #111111;
+      font-weight: 900;
+      padding: 9px 12px;
+    }
+
+    .alt-route-btn:hover {
+      background: #111111;
+      color: #ffe666;
+    }
 
     .feedback-box {
       display: none;
-      border: 2px solid var(--black);
+      border: 2.5px solid #111111;
       padding: 9px 12px;
       font-size: 0.8rem;
       font-weight: 800;
       line-height: 1.4;
+      box-shadow: 3px 3px 0 #111111;
     }
     .feedback-box.is-show { display: block; }
-    .feedback-box.is-error { background: var(--red-soft); color: #8a0000; border-color: var(--red); }
-    .feedback-box.is-ok { background: var(--yellow-soft); color: var(--black); }
+    .feedback-box.is-error { background: #ffe3e3; color: #8a0000; border-color: #e03131; box-shadow: 3px 3px 0 #e03131; }
+    .feedback-box.is-ok { background: #ffe666; color: #111111; }
 
     .mini-footer {
       text-align: center;
       font-size: 0.76rem;
-      font-weight: 800;
-      color: #333333;
+      font-weight: 900;
+      color: #111111;
+      background: #ffffff;
+      border: 2.5px solid #111111;
+      box-shadow: 4px 4px 0 #111111;
+      padding: 7px 10px;
+    }
+
+    body.theme-dark .mini-footer {
+      background: #1b1b1b;
+      color: #ffe666;
+      border-color: #ffe666;
+      box-shadow: 4px 4px 0 #ffe666;
     }
   </style>
 </head>
@@ -167,7 +308,7 @@
           </span>
           <h1 class="brand-title">임용 2차 대비 스터디 // Imyong_Study</h1>
         </div>
-        <span style="font-size:0.74rem; font-weight:800; color:#333333;">피드·파일·피드백·타이머</span>
+        <span class="brand-sub">피드·파일·피드백·타이머</span>
       </header>
 
       <section class="login-card" aria-label="스터디 계정 로그인">
@@ -176,32 +317,34 @@
           <span class="sub-badge">개인 계정</span>
         </div>
 
-        <div class="member-quick-box">
-          <span style="font-size:0.75rem; font-weight:900;">스터디원 이름 선택</span>
-          <div class="member-quick-grid" id="memberQuickGrid">
-            <button type="button" class="member-chip-btn" data-member="양승민" onclick="selectMemberName('양승민')">양승민</button>
-            <button type="button" class="member-chip-btn" data-member="박은정" onclick="selectMemberName('박은정')">박은정</button>
-            <button type="button" class="member-chip-btn" data-member="이인혜" onclick="selectMemberName('이인혜')">이인혜</button>
-            <button type="button" class="member-chip-btn" data-member="문태양" onclick="selectMemberName('문태양')">문태양</button>
+        <div class="card-body">
+          <div class="member-quick-box">
+            <span style="font-size:0.75rem; font-weight:900;">스터디원 이름 선택</span>
+            <div class="member-quick-grid" id="memberQuickGrid">
+              <button type="button" class="member-chip-btn" data-member="양승민" onclick="selectMemberName('양승민')">양승민</button>
+              <button type="button" class="member-chip-btn" data-member="박은정" onclick="selectMemberName('박은정')">박은정</button>
+              <button type="button" class="member-chip-btn" data-member="이인혜" onclick="selectMemberName('이인혜')">이인혜</button>
+              <button type="button" class="member-chip-btn" data-member="문태양" onclick="selectMemberName('문태양')">문태양</button>
+            </div>
           </div>
-        </div>
 
-        <div class="feedback-box" id="mainFeedback"></div>
+          <div class="feedback-box" id="mainFeedback"></div>
 
-        <form id="personalLoginForm" onsubmit="handlePersonalLogin(event)" style="display:flex; flex-direction:column; gap:11px;">
-          <div class="field">
-            <label for="personalUserId">이름 또는 아이디</label>
-            <input type="text" id="personalUserId" autocomplete="username" placeholder="이름 또는 아이디 입력" oninput="syncMemberChipActive(this.value)" required>
+          <form id="personalLoginForm" onsubmit="handlePersonalLogin(event)" style="display:flex; flex-direction:column; gap:11px;">
+            <div class="field">
+              <label for="personalUserId">이름 또는 아이디</label>
+              <input type="text" id="personalUserId" autocomplete="username" placeholder="이름 또는 아이디 입력" oninput="syncMemberChipActive(this.value)" required>
+            </div>
+            <div class="field">
+              <label for="personalPassword">비밀번호</label>
+              <input type="password" id="personalPassword" autocomplete="current-password" placeholder="비밀번호 입력" required>
+            </div>
+            <button type="submit" class="btn primary" id="personalLoginBtn">로그인하고 스터디 열기</button>
+          </form>
+
+          <div style="border-top: 2px dashed #111111; padding-top: 11px; display: flex; flex-direction: column; gap: 6px;">
+            <button type="button" class="btn alt-route-btn" onclick="window.location.href=INTERVIEW_LOGIN_PAGE">임용 면접 로그인창 바로가기</button>
           </div>
-          <div class="field">
-            <label for="personalPassword">비밀번호</label>
-            <input type="password" id="personalPassword" autocomplete="current-password" placeholder="비밀번호 입력" required>
-          </div>
-          <button type="submit" class="btn primary" id="personalLoginBtn">로그인하고 스터디 열기</button>
-        </form>
-
-        <div style="border-top: 2px dashed var(--black); padding-top: 11px; display: flex; flex-direction: column; gap: 6px;">
-          <button type="button" class="btn" style="width:100%; justify-content:center;" onclick="window.location.href=INTERVIEW_LOGIN_PAGE">임용 면접 로그인창 바로가기</button>
         </div>
       </section>
 
