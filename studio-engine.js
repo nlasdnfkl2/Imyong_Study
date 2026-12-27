@@ -16,8 +16,8 @@ window.InterviewApp = window.InterviewApp || {};
   var PALETTE = {
     paper: "#ffffff",
     ink: "#111111",
-    yellow: "#ffd43b",
-    warn: "#ffd43b",
+    yellow: "#ffe666",
+    warn: "#ffe666",
     danger: "#e03131",
     chalkBg: "#14291f"
   };
@@ -37,6 +37,41 @@ window.InterviewApp = window.InterviewApp || {};
 
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
+  }
+
+  function injectNeoBrutalistStudioStyles() {
+    if (document.getElementById("nbStudioThemeStyle")) return;
+    var style = document.createElement("style");
+    style.id = "nbStudioThemeStyle";
+    style.textContent = [
+      "#stage-overlay,#teaching-stage-root{position:relative;z-index:2;}",
+      "#stage-overlay .nb-panel,#stage-overlay .iv-waiting-panel,#stage-overlay .report-modal,#teaching-stage-root .chalkboard-shell{background:#ffffff;color:#111111;border:3.5px solid #111111;box-shadow:7px 7px 0 #111111;border-radius:0;background-image:radial-gradient(rgba(17,17,17,0.14) 1.5px,transparent 1.5px);background-size:18px 18px;}",
+      "#stage-overlay .iv-elec-shell,#stage-overlay .iv-top-strip{background:#ffffff;color:#111111;border:3px solid #111111;box-shadow:5px 5px 0 #111111;border-radius:0;padding:10px 12px;}",
+      "#stage-overlay .iv-seg-group,#stage-overlay .camera-presets,#stage-overlay .iv-top-actions,#stage-overlay .iv-action-row,#stage-overlay .iv-dock-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}",
+      "#stage-overlay .iv-seg-btn,#stage-overlay .iv-next-btn,#stage-overlay .btn,#teaching-stage-root .chalk-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;border-radius:0;padding:7px 12px;font-weight:900;cursor:pointer;line-height:1.15;}",
+      "#stage-overlay .iv-seg-btn.is-active,#stage-overlay .btn-primary,#teaching-stage-root .chalk-btn.active{background:#ffe666;color:#111111;}",
+      "#stage-overlay .btn-danger,#teaching-stage-root .chalk-btn.is-danger{background:#e03131;color:#ffffff;}",
+      "#stage-overlay .iv-digits,#hud-timer,#hud-stage-pill{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:900;border-radius:0;}",
+      "#hud-timer,#hud-stage-pill{background:#ffe666;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;padding:4px 10px;}",
+      "#stage-overlay .iv-digits-lg{font-size:3.6rem;padding:8px 14px;background:#111111;color:#ffe666;border:3px solid #111111;text-align:center;}",
+      "#stage-overlay .iv-dual-clocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px;}",
+      "#stage-overlay .iv-clock-block{background:#111111;color:#ffffff;border:2.5px solid #111111;padding:8px 12px;}",
+      "#stage-overlay .iv-clock-block-label{font-size:0.75rem;font-weight:900;color:#ffe666;}",
+      "#stage-overlay .iv-clock-main,#stage-overlay .iv-clock-lap{font-size:2rem;color:#ffffff;}",
+      "#stage-overlay .iv-lap-mini{margin-top:12px;background:#ffffff;border:2.5px solid #111111;padding:8px 10px;}",
+      "#stage-overlay .iv-lap-mini-row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1.5px solid rgba(17,17,17,0.16);font-weight:800;}",
+      "#stage-overlay .iv-lap-table{width:100%;border-collapse:collapse;background:#ffffff;border:2.5px solid #111111;}",
+      "#stage-overlay .iv-lap-table th,#stage-overlay .iv-lap-table td{border:2px solid #111111;padding:8px 10px;text-align:left;font-weight:800;}",
+      "#stage-overlay .iv-lap-table thead th{background:#ffe666;color:#111111;}",
+      "#teaching-stage-root .chalkboard-toolbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:10px;background:#ffe666;border-bottom:3px solid #111111;}",
+      "#teaching-stage-root .chalk-tool-group{display:flex;gap:6px;flex-wrap:wrap;}",
+      "#teaching-stage-root .chalkboard-stage{background:#14291f;border-top:0;}",
+      ".is-warn{background:#ffe666 !important;color:#111111 !important;}",
+      ".is-over{background:#e03131 !important;color:#ffffff !important;}",
+      "body.theme-dark #stage-overlay .nb-panel,body.theme-dark #stage-overlay .iv-waiting-panel,body.theme-dark #stage-overlay .report-modal,body.theme-dark #teaching-stage-root .chalkboard-shell{background:#161616;color:#ffffff;border-color:#ffe666;box-shadow:7px 7px 0 #ffe666;background-image:radial-gradient(rgba(255,230,102,0.18) 1.5px,transparent 1.5px);background-size:18px 18px;}",
+      "body.theme-dark #stage-overlay .iv-elec-shell,body.theme-dark #stage-overlay .iv-top-strip,body.theme-dark #stage-overlay .iv-lap-mini,body.theme-dark #stage-overlay .iv-lap-table{background:#1d1d1d;color:#ffffff;border-color:#ffe666;box-shadow:5px 5px 0 #ffe666;}"
+    ].join("\n");
+    (document.head || document.documentElement).appendChild(style);
   }
 
   /* ------------------------------------------------------------------------
@@ -97,6 +132,28 @@ window.InterviewApp = window.InterviewApp || {};
   /* ------------------------------------------------------------------------
      2. SceneCore (3D 공간 & 시선 맞춤)
      ------------------------------------------------------------------------ */
+  function makeDotFloorTex(baseHex, dotHex) {
+    var c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 256;
+    var ctx = c.getContext("2d");
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = dotHex;
+    for (var y = 12; y < 256; y += 24) {
+      for (var x = 12; x < 256; x += 24) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    var tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(6, 6);
+    return tex;
+  }
+
   function makeSignTex(title, sub, bg, fg, w, h) {
     var c = document.createElement("canvas");
     c.width = w || 512;
@@ -104,11 +161,19 @@ window.InterviewApp = window.InterviewApp || {};
     var ctx = c.getContext("2d");
     ctx.fillStyle = bg || PALETTE.ink;
     ctx.fillRect(0, 0, c.width, c.height);
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 12;
+    ctx.fillStyle = "rgba(255,230,102,0.16)";
+    for (var y = 14; y < c.height; y += 22) {
+      for (var x = 14; x < c.width; x += 22) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.strokeStyle = PALETTE.yellow;
+    ctx.lineWidth = 10;
     ctx.strokeRect(6, 6, c.width - 12, c.height - 12);
-    ctx.strokeStyle = PALETTE.paper;
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 4;
     ctx.strokeRect(16, 16, c.width - 32, c.height - 32);
     ctx.fillStyle = fg || PALETTE.paper;
     ctx.textAlign = "center";
@@ -139,21 +204,33 @@ window.InterviewApp = window.InterviewApp || {};
     ctx.save();
     ctx.translate(210, 0);
 
-    // 네오브루탈리즘 컷아웃 백보드 + 하드 섀도
-    ctx.fillStyle = PALETTE.ink;
+    // 네오브루탈리즘 컷아웃 백보드 + 노랑/검정 하드 섀도
+    ctx.fillStyle = PALETTE.yellow;
     ctx.fillRect(-156, 40, 326, 476);
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(-156, 40, 326, 476);
+
     ctx.fillStyle = PALETTE.paper;
     ctx.fillRect(-166, 30, 326, 476);
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 6;
     ctx.strokeRect(-166, 30, 326, 476);
 
-    // 배경 그리드 톤 (절제된 명암)
+    // 배경 도트 톤
     var bgGrad = ctx.createLinearGradient(0, 36, 0, 440);
-    bgGrad.addColorStop(0, "#f4f3ef");
-    bgGrad.addColorStop(1, "#e5e2d9");
+    bgGrad.addColorStop(0, "#fffdf0");
+    bgGrad.addColorStop(1, "#f3ecd0");
     ctx.fillStyle = bgGrad;
     ctx.fillRect(-156, 40, 306, 396);
+    ctx.fillStyle = "rgba(17,17,17,0.14)";
+    for (var dy = 52; dy < 432; dy += 20) {
+      for (var dx = -144; dx < 144; dx += 20) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
     // 자켓/어깨 실루엣
     var coatGrad = ctx.createLinearGradient(-145, 200, 145, 445);
@@ -184,7 +261,7 @@ window.InterviewApp = window.InterviewApp || {};
     ctx.closePath();
     ctx.fill();
 
-    // 라펠 (좌/우 입체)
+    // 라펠
     ctx.fillStyle = spec.coat || "#181a1f";
     ctx.beginPath();
     ctx.moveTo(-64, 205);
@@ -204,7 +281,7 @@ window.InterviewApp = window.InterviewApp || {};
     ctx.fill();
     ctx.stroke();
 
-    // 넥타이 (매듭 + 대검)
+    // 넥타이
     ctx.fillStyle = spec.tie || PALETTE.yellow;
     ctx.beginPath();
     ctx.moveTo(-14, 228);
@@ -228,7 +305,7 @@ window.InterviewApp = window.InterviewApp || {};
     ctx.stroke();
 
     // 포켓스퀘어
-    ctx.fillStyle = PALETTE.paper;
+    ctx.fillStyle = PALETTE.yellow;
     ctx.beginPath();
     ctx.moveTo(-114, 304);
     ctx.lineTo(-76, 304);
@@ -257,7 +334,7 @@ window.InterviewApp = window.InterviewApp || {};
       ctx.stroke();
     });
 
-    // 얼굴 (광대/턱선 음영)
+    // 얼굴
     ctx.fillStyle = skinGrad;
     ctx.beginPath();
     ctx.moveTo(-64, 76);
@@ -271,7 +348,7 @@ window.InterviewApp = window.InterviewApp || {};
     ctx.lineWidth = 4.5;
     ctx.stroke();
 
-    // 눈썹 (단정한 평가위원 인상)
+    // 눈썹
     ctx.strokeStyle = spec.hair || "#181816";
     ctx.lineWidth = 6.5;
     ctx.lineCap = "round";
@@ -282,7 +359,7 @@ window.InterviewApp = window.InterviewApp || {};
     ctx.quadraticCurveTo(26, 95, 48, 102);
     ctx.stroke();
 
-    // 눈 & 시선 맞춤 동공
+    // 눈 & 동공
     var ox = clamp(gx * 5, -4, 4);
     var oy = clamp(gy * 3, -2, 2);
     [-28, 28].forEach(function (ex) {
@@ -305,7 +382,6 @@ window.InterviewApp = window.InterviewApp || {};
       ctx.fill();
     });
 
-    // 안경테 (위원 1, 3에 절제된 프레임)
     if (spec.glasses) {
       ctx.strokeStyle = PALETTE.ink;
       ctx.lineWidth = 3.2;
@@ -317,7 +393,6 @@ window.InterviewApp = window.InterviewApp || {};
       ctx.stroke();
     }
 
-    // 코 음영
     ctx.strokeStyle = "rgba(17,17,17,0.45)";
     ctx.lineWidth = 2.8;
     ctx.beginPath();
@@ -326,7 +401,6 @@ window.InterviewApp = window.InterviewApp || {};
     ctx.lineTo(6, 146);
     ctx.stroke();
 
-    // 입가 (차분한 경청 표정)
     ctx.strokeStyle = "#5c342b";
     ctx.lineWidth = 3.4;
     ctx.beginPath();
@@ -348,7 +422,7 @@ window.InterviewApp = window.InterviewApp || {};
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // 하단 명찰 플레이트 (노랑/검정 네오브루탈리즘)
+    // 하단 명찰
     ctx.fillStyle = PALETTE.yellow;
     ctx.fillRect(-132, 446, 264, 48);
     ctx.strokeStyle = PALETTE.ink;
@@ -391,10 +465,11 @@ window.InterviewApp = window.InterviewApp || {};
     init: function (canvas, opts) {
       opts = opts || {};
       this.mode = opts.mode || "interview";
+      injectNeoBrutalistStudioStyles();
       if (!window.THREE || !canvas) return false;
 
       this.scene = new THREE.Scene();
-      this.scene.background = new THREE.Color(0xf4f1ea);
+      this.scene.background = new THREE.Color(0xfff8dc);
 
       var w = canvas.clientWidth || window.innerWidth;
       var h = canvas.clientHeight || window.innerHeight;
@@ -410,9 +485,9 @@ window.InterviewApp = window.InterviewApp || {};
       this.targetCamPos = this.camera.position.clone();
       this.targetLookAt = this.currentLookAt.clone();
 
-      this.ambient = new THREE.AmbientLight(0xffffff, 0.72);
+      this.ambient = new THREE.AmbientLight(0xffffff, 0.76);
       this.scene.add(this.ambient);
-      this.dir = new THREE.DirectionalLight(0xfffdf8, 0.62);
+      this.dir = new THREE.DirectionalLight(0xfffdf8, 0.65);
       this.dir.position.set(4, 8, 5);
       this.scene.add(this.dir);
 
@@ -439,15 +514,16 @@ window.InterviewApp = window.InterviewApp || {};
 
     setDarkMode: function (dark) {
       if (!this.scene) return;
-      this.scene.background = new THREE.Color(dark ? 0x121316 : 0xf4f1ea);
-      if (this.ambient) this.ambient.intensity = dark ? 0.54 : 0.72;
+      this.scene.background = new THREE.Color(dark ? 0x141414 : 0xfff8dc);
+      if (this.ambient) this.ambient.intensity = dark ? 0.56 : 0.76;
     },
 
     buildConception: function () {
       var g = new THREE.Group();
       this.groups.conception = g;
       this.scene.add(g);
-      var floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ color: 0xe4dfd3 }));
+      var floorTex = makeDotFloorTex("#fffdf5", "#111111");
+      var floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ map: floorTex }));
       floor.rotation.x = -Math.PI / 2;
       g.add(floor);
       var desk = makeCutout(2.4, 0.85, makeSignTex("구상실", "타이머 / 스톱워치 · 랩 기록", PALETTE.ink, PALETTE.yellow, 640, 220));
@@ -459,7 +535,8 @@ window.InterviewApp = window.InterviewApp || {};
       var g = new THREE.Group();
       this.groups.interview = g;
       this.scene.add(g);
-      var floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ color: 0xdad3c4 }));
+      var floorTex = makeDotFloorTex("#fff5cc", "#111111");
+      var floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: floorTex }));
       floor.rotation.x = -Math.PI / 2;
       g.add(floor);
 
@@ -473,13 +550,13 @@ window.InterviewApp = window.InterviewApp || {};
       g.add(board);
       this.updateInterviewBoard({ main: "10:00", lap: "00:00", label: "LAP 1", warn: false, over: false });
 
-      var table = makeCutout(4.8, 0.72, makeSignTex("평가위원석", "시선 맞춤 · 답변 경청", PALETTE.ink, PALETTE.paper, 900, 160));
+      var table = makeCutout(4.8, 0.72, makeSignTex("평가위원석", "시선 맞춤 · 답변 경청", PALETTE.ink, PALETTE.yellow, 900, 160));
       table.position.set(0, 0.36, -1.35);
       g.add(table);
 
       var specs = [
-        { key: "left", x: -1.55, label: "위원 1 · 좌측", coat: "#1e2430", coatLight: "#333c4f", tie: "#111111", hair: "#161616", glasses: true },
-        { key: "center", x: 0, label: "위원 2 · 정면", coat: "#141413", coatLight: "#2a2a28", tie: "#ffd43b", hair: "#111111", glasses: false },
+        { key: "left", x: -1.55, label: "위원 1 · 좌측", coat: "#1e2430", coatLight: "#333c4f", tie: "#ffe666", hair: "#161616", glasses: true },
+        { key: "center", x: 0, label: "위원 2 · 정면", coat: "#141413", coatLight: "#2a2a28", tie: "#ffe666", hair: "#111111", glasses: false },
         { key: "right", x: 1.55, label: "위원 3 · 우측", coat: "#262320", coatLight: "#3e3934", tie: "#e03131", hair: "#24211e", glasses: true }
       ];
       var self = this;
@@ -536,7 +613,7 @@ window.InterviewApp = window.InterviewApp || {};
       var h = this.boardCanvas.height;
       ctx.fillStyle = PALETTE.ink;
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = PALETTE.paper;
+      ctx.strokeStyle = PALETTE.yellow;
       ctx.lineWidth = 10;
       ctx.strokeRect(6, 6, w - 12, h - 12);
       ctx.fillStyle = st.over ? PALETTE.danger : PALETTE.yellow;
@@ -557,7 +634,8 @@ window.InterviewApp = window.InterviewApp || {};
       var g = new THREE.Group();
       this.groups.teaching = g;
       this.scene.add(g);
-      var floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 16), new THREE.MeshStandardMaterial({ color: 0xe7e2d6 }));
+      var floorTex = makeDotFloorTex("#fffdf5", "#111111");
+      var floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 16), new THREE.MeshStandardMaterial({ map: floorTex }));
       floor.rotation.x = -Math.PI / 2;
       g.add(floor);
       var c = document.createElement("canvas");
@@ -647,7 +725,6 @@ window.InterviewApp = window.InterviewApp || {};
           var active = self.focusTarget === "all" || self.focusTarget === ev.key;
           var scale = active ? 1.04 : 0.96;
           ev.mesh.scale.lerp(new THREE.Vector3(scale, scale, 1), Math.min(1, dt * 5));
-          // 절제된 경청 모션: 미세한 끄덕임과 호흡
           ev.mesh.position.y = 0.2 + Math.sin(t * 1.4 + ev.phase) * (active ? 0.012 : 0.005);
           ev.mesh.rotation.x = Math.sin(t * 1.1 + ev.phase) * (active ? 0.032 : 0.01);
         });
@@ -675,6 +752,7 @@ window.InterviewApp = window.InterviewApp || {};
     handle: null,
 
     init: function () {
+      injectNeoBrutalistStudioStyles();
       var canvas = document.getElementById("three-canvas");
       if (canvas) SceneCore.init(canvas, { mode: "interview" });
       this.bindHeader();
@@ -686,6 +764,7 @@ window.InterviewApp = window.InterviewApp || {};
       var self = this;
       var soundBtn = document.getElementById("btn-toggle-sound");
       if (soundBtn) {
+        soundBtn.setAttribute("data-no-frog", "1");
         soundBtn.textContent = SoundFX.enabled ? "음향 ON" : "음향 OFF";
         soundBtn.addEventListener("click", function () {
           SoundFX.enabled = !SoundFX.enabled;
@@ -694,6 +773,7 @@ window.InterviewApp = window.InterviewApp || {};
       }
       var themeBtn = document.getElementById("btn-toggle-theme");
       if (themeBtn) {
+        themeBtn.setAttribute("data-no-frog", "1");
         themeBtn.addEventListener("click", function () {
           SceneCore.setDarkMode(document.body.classList.toggle("theme-dark"));
         });
@@ -818,6 +898,7 @@ window.InterviewApp = window.InterviewApp || {};
 
       var hud = document.getElementById("hud-timer");
       if (hud) {
+        hud.setAttribute("data-no-frog", "1");
         hud.textContent = (this.clockMode === "stopwatch" ? "SW " : "TMR ") + txt;
         hud.classList.toggle("is-warn", isWarn);
         hud.classList.toggle("is-over", isOver);
@@ -825,13 +906,17 @@ window.InterviewApp = window.InterviewApp || {};
 
       var mainEl = document.getElementById("iv-clock-main");
       if (mainEl) {
+        mainEl.setAttribute("data-no-frog", "1");
         mainEl.textContent = txt;
         mainEl.classList.toggle("is-warn", isWarn);
         mainEl.classList.toggle("is-over", isOver);
       }
 
       var lapEl = document.getElementById("iv-clock-lap");
-      if (lapEl) lapEl.textContent = lapTxt;
+      if (lapEl) {
+        lapEl.setAttribute("data-no-frog", "1");
+        lapEl.textContent = lapTxt;
+      }
 
       if (this.stage === "interview") {
         SceneCore.updateInterviewBoard({
@@ -858,7 +943,7 @@ window.InterviewApp = window.InterviewApp || {};
           '    <button type="button" class="iv-seg-btn ' + (this.clockMode === "timer" ? "is-active" : "") + '" data-mode="timer">타이머 10:00</button>',
           '    <button type="button" class="iv-seg-btn ' + (this.clockMode === "stopwatch" ? "is-active" : "") + '" data-mode="stopwatch">스톱워치</button>',
           '  </div>',
-          '  <div class="iv-elec-shell"><div id="iv-clock-main" class="iv-digits iv-digits-lg">' + this.clockText(Math.floor(this.elapsedMs / 1000), CONCEPTION_SEC) + '</div></div>',
+          '  <div class="iv-elec-shell"><div id="iv-clock-main" class="iv-digits iv-digits-lg" data-no-frog="1">' + this.clockText(Math.floor(this.elapsedMs / 1000), CONCEPTION_SEC) + '</div></div>',
           '  <div class="iv-action-row">',
           '    <button type="button" class="btn btn-primary" id="btn-toggle">' + (this.running ? "정지" : "시작/재개") + '</button>',
           '    <button type="button" class="btn" id="btn-lap">랩 기록</button>',
@@ -902,8 +987,8 @@ window.InterviewApp = window.InterviewApp || {};
           '  </div>',
           '  <div class="iv-elec-shell iv-elec-interview">',
           '    <div class="iv-dual-clocks">',
-          '      <div class="iv-clock-block"><div class="iv-clock-block-label">전체</div><div id="iv-clock-main" class="iv-digits iv-clock-main">10:00</div></div>',
-          '      <div class="iv-clock-block"><div class="iv-clock-block-label">현재 랩 (L)</div><div id="iv-clock-lap" class="iv-digits iv-clock-lap">00:00</div></div>',
+          '      <div class="iv-clock-block"><div class="iv-clock-block-label">전체</div><div id="iv-clock-main" class="iv-digits iv-clock-main" data-no-frog="1">10:00</div></div>',
+          '      <div class="iv-clock-block"><div class="iv-clock-block-label">현재 랩 (L)</div><div id="iv-clock-lap" class="iv-digits iv-clock-lap" data-no-frog="1">00:00</div></div>',
           '    </div>',
           '    <div class="iv-dock-actions">',
           '      <button type="button" class="btn btn-sm" id="btn-toggle">' + (this.running ? "정지" : "시작/재개") + '</button>',
@@ -1072,6 +1157,7 @@ window.InterviewApp = window.InterviewApp || {};
     running: false,
     handle: null,
     init: function () {
+      injectNeoBrutalistStudioStyles();
       var canvas = document.getElementById("three-canvas");
       if (canvas) SceneCore.init(canvas, { mode: "teaching" });
       this.render();
@@ -1091,6 +1177,7 @@ window.InterviewApp = window.InterviewApp || {};
     updateTimer: function () {
       var el = document.getElementById("hud-timer");
       if (!el) return;
+      el.setAttribute("data-no-frog", "1");
       el.textContent = "TMR " + fmt(this.seconds);
       el.classList.toggle("is-warn", this.seconds > 0 && this.seconds <= 60);
       el.classList.toggle("is-over", this.seconds === 0);
