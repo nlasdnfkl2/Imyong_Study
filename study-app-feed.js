@@ -3,7 +3,7 @@
    - 공용 중첩 안전 블러 로딩 오버레이 폴백 (core / feed / questions-media 공유)
    - 피드 및 피드 모아보기 렌더링, 게시물 작성/인라인 수정/삭제
    - 1:N 연결 일정 기준 자동 회차·반복 발생일 실시간 반영 (linkedQuestionIds 포함)
-   - 다중 파일 스테이징, 멤버 구분 5칸, 네이버 마이박스 업로드/이름변경/삭제/미리보기
+   - 다중 파일 스테이징, 멤버 구분 6칸(멤버 5명+공통), 네이버 마이박스 업로드/이름변경/삭제/미리보기
    - 뷰별 고유 ID·데이터 속성 분리 (인라인 수정 / 댓글 / @멘션 / OCR 연동)
    - 작성자별 개인 메모 및 개인별 임시 메모 + InterviewApp 랩 기록 연동
    ========================================================================== */
@@ -353,7 +353,7 @@ window.renderPostScheduleBadgesHtml = renderPostScheduleBadgesHtml;
 window.readStudioLapHistory = readStudioLapHistory;
 
 /* ==========================================================================
-   파일 스테이징 & 멤버 구분 5칸 & 즉석 녹음 연결
+   파일 스테이징 & 멤버 구분 6칸(멤버 5명+공통) & 즉석 녹음 연결
    ========================================================================== */
 
 function triggerPostFilePicker() {
@@ -1107,7 +1107,7 @@ window.triggerAppendPostFiles = triggerAppendPostFiles;
 
 function formatMentionTextHtml(rawText) {
   const escaped = escapeHtml(rawText || '');
-  return escaped.replace(/@(양승민|박은정|이인혜|문태양)/g, '<span class="mention-tag">@$1</span>');
+  return escaped.replace(/@(양승민|박은정|이인혜|문태양|이윤주)/g, '<span class="mention-tag">@$1</span>');
 }
 
 function onCommentInputMention(inputEl, postId) {
@@ -1289,7 +1289,7 @@ function buildStandardPostCardHtml(post, options = {}) {
 
   const memberFourBoxFallbackHtml = category === '질문' ? `
     <div class="q-members-wrap">
-      <div class="q-members-header"><span>스터디원 4인 답변</span></div>
+      <div class="q-members-header"><span>스터디원 5인 답변</span></div>
       <div class="q-members-grid">
         ${STUDY_MEMBERS.map(member => {
           const editorId = typeof window.getQuestionEditorId === 'function'
