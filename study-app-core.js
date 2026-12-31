@@ -14,8 +14,8 @@
 - 네오브루탈리즘 스타일 통일 (노랑 #ffe666 + 검정 #111111 + 흰색 #ffffff/#fffdf8 / 경고·삭제·오류만 빨강 #ff5252/#ffe5e5)
    ========================================================================== */
 
-const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양'];
-const MEMBER_SLOTS = ['양승민', '박은정', '이인혜', '문태양', '공통'];
+const STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '문태양', '이윤주'];
+const MEMBER_SLOTS = ['양승민', '박은정', '이인혜', '문태양', '이윤주', '공통'];
 const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
 
 const AppState = {
@@ -45,6 +45,7 @@ const AppState = {
     '박은정': [],
     '이인혜': [],
     '문태양': [],
+    '이윤주': [],
     '공통': []
   },
   commentStagedFiles: {}, // postId -> File[]
@@ -119,6 +120,24 @@ function ensureSharedLoadingOverlayDom() {
         -webkit-backdrop-filter: blur(2px);
         cursor: wait;
       }
+
+      body.theme-dark #qSaveLoadingOverlay {
+        background: rgba(10, 12, 16, 0.72);
+      }
+      body.theme-dark #qSaveLoadingOverlay .q-saving-card,
+      body.theme-dark .inline-linker-panel,
+      body.theme-dark #floatingMiniTimerWidget {
+        background: #1f242c !important;
+        color: #f3f4f6 !important;
+        border-color: #ffe666 !important;
+      }
+      body.theme-dark .inline-linker-panel label,
+      body.theme-dark .inline-linker-panel button {
+        background: #161a20 !important;
+        color: #f3f4f6 !important;
+        border-color: #6b7280 !important;
+      }
+
       #qSaveLoadingOverlay.is-active {
         display: flex;
       }
@@ -778,8 +797,11 @@ async function verifySessionInBackground(cachedSession) {
       hub.saveSession(AppState.session);
     }
     renderSessionHeader();
-    if (verified.mustChangePassword) {
-      openPasswordModal(true);
+    const needsInitial = Boolean(verified.needsInitialPassword);
+    if (needsInitial || verified.mustChangePassword) {
+      AppState.session.needsInitialPassword = needsInitial;
+      AppState.session.mustChangePassword = Boolean(needsInitial || verified.mustChangePassword);
+      openPasswordModal(true, needsInitial);
     }
   } catch (err) {
     if (isAnyRedirectingToLogin() || isAuthExpiredResponse(err)) {
@@ -800,13 +822,26 @@ function renderSessionHeader() {
   el.textContent = `${name} (${roleLabel}) · ${getTodayKstDateStr()}${bdayBadge}`;
 }
 
-function openPasswordModal(forceMode = false) {
+function openPasswordModal(forceMode = false, isInitialSetup = false) {
   const modal = document.getElementById('passwordModal');
   const notice = document.getElementById('pwForceNotice');
   const closeBtn = document.getElementById('pwModalCloseBtn');
+  const curPwInput = document.getElementById('curPwInput');
   if (!modal) return;
+  const initialFlag = Boolean(isInitialSetup || AppState.session?.needsInitialPassword);
   modal.dataset.force = forceMode ? '1' : '0';
-  if (notice) notice.style.display = forceMode ? 'block' : 'none';
+  modal.dataset.initialSetup = initialFlag ? '1' : '0';
+  if (notice) {
+    notice.style.display = forceMode ? 'block' : 'none';
+    if (initialFlag) {
+      notice.textContent = '초기 비밀번호가 아직 설정되지 않았습니다. 새 비밀번호를 먼저 설정해 주세요.';
+    }
+  }
+  if (curPwInput) {
+    curPwInput.required = !initialFlag;
+    curPwInput.disabled = initialFlag;
+    curPwInput.placeholder = initialFlag ? '초기 설정 시 입력 불필요' : '현재 비밀번호';
+  }
   if (closeBtn) closeBtn.style.display = forceMode ? 'none' : 'inline-flex';
   modal.style.display = 'flex';
 }
@@ -840,18 +875,34 @@ async function handleChangePassword(event) {
     return;
   }
 
+  const modalEl = document.getElementById('passwordModal');
+  const isInitialSetup = modalEl?.dataset?.initialSetup === '1';
   const btn = document.getElementById('pwChangeSubmitBtn');
   if (btn) btn.disabled = true;
   try {
-    await window.withScreenLoading('비밀번호 변경 중...', async () => {
-      await callStudyApi('changeMyPassword', {
-        currentPassword: curPw,
-        newPassword: newPw
-      });
+    await window.withScreenLoading(isInitialSetup ? '초기 비밀번호 설정 중...' : '비밀번호 변경 중...', async () => {
+      if (isInitialSetup) {
+        await callStudyApi('setInitialPassword', {
+          newPassword: newPw,
+          confirmPassword: confirmPw
+        });
+      } else {
+        await callStudyApi('changeMyPassword', {
+          currentPassword: curPw,
+          newPassword: newPw
+        });
+      }
     });
-    alert('비밀번호가 변경되었습니다.');
-    const modal = document.getElementById('passwordModal');
-    if (modal) modal.dataset.force = '0';
+    if (AppState.session) {
+      AppState.session.needsInitialPassword = false;
+      AppState.session.mustChangePassword = false;
+      window.ImyongHub?.saveSession?.(AppState.session);
+    }
+    alert(isInitialSetup ? '초기 비밀번호가 설정되었습니다.' : '비밀번호가 변경되었습니다.');
+    if (modalEl) {
+      modalEl.dataset.force = '0';
+      modalEl.dataset.initialSetup = '0';
+    }
     closePasswordModal();
   } catch (err) {
     alert(err.message || '비밀번호 변경에 실패했습니다.');
@@ -1535,6 +1586,57 @@ function parseLinkedQuestionIds(rawIds) {
   return [];
 }
 
+
+function parseLinkedQuestionsByDate(raw) {
+  if (!raw) return {};
+  let obj = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return {};
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      return {};
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+  const result = {};
+  Object.keys(obj).forEach(dateKey => {
+    const iso = normalizeIso10(dateKey);
+    if (!iso) return;
+    const ids = parseLinkedQuestionIds(obj[dateKey]);
+    if (ids.length) result[iso] = ids;
+  });
+  return result;
+}
+
+function flattenLinkedQuestionsByDate(dateMap) {
+  const safeMap = parseLinkedQuestionsByDate(dateMap);
+  const all = [];
+  const seen = new Set();
+  Object.keys(safeMap).forEach(dateKey => {
+    safeMap[dateKey].forEach(id => {
+      const s = String(id || '').trim();
+      if (s && !seen.has(s)) {
+        seen.add(s);
+        all.push(s);
+      }
+    });
+  });
+  return all;
+}
+
+function getLinkedQuestionIdsForDate(sch, occurrenceDate = '') {
+  const dateMap = parseLinkedQuestionsByDate(sch?.linkedQuestionsByDate);
+  const hasDateMap = Object.keys(dateMap).length > 0;
+  const targetIso = normalizeIso10(occurrenceDate);
+  if (hasDateMap) {
+    if (targetIso) return Array.isArray(dateMap[targetIso]) ? dateMap[targetIso] : [];
+    return flattenLinkedQuestionsByDate(dateMap);
+  }
+  return parseLinkedQuestionIds(sch?.linkedQuestionIds);
+}
+
 function getLinkedSchedulesForQuestionRaw(question) {
   const schedules = Array.isArray(AppState.schedules) ? AppState.schedules : [];
   const qId = String(question?.id || '').trim();
@@ -1558,7 +1660,9 @@ function getLinkedSchedulesForQuestionRaw(question) {
 
   if (qId) {
     schedules.forEach(s => {
-      if (parseLinkedQuestionIds(s?.linkedQuestionIds).includes(qId)) {
+      const inFlat = parseLinkedQuestionIds(s?.linkedQuestionIds).includes(qId);
+      const inMap = flattenLinkedQuestionsByDate(s?.linkedQuestionsByDate).includes(qId);
+      if (inFlat || inMap) {
         pushSch(s);
       }
     });
@@ -1584,6 +1688,12 @@ function getLinkedScheduleIdsForQuestion(question) {
 
 function resolveDateForQuestionSchedule(question, sch) {
   if (!question || !sch) return '';
+  const qId = String(question?.id || '').trim();
+  if (qId) {
+    const dateMap = parseLinkedQuestionsByDate(sch.linkedQuestionsByDate);
+    const mappedDate = Object.keys(dateMap).sort().find(d => dateMap[d].includes(qId));
+    if (mappedDate) return mappedDate;
+  }
   const todayStr = getTodayKstDateStr();
   const directDate = normalizeIso10(question.scheduleDate);
   const isRecurring = getNormalizedRepeatDays(sch.repeatDays).length > 0;
@@ -1977,19 +2087,31 @@ window.renderMemoEditEditors = renderMemoEditEditors;
    캘린더 & 일정 CRUD + 인라인 질문 연결 패널 (스터디 1 : 질문 N, 질문당 최대 1개 일정)
    ========================================================================== */
 
-function getLinkedQuestionsForSchedule(sch) {
+function getLinkedQuestionsForSchedule(sch, occurrenceDate = '') {
   const schId = String(sch?.id || '').trim();
-  const explicitIds = parseLinkedQuestionIds(sch?.linkedQuestionIds);
+  const targetIso = normalizeIso10(occurrenceDate);
+  const dateMap = parseLinkedQuestionsByDate(sch?.linkedQuestionsByDate);
+  const hasDateMap = Object.keys(dateMap).length > 0;
+  const explicitIds = getLinkedQuestionIdsForDate(sch, targetIso);
   const posts = AppState.posts || [];
 
   const matched = posts.filter(p => {
     if (String(p?.category || '').trim() !== '질문') return false;
-    if (explicitIds.includes(String(p.id))) return true;
+    const pId = String(p.id);
+    if (explicitIds.includes(pId)) return true;
+    if (hasDateMap && targetIso) {
+      return normalizeIso10(p.scheduleDate) === targetIso && String(p.scheduleId || '').split(',').map(s => s.trim()).includes(schId);
+    }
     const directIds = String(p.scheduleId || '')
       .split(',')
       .map(s => s.trim())
       .filter(Boolean);
-    if (schId && directIds.includes(schId)) return true;
+    if (schId && directIds.includes(schId)) {
+      if (targetIso && normalizeIso10(p.scheduleDate)) {
+        return normalizeIso10(p.scheduleDate) === targetIso;
+      }
+      return true;
+    }
     return false;
   });
 
@@ -2185,7 +2307,7 @@ function renderDayScheduleList() {
       ? ` · 반복(${repeatDays.map(d => WEEKDAY_LABELS[d]).join(',')}${repeatEndPart})`
       : '';
 
-    const linkedQuestions = getLinkedQuestionsForSchedule(sch);
+    const linkedQuestions = getLinkedQuestionsForSchedule(sch, occ.occurrenceDate);
     const inlineLinkerHtml = buildInlineLinkerPanelHtml(sch, occ.occurrenceDate, formattedRound);
 
     const linkedHtml = `
@@ -2339,16 +2461,21 @@ async function handleSaveSchedule(event) {
         repeatDays,
         repeatEndDate,
         memo,
-        linkedQuestionIds: parseLinkedQuestionIds(existingSch?.linkedQuestionIds)
+        linkedQuestionIds: parseLinkedQuestionIds(existingSch?.linkedQuestionIds),
+        linkedQuestionsByDate: parseLinkedQuestionsByDate(existingSch?.linkedQuestionsByDate)
       });
 
       if (res.schedule) {
         const hasReturnedLinks = Array.isArray(res.schedule.linkedQuestionIds)
           || (typeof res.schedule.linkedQuestionIds === 'string' && res.schedule.linkedQuestionIds.trim() !== '');
+        const hasReturnedMap = Boolean(res.schedule.linkedQuestionsByDate && typeof res.schedule.linkedQuestionsByDate === 'object');
         const savedSch = Object.assign({}, res.schedule, {
           linkedQuestionIds: hasReturnedLinks
             ? parseLinkedQuestionIds(res.schedule.linkedQuestionIds)
-            : parseLinkedQuestionIds(existingSch?.linkedQuestionIds)
+            : parseLinkedQuestionIds(existingSch?.linkedQuestionIds),
+          linkedQuestionsByDate: hasReturnedMap
+            ? parseLinkedQuestionsByDate(res.schedule.linkedQuestionsByDate)
+            : parseLinkedQuestionsByDate(existingSch?.linkedQuestionsByDate)
         });
         const idx = (AppState.schedules || []).findIndex(s => String(s.id) === String(savedSch.id));
         if (idx >= 0) {
@@ -2498,9 +2625,11 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
     return;
   }
 
-  const existingLinkedIds = getLinkedQuestionsForSchedule(sch).map(q => String(q.id));
-  const chosenIds = Array.from(new Set([...existingLinkedIds, ...newlyPickedIds]));
   const targetDate = normalizeIso10(occurrenceDate) || getFirstOccurrenceDateForSchedule(sch) || normalizeIso10(sch.date);
+  const existingForDate = getLinkedQuestionIdsForDate(sch, targetDate);
+  const chosenIds = Array.from(new Set([...existingForDate, ...newlyPickedIds]));
+  const nextDateMap = parseLinkedQuestionsByDate(sch.linkedQuestionsByDate);
+  if (targetDate) nextDateMap[targetDate] = chosenIds;
   const resolvedRound = getComputedRoundForScheduleDate(sch, targetDate) || normalizeRoundLabel(roundLabel || '');
   const panelButtons = box ? Array.from(box.querySelectorAll('button')) : [];
   panelButtons.forEach(b => { b.disabled = true; });
@@ -2511,13 +2640,19 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
         scheduleId,
         questionIds: chosenIds,
         targetDate,
+        occurrenceDate: targetDate,
+        linkedQuestionsByDate: nextDateMap,
         roundLabel: resolvedRound
       });
+      const hasReturnedMap = Boolean(res.linkedQuestionsByDate && typeof res.linkedQuestionsByDate === 'object');
+      sch.linkedQuestionsByDate = hasReturnedMap
+        ? parseLinkedQuestionsByDate(res.linkedQuestionsByDate)
+        : nextDateMap;
       const hasReturnedLinks = Array.isArray(res.linkedQuestionIds)
         || (typeof res.linkedQuestionIds === 'string' && res.linkedQuestionIds.trim() !== '');
       sch.linkedQuestionIds = hasReturnedLinks
         ? parseLinkedQuestionIds(res.linkedQuestionIds)
-        : chosenIds;
+        : flattenLinkedQuestionsByDate(sch.linkedQuestionsByDate);
 
       newlyPickedIds.forEach(qId => {
         const post = (AppState.posts || []).find(p => String(p?.id || '').trim() === qId);
@@ -2553,7 +2688,7 @@ async function submitInlineQuestionLinks(scheduleId, occurrenceDate, roundLabel)
   }
 }
 
-async function unlinkQuestionFromSchedule(scheduleId, questionId) {
+async function unlinkQuestionFromSchedule(scheduleId, questionId, occurrenceDate = '') {
   const post = (AppState.posts || []).find(p => String(p?.id || '') === String(questionId));
   const otherSchedules = post
     ? getLinkedSchedulesForQuestionRaw(post).filter(s => String(s?.id || '').trim() !== String(scheduleId))
@@ -2565,17 +2700,32 @@ async function unlinkQuestionFromSchedule(scheduleId, questionId) {
   if (!confirm(confirmMsg)) return;
   try {
     await window.withScreenLoading('질문 연결 해제 중...', async () => {
+      const targetDate = normalizeIso10(occurrenceDate) || normalizeIso10(AppState.selectedDate);
       const res = await callStudyApi('unlinkQuestionFromSchedule', {
         scheduleId,
-        questionId
+        questionId,
+        targetDate,
+        occurrenceDate: targetDate
       });
       const sch = (AppState.schedules || []).find(s => String(s.id) === String(scheduleId));
       if (sch) {
+        if (res.linkedQuestionsByDate && typeof res.linkedQuestionsByDate === 'object') {
+          sch.linkedQuestionsByDate = parseLinkedQuestionsByDate(res.linkedQuestionsByDate);
+        } else if (targetDate && sch.linkedQuestionsByDate) {
+          const nextMap = parseLinkedQuestionsByDate(sch.linkedQuestionsByDate);
+          if (Array.isArray(nextMap[targetDate])) {
+            nextMap[targetDate] = nextMap[targetDate].filter(id => String(id) !== String(questionId));
+            if (!nextMap[targetDate].length) delete nextMap[targetDate];
+          }
+          sch.linkedQuestionsByDate = nextMap;
+        }
         const hasReturnedLinks = Array.isArray(res.linkedQuestionIds)
           || (typeof res.linkedQuestionIds === 'string' && res.linkedQuestionIds.trim() !== '');
         sch.linkedQuestionIds = hasReturnedLinks
           ? parseLinkedQuestionIds(res.linkedQuestionIds)
-          : parseLinkedQuestionIds(sch.linkedQuestionIds).filter(id => String(id) !== String(questionId));
+          : flattenLinkedQuestionsByDate(sch.linkedQuestionsByDate).length
+            ? flattenLinkedQuestionsByDate(sch.linkedQuestionsByDate)
+            : parseLinkedQuestionIds(sch.linkedQuestionIds).filter(id => String(id) !== String(questionId));
       }
 
       const targetPost = (AppState.posts || []).find(p => String(p?.id || '') === String(questionId));
@@ -3686,7 +3836,7 @@ function renderUnansweredQuestionModalBody(postId) {
     };
   }
 
-  const members = Array.isArray(STUDY_MEMBERS) ? STUDY_MEMBERS : ['양승민', '박은정', '이인혜', '문태양'];
+  const members = Array.isArray(STUDY_MEMBERS) ? STUDY_MEMBERS : ['양승민', '박은정', '이인혜', '문태양', '이윤주'];
   if (listEl) {
     listEl.innerHTML = members.map(member => {
       const cmt = findMemberAnswerCommentForMerge(post.id, member);
