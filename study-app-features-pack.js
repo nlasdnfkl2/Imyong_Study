@@ -1,7 +1,8 @@
 /* ==========================================================================
-   study-app-features-pack.js (v14 - ImyongHub / common (1).js Integrated)
+   study-app-features-pack.js (v14.1 - ImyongHub / common (1).js Integrated)
    - 네오브루탈리즘 팔레트 통일: 노랑(#ffe666) · 검정(#111111) · 흰색(#ffffff/#fffdf8) / 경고·오류·삭제만 빨강(#ff5252 / #ffe5e5)
    - 애니메이션 절제: frogLoudBounce/frogGradientShift 제거, 0.1s 내외 짧은 전환 + prefers-reduced-motion 적용
+   - 스터디 멤버 정합성: 이윤주 포함 (Code.gs studyMembers 기준)
    ========================================================================== */
 
 (function () {
@@ -12,6 +13,7 @@
      0. 기본 상수 및 오픈소스 글꼴팩 목록
      ------------------------------------------------------------------------ */
   const ADMIN_MEMBER_NAME = '문태양';
+  const DEFAULT_STUDY_MEMBERS = ['양승민', '박은정', '이인혜', '이윤주', '문태양'];
   const AUTH_STORAGE_KEY = 'libteacher_study_session_v2';
   const FONT_STORAGE_KEY = 'study_pack_font_id';
   const TEXT_SCALE_STORAGE_KEY = 'study_pack_text_scale';
@@ -160,9 +162,16 @@
   }
 
   function getStudyMembers() {
-    return Array.isArray(window.STUDY_MEMBERS) && window.STUDY_MEMBERS.length
+    const rawList = Array.isArray(window.STUDY_MEMBERS) && window.STUDY_MEMBERS.length
       ? window.STUDY_MEMBERS
-      : ['양승민', '박은정', '이인혜', '문태양'];
+      : DEFAULT_STUDY_MEMBERS;
+    const merged = Array.from(new Set(
+      rawList
+        .map((m) => String(m || '').trim())
+        .filter(Boolean)
+        .concat(DEFAULT_STUDY_MEMBERS)
+    ));
+    return merged;
   }
 
   function getMemberAnswerEntry(answersByMember, member) {
@@ -1624,7 +1633,7 @@
 
     let text = String(rawText ?? '');
 
-    text = text.replace(/@(양승민|박은정|이인혜|문태양)/g, (_, name) =>
+    text = text.replace(/@(양승민|박은정|이인혜|이윤주|문태양)/g, (_, name) =>
       stash(`<span class="mention-tag">@${escapeForRichText(name)}</span>`)
     );
 
@@ -1636,7 +1645,7 @@
       stash(`<strong class="teacher-name-bold">${escapeForRichText(match)}</strong>`)
     );
 
-    text = text.replace(/(승민|인혜|은정|태양)/g, (match) =>
+    text = text.replace(/(승민|인혜|은정|윤주|태양)/g, (match) =>
       stash(`<strong class="teacher-name-bold">${escapeForRichText(match)}</strong>`)
     );
 
