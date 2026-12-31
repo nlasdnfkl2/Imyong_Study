@@ -230,7 +230,8 @@
       background: #fffbe0;
     }
 
-    #personalLoginBtn {
+    #personalLoginBtn,
+    #initialSetupBtn {
       background: #111111;
       color: #ffe666;
       border: 2.5px solid #111111;
@@ -241,7 +242,8 @@
       margin-top: 4px;
     }
 
-    #personalLoginBtn:hover {
+    #personalLoginBtn:hover,
+    #initialSetupBtn:hover {
       background: #ffe666;
       color: #111111;
       box-shadow: 4px 4px 0 #111111;
@@ -261,6 +263,20 @@
     .alt-route-btn:hover {
       background: #111111;
       color: #ffe666;
+    }
+
+    .setup-box {
+      display: none;
+      border: 2.5px solid #111111;
+      background: #fffbe0;
+      padding: 12px;
+      box-shadow: 4px 4px 0 #111111;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .setup-box.is-show {
+      display: flex;
     }
 
     .feedback-box {
@@ -337,10 +353,28 @@
               <input type="text" id="personalUserId" autocomplete="username" placeholder="이름 또는 아이디 입력" oninput="syncMemberChipActive(this.value)" required>
             </div>
             <div class="field">
-              <label for="personalPassword">비밀번호</label>
-              <input type="password" id="personalPassword" autocomplete="current-password" placeholder="비밀번호 입력" required>
+              <label for="personalPassword">비밀번호 (초기 미설정 계정은 비워두세요)</label>
+              <input type="password" id="personalPassword" autocomplete="current-password" placeholder="비밀번호 입력">
             </div>
             <button type="submit" class="btn primary" id="personalLoginBtn">로그인하고 스터디 열기</button>
+          </form>
+
+          <form id="initialSetupForm" class="setup-box" onsubmit="handleInitialPasswordSetup(event)">
+            <div style="font-size:0.84rem; font-weight:900;" id="initialSetupTitle">초기 비밀번호 설정</div>
+            <div class="field">
+              <label for="setupNewPassword">새 비밀번호 (4자 이상, 생일 형식 불가)</label>
+              <input type="password" id="setupNewPassword" autocomplete="new-password" minlength="4" required>
+            </div>
+            <div class="field">
+              <label for="setupConfirmPassword">새 비밀번호 확인</label>
+              <input type="password" id="setupConfirmPassword" autocomplete="new-password" minlength="4" required>
+            </div>
+            <div class="field">
+              <label for="setupBirthdate">생일 (선택, 예: 0520 또는 2004-05-20)</label>
+              <input type="text" id="setupBirthdate" placeholder="MM-DD 또는 YYYY-MM-DD">
+            </div>
+            <button type="submit" class="btn primary" id="initialSetupBtn">비밀번호 설정 후 입장</button>
+            <button type="button" class="btn alt-route-btn" onclick="cancelInitialSetup()">로그인 화면으로 돌아가기</button>
           </form>
 
           <div style="border-top: 2px dashed #111111; padding-top: 11px; display: flex; flex-direction: column; gap: 6px;">
@@ -362,6 +396,9 @@
     const TARGET_HUB_PAGE = 'study.html';
     const INTERVIEW_LOGIN_PAGE = 'myeonjeob_login.html';
 
+    let pendingSetupToken = '';
+    let pendingSetupUserId = '';
+
     if (hub) {
       hub.loginPage = LOGIN_PAGE;
       hub.hubPage = TARGET_HUB_PAGE;
@@ -379,6 +416,90 @@
       el.textContent = msg;
     }
 
+    function getApiEndpoint() {
+      return (hub && (hub.apiUrl || hub.gasUrl || hub.endpoint || hub.studyApiUrl)) || '';
+    }
+
+    async function callStudyApi(action, payload = {}) {
+      if (hub && typeof hub.callApi === 'function') {
+        return hub.callApi(action, payload);
+      }
+      const endpoint = getApiEndpoint();
+      if (!endpoint) {
+        throw new Error('GAS 웹앱 URL이 설정되어 있지 않습니다.');
+      }
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign({ action }, payload))
+      });
+      return res.json();
+    }
+
+    function saveSessionFromResponse(res, fallbackUserId) {
+      const user = (res && res.user) || {};
+      const sessionObj = {
+        token: res.token || '',
+        userId: user.userId || fallbackUserId || '',
+        name: user.name || user.userId || fallbackUserId || '',
+        role: user.role || res.mode || 'user',
+        isBirthdayToday: Boolean(res.isBirthdayToday ?? user.isBirthdayToday),
+        isBirthdayPassword: Boolean(res.isBirthdayPassword ?? user.isBirthdayPassword),
+        needsInitialPassword: Boolean(res.needsInitialPassword ?? user.needsInitialPassword),
+        mustChangePassword: Boolean(res.mustChangePassword ?? user.mustChangePassword)
+      };
+
+      if (hub && typeof hub.setSession === 'function') {
+        hub.setSession(sessionObj);
+      } else if (hub && typeof hub.saveSession === 'function') {
+        hub.saveSession(sessionObj);
+      } else {
+        try {
+          localStorage.setItem('libteacher_study_session_v2', JSON.stringify(sessionObj));
+        } catch (_) {}
+      }
+      return sessionObj;
+    }
+
+    function clearStoredSession() {
+      if (hub && typeof hub.clearSession === 'function') {
+        hub.clearSession();
+      } else {
+        try { localStorage.removeItem('libteacher_study_session_v2'); } catch (_) {}
+      }
+      try {
+        sessionStorage.removeItem('imyong_last_pw');
+        sessionStorage.removeItem('imyong_force_pw');
+      } catch (_) {}
+    }
+
+    function toggleInitialSetupForm(show, userId = '', token = '') {
+      pendingSetupToken = show ? String(token || '') : '';
+      pendingSetupUserId = show ? String(userId || '') : '';
+      const loginForm = document.getElementById('personalLoginForm');
+      const setupForm = document.getElementById('initialSetupForm');
+      const titleEl = document.getElementById('initialSetupTitle');
+      if (loginForm) loginForm.style.display = show ? 'none' : 'flex';
+      if (setupForm) setupForm.classList.toggle('is-show', show);
+      if (titleEl) {
+        titleEl.textContent = show
+          ? `${pendingSetupUserId} 초기 비밀번호 설정`
+          : '초기 비밀번호 설정';
+      }
+      if (show) {
+        document.getElementById('setupNewPassword').value = '';
+        document.getElementById('setupConfirmPassword').value = '';
+        document.getElementById('setupBirthdate').value = '';
+        setTimeout(() => document.getElementById('setupNewPassword').focus(), 30);
+      }
+    }
+
+    function cancelInitialSetup() {
+      clearStoredSession();
+      toggleInitialSetupForm(false);
+      setBoxMessage('mainFeedback', '초기 비밀번호 설정을 취소했습니다.', 'ok');
+    }
+
     (function initSessionAndRouteState() {
       const params = new URLSearchParams(window.location.search);
       if (params.get('logout') === '1') {
@@ -391,7 +512,7 @@
 
       if (!hub) return;
       const existing = typeof hub.getSession === 'function' ? hub.getSession() : null;
-      if (existing && (existing.token || existing.userId)) {
+      if (existing && existing.token && !existing.needsInitialPassword && existing.name) {
         window.location.replace(TARGET_HUB_PAGE);
       }
     })();
@@ -407,18 +528,23 @@
       const input = document.getElementById('personalUserId');
       input.value = name;
       syncMemberChipActive(name);
-      setBoxMessage('mainFeedback', `${name} 계정이 선택되었습니다. 비밀번호를 입력해 주세요.`, 'ok');
+      toggleInitialSetupForm(false);
+      if (name === '이윤주') {
+        setBoxMessage('mainFeedback', '이윤주 계정은 초기 비밀번호 미설정 상태입니다. 비밀번호를 비우고 로그인하면 설정 화면이 열립니다.', 'ok');
+      } else {
+        setBoxMessage('mainFeedback', `${name} 계정이 선택되었습니다. 비밀번호를 입력해 주세요.`, 'ok');
+      }
       setTimeout(() => document.getElementById('personalPassword').focus(), 30);
     }
 
     async function handlePersonalLogin(e) {
       e.preventDefault();
       const userId = document.getElementById('personalUserId').value.trim();
-      const password = document.getElementById('personalPassword').value;
+      const password = document.getElementById('personalPassword').value.trim();
       const btn = document.getElementById('personalLoginBtn');
 
-      if (!hub || typeof hub.loginStudyUser !== 'function') {
-        setBoxMessage('mainFeedback', 'common.js 로그인 모듈을 찾을 수 없습니다.', 'error');
+      if (!userId) {
+        setBoxMessage('mainFeedback', '이름 또는 아이디를 입력해 주세요.', 'error');
         return;
       }
 
@@ -426,15 +552,36 @@
       setBoxMessage('mainFeedback', '서버에서 계정과 세션을 확인하는 중입니다...', 'ok');
 
       try {
-        try { sessionStorage.setItem('imyong_last_pw', password); } catch (_) {}
-        const res = await hub.loginStudyUser(userId, password);
+        let res;
+        if (!password && typeof hub?.callApi !== 'function' && !getApiEndpoint()) {
+          setBoxMessage('mainFeedback', '초기 비밀번호 설정을 위해 GAS 웹앱 URL 연결이 필요합니다.', 'error');
+          btn.disabled = false;
+          return;
+        }
+
+        if (!password) {
+          res = await callStudyApi('login', { userId, password: '' });
+        } else if (hub && typeof hub.loginStudyUser === 'function') {
+          try { sessionStorage.setItem('imyong_last_pw', password); } catch (_) {}
+          res = await hub.loginStudyUser(userId, password);
+        } else {
+          res = await callStudyApi('login', { userId, password });
+        }
+
         if (!res || !res.ok) {
           btn.disabled = false;
-          try {
-            sessionStorage.removeItem('imyong_last_pw');
-            sessionStorage.removeItem('imyong_force_pw');
-          } catch (_) {}
+          clearStoredSession();
           setBoxMessage('mainFeedback', (res && res.error) || '아이디 또는 비밀번호를 확인해 주세요.', 'error');
+          return;
+        }
+
+        const sessionObj = saveSessionFromResponse(res, userId);
+        const needsSetup = Boolean(res.needsInitialPassword || sessionObj.needsInitialPassword);
+
+        if (needsSetup) {
+          btn.disabled = false;
+          toggleInitialSetupForm(true, sessionObj.name || userId, sessionObj.token);
+          setBoxMessage('mainFeedback', '최초 접속 계정입니다. 사용할 새 비밀번호를 설정해 주세요.', 'ok');
           return;
         }
 
@@ -442,26 +589,67 @@
           res.mustChangePassword ||
           res.requirePasswordChange ||
           res.isDefaultPassword ||
-          (res.session && (res.session.mustChangePassword || res.session.isDefaultPassword))
+          sessionObj.mustChangePassword
         );
 
         try {
-          if (mustChange) {
-            sessionStorage.setItem('imyong_force_pw', '1');
-          } else {
-            sessionStorage.removeItem('imyong_force_pw');
-          }
+          if (mustChange) sessionStorage.setItem('imyong_force_pw', '1');
+          else sessionStorage.removeItem('imyong_force_pw');
         } catch (_) {}
 
         setBoxMessage('mainFeedback', '로그인 성공! 스터디 워크스페이스로 이동합니다...', 'ok');
-        window.location.href = mustChange ? `${TARGET_HUB_PAGE}?forcePw=1` : TARGET_HUB_PAGE;
+        window.location.replace(mustChange ? `${TARGET_HUB_PAGE}?forcePw=1` : TARGET_HUB_PAGE);
       } catch (err) {
         btn.disabled = false;
-        try {
-          sessionStorage.removeItem('imyong_last_pw');
-          sessionStorage.removeItem('imyong_force_pw');
-        } catch (_) {}
+        clearStoredSession();
         setBoxMessage('mainFeedback', '서버 연결에 실패했습니다. GAS 웹앱 URL과 배포 상태를 확인해 주세요.', 'error');
+      }
+    }
+
+    async function handleInitialPasswordSetup(e) {
+      e.preventDefault();
+      const newPassword = document.getElementById('setupNewPassword').value.trim();
+      const confirmPassword = document.getElementById('setupConfirmPassword').value.trim();
+      const birthdate = document.getElementById('setupBirthdate').value.trim();
+      const btn = document.getElementById('initialSetupBtn');
+
+      if (!pendingSetupToken) {
+        toggleInitialSetupForm(false);
+        setBoxMessage('mainFeedback', '설정 세션이 만료되었습니다. 다시 로그인해 주세요.', 'error');
+        return;
+      }
+      if (newPassword.length < 4) {
+        setBoxMessage('mainFeedback', '새 비밀번호는 4자 이상으로 설정해 주세요.', 'error');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setBoxMessage('mainFeedback', '새 비밀번호와 확인이 일치하지 않습니다.', 'error');
+        return;
+      }
+
+      btn.disabled = true;
+      setBoxMessage('mainFeedback', '초기 비밀번호를 저장하고 세션을 갱신하는 중입니다...', 'ok');
+
+      try {
+        const res = await callStudyApi('setInitialPassword', {
+          token: pendingSetupToken,
+          newPassword,
+          confirmPassword,
+          birthdate
+        });
+        if (!res || !res.ok) {
+          btn.disabled = false;
+          setBoxMessage('mainFeedback', (res && res.error) || '비밀번호 설정에 실패했습니다.', 'error');
+          return;
+        }
+
+        saveSessionFromResponse(res, pendingSetupUserId);
+        try { sessionStorage.removeItem('imyong_force_pw'); } catch (_) {}
+        setBoxMessage('mainFeedback', '비밀번호 설정 완료! 스터디 워크스페이스로 이동합니다...', 'ok');
+        window.location.replace(TARGET_HUB_PAGE);
+      } catch (err) {
+        btn.disabled = false;
+        setBoxMessage('mainFeedback', '비밀번호 설정 요청 중 오류가 발생했습니다.', 'error');
       }
     }
   </script>
