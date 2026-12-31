@@ -21,9 +21,7 @@
       color: #f5f5f5;
     }
 
-    .lib-grid-bg {
-      display: none;
-    }
+    .lib-grid-bg { display: none; }
 
     .login-page-wrap {
       min-height: 100vh;
@@ -115,12 +113,6 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-    }
-
-    body.theme-dark .card-heading {
-      background: #ffe666;
-      color: #111111;
-      border-bottom-color: #111111;
     }
 
     .card-heading h2 {
@@ -275,9 +267,7 @@
       gap: 10px;
     }
 
-    .setup-box.is-show {
-      display: flex;
-    }
+    .setup-box.is-show { display: flex; }
 
     .feedback-box {
       display: none;
@@ -425,9 +415,7 @@
         return hub.callApi(action, payload);
       }
       const endpoint = getApiEndpoint();
-      if (!endpoint) {
-        throw new Error('GAS 웹앱 URL이 설정되어 있지 않습니다.');
-      }
+      if (!endpoint) throw new Error('GAS 웹앱 URL이 설정되어 있지 않습니다.');
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -449,22 +437,17 @@
         mustChangePassword: Boolean(res.mustChangePassword ?? user.mustChangePassword)
       };
 
-      if (hub && typeof hub.setSession === 'function') {
-        hub.setSession(sessionObj);
-      } else if (hub && typeof hub.saveSession === 'function') {
-        hub.saveSession(sessionObj);
-      } else {
-        try {
-          localStorage.setItem('libteacher_study_session_v2', JSON.stringify(sessionObj));
-        } catch (_) {}
+      if (hub && typeof hub.setSession === 'function') hub.setSession(sessionObj);
+      else if (hub && typeof hub.saveSession === 'function') hub.saveSession(sessionObj);
+      else {
+        try { localStorage.setItem('libteacher_study_session_v2', JSON.stringify(sessionObj)); } catch (_) {}
       }
       return sessionObj;
     }
 
     function clearStoredSession() {
-      if (hub && typeof hub.clearSession === 'function') {
-        hub.clearSession();
-      } else {
+      if (hub && typeof hub.clearSession === 'function') hub.clearSession();
+      else {
         try { localStorage.removeItem('libteacher_study_session_v2'); } catch (_) {}
       }
       try {
@@ -482,9 +465,7 @@
       if (loginForm) loginForm.style.display = show ? 'none' : 'flex';
       if (setupForm) setupForm.classList.toggle('is-show', show);
       if (titleEl) {
-        titleEl.textContent = show
-          ? `${pendingSetupUserId} 초기 비밀번호 설정`
-          : '초기 비밀번호 설정';
+        titleEl.textContent = show ? `${pendingSetupUserId} 초기 비밀번호 설정` : '초기 비밀번호 설정';
       }
       if (show) {
         document.getElementById('setupNewPassword').value = '';
@@ -631,12 +612,10 @@
       setBoxMessage('mainFeedback', '초기 비밀번호를 저장하고 세션을 갱신하는 중입니다...', 'ok');
 
       try {
-        const res = await callStudyApi('setInitialPassword', {
-          token: pendingSetupToken,
-          newPassword,
-          confirmPassword,
-          birthdate
-        });
+        const res = hub && typeof hub.setInitialPassword === 'function'
+          ? await hub.setInitialPassword({ token: pendingSetupToken, newPassword, confirmPassword, birthdate })
+          : await callStudyApi('setInitialPassword', { token: pendingSetupToken, newPassword, confirmPassword, birthdate });
+
         if (!res || !res.ok) {
           btn.disabled = false;
           setBoxMessage('mainFeedback', (res && res.error) || '비밀번호 설정에 실패했습니다.', 'error');

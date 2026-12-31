@@ -352,15 +352,12 @@
     const style = document.createElement('style');
     style.id = 'libDisplaySwitcherStyle';
     style.textContent = [
-      /* 햄버거/메뉴 팝오버 내부 표시 설정 그룹 */
       '.nb-menu-display-group{display:flex;flex-direction:column;gap:6px;padding:8px;margin-top:6px;border-top:2px solid #111111;background:#fffdf8;}',
       '.nb-menu-display-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;}',
       '.nb-menu-display-btn{background:#ffffff;color:#111111;border:2px solid #111111;box-shadow:2.5px 2.5px 0 #111111;min-height:34px;padding:6px 8px;gap:5px;font-family:inherit;font-size:0.82rem;font-weight:900;border-radius:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap;}',
       '.nb-menu-display-btn:hover{transform:translate(-1px,-1px);box-shadow:3.5px 3.5px 0 #111111;}',
       '.nb-menu-display-btn.is-active{background:#ffe666;color:#111111;}',
       '.nb-menu-display-btn.is-frog-active{background:#2f9e44;color:#ffffff;border-color:#111111;}',
-
-      /* 메뉴 버튼이 없는 페이지용 우상단 폴백 */
       '#libDisplaySwitcher{position:fixed;top:12px;right:12px;z-index:10050;display:inline-flex;gap:6px;align-items:center;pointer-events:auto;max-width:calc(100vw - 24px);}',
       '#libDisplaySwitcher .nb-switch-btn{background:#ffffff;color:#111111;border:2.5px solid #111111;box-shadow:3px 3px 0 #111111;height:36px;padding:0 10px;gap:5px;font-family:inherit;font-size:0.86rem;font-weight:900;border-radius:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap;flex-shrink:0;}',
       '#libDisplaySwitcher .nb-switch-btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #111111;}',
@@ -368,31 +365,15 @@
       '#libDisplaySwitcher .nb-switch-btn.is-frog-active{background:#2f9e44;color:#ffffff;border-color:#111111;}',
       '.nb-btn-emoji{font-size:1rem;line-height:1;}',
       '.nb-btn-label{letter-spacing:-0.02em;}',
-
-      /* 다크 모드 전역 기본 */
       'html.theme-dark,html.theme-dark body,body.theme-dark{background-color:#121212 !important;color:#f5f5f5 !important;background-image:radial-gradient(rgba(255,230,102,0.14) 1.5px,transparent 1.5px) !important;background-size:18px 18px !important;}',
-
-      /* 다크 모드: 헤더 제목 가독성 */
       'body.theme-dark header h1,body.theme-dark .brand-title,body.theme-dark .app-title{color:#111111 !important;}',
-
-      /* 다크 모드: 카드 / 패널 / 모달 / 섹션 / 탭 / 달력 컨테이너 일괄 어둡게 */
       'body.theme-dark main > section,body.theme-dark section,body.theme-dark article,body.theme-dark aside,body.theme-dark .card,body.theme-dark .panel,body.theme-dark .box,body.theme-dark .widget,body.theme-dark .modal-content,body.theme-dark .nb-panel,body.theme-dark .calendar-card,body.theme-dark .calendar-wrap,body.theme-dark .schedule-panel,body.theme-dark .feed-card,body.theme-dark .tab-card,body.theme-dark .pie-card,body.theme-dark .pie-grid > div,body.theme-dark .day-cell,body.theme-dark .cal-cell,body.theme-dark .calendar-grid > div{background:#1b1b1b !important;color:#f5f5f5 !important;border-color:#ffe666 !important;box-shadow:5px 5px 0 rgba(255,230,102,0.28) !important;}',
-
-      /* 다크 모드: 이전/다음 달 비활성 칸 */
       'body.theme-dark .day-cell.other-month,body.theme-dark .cal-cell.muted,body.theme-dark .other-month{background:#141414 !important;color:#777777 !important;}',
-
-      /* 다크 모드: 선택된 오늘 날짜 / 강조 탭은 노란색 유지 */
       'body.theme-dark .day-cell.today,body.theme-dark .day-cell.selected,body.theme-dark .cal-cell.is-today,body.theme-dark .is-active,body.theme-dark .active{background:#ffe666 !important;color:#111111 !important;border-color:#111111 !important;}',
-
-      /* 다크 모드: 일반 버튼 */
       'body.theme-dark button:not(#libGlobalFrogBtn):not([data-nb-display-btn="frog"]):not(.is-active):not(.active):not(.btn-primary):not(.btn-danger):not([style*="#e03131"]){background:#242424 !important;color:#f5f5f5 !important;border-color:#ffe666 !important;box-shadow:3px 3px 0 rgba(255,230,102,0.35) !important;}',
-
-      /* 다크 모드: 입력 폼 요소 */
       'body.theme-dark input:not([type="checkbox"]):not([type="radio"]),body.theme-dark select,body.theme-dark textarea{background:#262626 !important;color:#f5f5f5 !important;border-color:#ffe666 !important;}',
       'body.theme-dark input::placeholder,body.theme-dark textarea::placeholder{color:#a8a8a8 !important;}',
       'body.theme-dark input[type="date"],body.theme-dark input[type="time"]{color-scheme:dark;}',
-
-      /* 다크 모드: 메뉴 내 그룹 및 전환 버튼 */
       'body.theme-dark .nb-menu-display-group{background:#1a1a1a !important;border-color:#ffe666 !important;}',
       'body.theme-dark .nb-menu-display-btn,body.theme-dark #libDisplaySwitcher .nb-switch-btn{background:#1e1e1e !important;color:#ffffff !important;border-color:#ffe666 !important;box-shadow:3px 3px 0 #ffe666 !important;}',
       'body.theme-dark .nb-menu-display-btn.is-active,body.theme-dark #libDisplaySwitcher .nb-switch-btn.is-active{background:#ffe666 !important;color:#111111 !important;border-color:#111111 !important;}',
@@ -533,9 +514,7 @@
 
   function isAuthExpiredResponse(target) {
     if (!target) return false;
-    if (typeof target === 'string') {
-      return AUTH_EXPIRED_MSG_RE.test(target);
-    }
+    if (typeof target === 'string') return AUTH_EXPIRED_MSG_RE.test(target);
     if (
       target.expired === true ||
       target.needLogin === true ||
@@ -545,13 +524,9 @@
       return true;
     }
     const httpStatus = Number(target.httpStatus ?? target.status ?? target.statusCode ?? 0);
-    if (httpStatus === 401) {
-      return true;
-    }
+    if (httpStatus === 401) return true;
     const code = String(target.code ?? target.errorCode ?? '').trim();
-    if (code && AUTH_EXPIRED_CODE_RE.test(code)) {
-      return true;
-    }
+    if (code && AUTH_EXPIRED_CODE_RE.test(code)) return true;
     const msg = String(target.error ?? target.message ?? '').trim();
     return msg ? AUTH_EXPIRED_MSG_RE.test(msg) : false;
   }
@@ -566,18 +541,14 @@
     cancelScrollRestore();
     hideLoadingNotice();
     clearSession();
-    if (isLoginPage()) {
-      return;
-    }
+    if (isLoginPage()) return;
     isRedirectingToLogin = true;
     window.location.replace('index.html?needLogin=1');
   }
 
   function handleAuthExpiredAndAbort(res) {
     forceRedirectToLogin();
-    if (isRedirectingToLogin) {
-      return new Promise(() => {});
-    }
+    if (isRedirectingToLogin) return new Promise(() => {});
     return Promise.resolve(Object.assign(
       { ok: false, expired: true, needLogin: true },
       res && typeof res === 'object' ? res : { error: '세션이 만료되었습니다.' }
@@ -656,9 +627,7 @@
       localStorage.setItem(`${LOCAL_CACHE_PREFIX}__last_sync__`, JSON.stringify({ kind, stamp }));
     } catch (_) {}
     if (syncChannel) {
-      try {
-        syncChannel.postMessage({ kind, stamp });
-      } catch (_) {}
+      try { syncChannel.postMessage({ kind, stamp }); } catch (_) {}
     }
   }
 
@@ -687,9 +656,7 @@
       const allStates = raw ? JSON.parse(raw) : {};
       const pageKey = getCurrentPageKey();
       const prev = (allStates && typeof allStates === 'object' && allStates[pageKey]) ? allStates[pageKey] : {};
-      allStates[pageKey] = Object.assign({}, prev, patch, {
-        updatedAt: Date.now()
-      });
+      allStates[pageKey] = Object.assign({}, prev, patch, { updatedAt: Date.now() });
       localStorage.setItem(VIEW_STATE_STORAGE_KEY, JSON.stringify(allStates));
       return allStates[pageKey];
     } catch (_) {
@@ -729,7 +696,6 @@
     if (targetX <= 0 && targetY <= 0) return;
 
     cancelScrollRestore();
-
     let attempts = 0;
     let lastAppliedY = null;
 
@@ -739,10 +705,8 @@
         cancelScrollRestore();
         return;
       }
-
       const maxScrollableY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const beforeY = window.scrollY || window.pageYOffset || 0;
-
       if (attempts > 0 && lastAppliedY !== null) {
         const expectedBeforeY = Math.min(lastAppliedY, maxScrollableY);
         if (Math.abs(beforeY - expectedBeforeY) > 80) {
@@ -750,19 +714,15 @@
           return;
         }
       }
-
       attempts += 1;
       __lastProgrammaticScrollAt = Date.now();
       window.scrollTo({ left: targetX, top: targetY, behavior: 'auto' });
-
       const currentY = window.scrollY || window.pageYOffset || 0;
       lastAppliedY = Math.min(targetY, maxScrollableY);
-
       const reachedOrClamped =
         Math.abs(currentY - targetY) < 24 ||
         (maxScrollableY < targetY && Math.abs(currentY - maxScrollableY) < 24);
       if (reachedOrClamped || attempts >= maxAttempts) return;
-
       __scrollRestoreTimer = setTimeout(tryScroll, 120);
     };
 
@@ -837,14 +797,8 @@
 
       const cleanup = () => {
         if (timer) clearTimeout(timer);
-        try {
-          delete window[cbName];
-        } catch (_) {
-          window[cbName] = undefined;
-        }
-        if (script && script.parentNode) {
-          script.parentNode.removeChild(script);
-        }
+        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+        if (script && script.parentNode) script.parentNode.removeChild(script);
       };
 
       const finish = (result) => {
@@ -889,9 +843,7 @@
 
   function findLongestStringField(merged) {
     const skipKeys = new Set(['action', 'token', 'callback', '__chunkBatchId', '__chunkIndex', '__chunkTotal', '__chunkField']);
-    if (typeof merged.text === 'string' && merged.text.length > 0) {
-      return 'text';
-    }
+    if (typeof merged.text === 'string' && merged.text.length > 0) return 'text';
     let bestKey = '';
     let bestLen = 0;
     Object.keys(merged).forEach((k) => {
@@ -906,11 +858,9 @@
   }
 
   async function sendChunkedGetJsonp(merged, options = {}, chunkSize = TEXT_CHUNK_SIZE) {
-    if (isRedirectingToLogin) {
-      return new Promise(() => {});
-    }
+    if (isRedirectingToLogin) return new Promise(() => {});
 
-    const isAuthAction = merged.action === 'login' || merged.action === 'logout';
+    const isAuthAction = merged.action === 'login' || merged.action === 'logout' || merged.action === 'setInitialPassword';
     const fieldToSplit = findLongestStringField(merged);
     if (!fieldToSplit || typeof merged[fieldToSplit] !== 'string' || merged[fieldToSplit].length <= 1) {
       const msg = `요청 길이가 GET 허용 한도를 초과했습니다. (${buildGetQueryString(merged).length}자)`;
@@ -959,11 +909,9 @@
   }
 
   async function sendSingleGetJsonp(merged, options = {}) {
-    if (isRedirectingToLogin) {
-      return new Promise(() => {});
-    }
+    if (isRedirectingToLogin) return new Promise(() => {});
 
-    const isAuthAction = merged.action === 'login' || merged.action === 'logout';
+    const isAuthAction = merged.action === 'login' || merged.action === 'logout' || merged.action === 'setInitialPassword';
     const queryString = buildGetQueryString(merged);
     const hasChunkMeta = Boolean(merged && merged.__chunkBatchId);
     const longField = !hasChunkMeta ? findLongestStringField(merged) : '';
@@ -971,9 +919,7 @@
     if (queryString.length <= GET_SAFE_URL_LEN) {
       const fullUrl = `${GAS_WEBAPP_URL}?${queryString}`;
       const jsonpRes = await requestGasJsonp(fullUrl, API_TIMEOUT_MS);
-      if (jsonpRes && jsonpRes.ok && jsonpRes.valid !== false) {
-        return jsonpRes;
-      }
+      if (jsonpRes && jsonpRes.ok && jsonpRes.valid !== false) return jsonpRes;
       if (!isAuthAction && (
         (merged.action === 'verifySession' && !jsonpRes?.networkError && !jsonpRes?.parseError) ||
         isAuthExpiredResponse(jsonpRes)
@@ -983,9 +929,7 @@
       if (!hasChunkMeta && longField && String(merged[longField] || '').length > TEXT_CHUNK_SIZE) {
         return sendChunkedGetJsonp(merged, options, TEXT_CHUNK_SIZE);
       }
-      if (!options.silent) {
-        showNotice((jsonpRes && jsonpRes.error) || '요청 처리에 실패했습니다.', 'error');
-      }
+      if (!options.silent) showNotice((jsonpRes && jsonpRes.error) || '요청 처리에 실패했습니다.', 'error');
       return jsonpRes;
     }
 
@@ -1000,13 +944,11 @@
 
   async function callGasApi(action, payload = {}, method = 'GET', options = {}) {
     if (!isGasConfigured()) {
-      return { ok: false, error: 'common_3.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
+      return { ok: false, error: 'common.js의 GAS_WEBAPP_URL에 배포된 Apps Script 웹앱 주소를 입력해 주세요.' };
     }
 
-    const isAuthAction = action === 'login' || action === 'logout';
-    if (!isAuthAction && isRedirectingToLogin) {
-      return new Promise(() => {});
-    }
+    const isAuthAction = action === 'login' || action === 'logout' || action === 'setInitialPassword';
+    if (!isAuthAction && isRedirectingToLogin) return new Promise(() => {});
 
     const s = getSession();
     const token = (payload && payload.token) || (s && s.token) || '';
@@ -1014,19 +956,14 @@
       return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
     }
 
-    const merged = Object.assign(
-      { action, token },
-      payload || {}
-    );
+    const merged = Object.assign({ action, token }, payload || {});
 
     if (method !== 'POST' || options.forceGet) {
       return sendSingleGetJsonp(merged, options);
     }
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timerId = controller
-      ? setTimeout(() => controller.abort(), API_TIMEOUT_MS)
-      : null;
+    const timerId = controller ? setTimeout(() => controller.abort(), API_TIMEOUT_MS) : null;
 
     try {
       const res = await fetch(GAS_WEBAPP_URL, {
@@ -1041,38 +978,24 @@
         return handleAuthExpiredAndAbort({ httpStatus: 401, error: '세션이 만료되었습니다.' });
       }
       const parsed = await parseResponseJson(res);
-      if (parsed && parsed.ok && parsed.valid !== false) {
-        return parsed;
-      }
+      if (parsed && parsed.ok && parsed.valid !== false) return parsed;
       if (!isAuthAction && (
         (action === 'verifySession' && !parsed?.networkError && !parsed?.parseError) ||
         isAuthExpiredResponse(parsed)
       )) {
         return handleAuthExpiredAndAbort(Object.assign({}, parsed, { httpStatus: res.status }));
       }
-      if (!options.silent) {
-        showNotice((parsed && parsed.error) || '요청 처리에 실패했습니다.', 'error');
-      }
+      if (!options.silent) showNotice((parsed && parsed.error) || '요청 처리에 실패했습니다.', 'error');
       return parsed;
     } catch (err) {
-      if (isRedirectingToLogin) {
-        return new Promise(() => {});
-      }
-      if (options.fallbackToGetOnError) {
-        return sendSingleGetJsonp(merged, options);
-      }
+      if (isRedirectingToLogin) return new Promise(() => {});
+      if (options.fallbackToGetOnError) return sendSingleGetJsonp(merged, options);
       const isAbort = err && err.name === 'AbortError';
       const errMsg = isAbort
         ? '서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.'
         : 'Apps Script POST 요청이 차단되었거나 네트워크 오류가 발생했습니다.';
-      if (!options.silent) {
-        showNotice(errMsg, 'error');
-      }
-      return {
-        ok: false,
-        networkError: true,
-        error: errMsg
-      };
+      if (!options.silent) showNotice(errMsg, 'error');
+      return { ok: false, networkError: true, error: errMsg };
     } finally {
       if (timerId) clearTimeout(timerId);
     }
@@ -1082,12 +1005,10 @@
     const next = Object.assign({}, payload);
     const rawText = String(next.text || '').trim();
     if (!rawText) return next;
-
     const s = getSession() || {};
     const prefixMatch = rawText.match(/^(?:\[답변:([^\]]+)\]\s*|\[\[Q_ANS::([^\]]+)\]\]\s*)/);
     const detectedMember = prefixMatch ? String(prefixMatch[1] || prefixMatch[2] || '').trim() : '';
     const memberName = String(next.memberName || detectedMember || '').trim();
-
     if (memberName && !next.isAnonymous && !next.isSecret) {
       const bodyOnly = prefixMatch ? rawText.slice(prefixMatch[0].length).trim() : rawText;
       next.memberName = memberName;
@@ -1095,24 +1016,21 @@
     } else if (!next.author && s.name) {
       next.author = s.name;
     }
-
     return next;
   }
 
   async function loginStudyUser(userId, password) {
     const cleanUserId = String(userId || '').trim();
-    const cleanPassword = String(password || '');
-
-    const res = await callGasApi('login', {
-      userId: cleanUserId,
-      password: cleanPassword.trim()
-    }, 'GET', { silent: true });
-
+    const cleanPassword = String(password || '').trim();
+    const res = await callGasApi('login', { userId: cleanUserId, password: cleanPassword }, 'POST', {
+      silent: true,
+      fallbackToGetOnError: true
+    });
     if (!res || !res.ok) {
       return { ok: false, error: (res && res.error) || '로그인에 실패했습니다.' };
     }
-
     const userInfo = res.user || {};
+    const needsInitialPassword = Boolean(res.needsInitialPassword ?? userInfo.needsInitialPassword);
     const sessionObj = {
       token: res.token,
       mode: res.mode || userInfo.role || 'user',
@@ -1121,23 +1039,37 @@
       name: userInfo.name || cleanUserId,
       isBirthdayToday: Boolean(res.isBirthdayToday),
       canSave: res.canSave !== undefined ? Boolean(res.canSave) : true,
+      needsInitialPassword,
       mustChangePassword: Boolean(res.mustChangePassword || userInfo.mustChangePassword),
       isBirthdayPassword: Boolean(res.isBirthdayPassword || userInfo.isBirthdayPassword)
     };
     saveSession(sessionObj);
-    return { ok: true, user: sessionObj };
+    return Object.assign({}, res, { ok: true, user: sessionObj, needsInitialPassword });
+  }
+
+  async function setInitialPassword(payload = {}) {
+    const res = await callGasApi('setInitialPassword', payload, 'POST', {
+      silent: true,
+      fallbackToGetOnError: true
+    });
+    if (res && res.ok) {
+      const prev = getSession() || {};
+      const next = Object.assign({}, prev, res.user || {}, {
+        token: res.token || prev.token || '',
+        needsInitialPassword: false,
+        mustChangePassword: false
+      });
+      saveSession(next);
+    }
+    return res;
   }
 
   async function verifySessionWithServer() {
     const s = getSession();
-    if (!s || !s.token) {
-      return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
-    }
+    if (!s || !s.token) return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
     const res = await callGasApi('verifySession', { token: s.token }, 'GET', { silent: true });
     if (!res || !res.ok || res.valid === false || !res.user) {
-      if (!res || (!res.networkError && !res.parseError)) {
-        return handleAuthExpiredAndAbort(res);
-      }
+      if (!res || (!res.networkError && !res.parseError)) return handleAuthExpiredAndAbort(res);
       return { ok: false, error: res && res.error };
     }
     const userInfo = res.user || {};
@@ -1146,6 +1078,7 @@
       role: userInfo.role || s.role,
       userId: userInfo.userId || s.userId,
       isBirthdayToday: Boolean(res.isBirthdayToday),
+      needsInitialPassword: Boolean(res.needsInitialPassword ?? userInfo.needsInitialPassword),
       mustChangePassword: Boolean(
         res.mustChangePassword !== undefined ? res.mustChangePassword : (userInfo.mustChangePassword || s.mustChangePassword)
       ),
@@ -1160,9 +1093,7 @@
   async function logout() {
     const s = getSession();
     if (s && s.token && isGasConfigured()) {
-      try {
-        await callGasApi('logout', { token: s.token }, 'GET', { silent: true });
-      } catch (_) {}
+      try { await callGasApi('logout', { token: s.token }, 'GET', { silent: true }); } catch (_) {}
     }
     clearSession();
     window.location.replace('index.html?logout=1');
@@ -1187,12 +1118,8 @@
 
   async function saveUserDataKey(dataKey, data) {
     writeCache(dataKey, data);
-    const res = await callGasApi('saveUserData', { dataKey, data }, 'POST', {
-      fallbackToGetOnError: true
-    });
-    if (res && res.ok) {
-      broadcastSync(`userdata:${dataKey}`);
-    }
+    const res = await callGasApi('saveUserData', { dataKey, data }, 'POST', { fallbackToGetOnError: true });
+    if (res && res.ok) broadcastSync(`userdata:${dataKey}`);
     return res;
   }
 
@@ -1215,10 +1142,7 @@
 
   async function createPost(postPayload) {
     const s = getSession() || {};
-    if (!s.token) {
-      return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
-    }
-
+    if (!s.token) return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
     const nowStr = formatNow();
     const tempId = `local_post_${Date.now()}`;
     const localPost = Object.assign({
@@ -1229,7 +1153,6 @@
       comments: [],
       files: postPayload.files || []
     }, postPayload);
-
     const allCached = readCache('posts_ALL', []);
     writeCache('posts_ALL', [localPost, ...(Array.isArray(allCached) ? allCached : [])]);
     if (postPayload.category) {
@@ -1237,11 +1160,7 @@
       const catCached = readCache(catKey, []);
       writeCache(catKey, [localPost, ...(Array.isArray(catCached) ? catCached : [])]);
     }
-
-    const res = await callGasApi('createPost', postPayload, 'POST', {
-      silent: true,
-      fallbackToGetOnError: true
-    });
+    const res = await callGasApi('createPost', postPayload, 'POST', { silent: true, fallbackToGetOnError: true });
     if (res && res.ok) {
       broadcastSync('posts');
       showNotice('피드에 등록되고 동기화되었습니다.', 'success');
@@ -1252,44 +1171,28 @@
   }
 
   async function updatePost(postUpdatePayload) {
-    const res = await callGasApi('updatePost', postUpdatePayload, 'POST', {
-      fallbackToGetOnError: true
-    });
-    if (res && res.ok) {
-      broadcastSync('posts');
-    }
+    const res = await callGasApi('updatePost', postUpdatePayload, 'POST', { fallbackToGetOnError: true });
+    if (res && res.ok) broadcastSync('posts');
     return res;
   }
 
   async function updatePostFiles(fileUpdatePayload) {
-    const res = await callGasApi('updatePostFiles', fileUpdatePayload, 'POST', {
-      fallbackToGetOnError: true
-    });
-    if (res && res.ok) {
-      broadcastSync('posts');
-    }
+    const res = await callGasApi('updatePostFiles', fileUpdatePayload, 'POST', { fallbackToGetOnError: true });
+    if (res && res.ok) broadcastSync('posts');
     return res;
   }
 
   async function addComment(commentPayload) {
     const normalized = normalizeCommentPayload(commentPayload);
-    const res = await callGasApi('addComment', normalized, 'POST', {
-      fallbackToGetOnError: true
-    });
-    if (res && res.ok) {
-      broadcastSync('posts');
-    }
+    const res = await callGasApi('addComment', normalized, 'POST', { fallbackToGetOnError: true });
+    if (res && res.ok) broadcastSync('posts');
     return res;
   }
 
   async function updateComment(commentUpdatePayload) {
     const normalized = normalizeCommentPayload(commentUpdatePayload);
-    const res = await callGasApi('updateComment', normalized, 'POST', {
-      fallbackToGetOnError: true
-    });
-    if (res && res.ok) {
-      broadcastSync('posts');
-    }
+    const res = await callGasApi('updateComment', normalized, 'POST', { fallbackToGetOnError: true });
+    if (res && res.ok) broadcastSync('posts');
     return res;
   }
 
@@ -1315,32 +1218,21 @@
 
   async function saveSchedule(schedulePayload) {
     const s = getSession() || {};
-    if (!s.token) {
-      return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
-    }
-
+    if (!s.token) return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
     const id = schedulePayload.id || `sch_${Date.now()}`;
     const item = Object.assign({}, schedulePayload, { id });
     const cached = readCache('schedules_ALL', []);
     const next = Array.isArray(cached) ? cached.filter((x) => x.id !== id) : [];
     next.push(item);
     writeCache('schedules_ALL', next);
-
-    const res = await callGasApi('saveSchedule', item, 'POST', {
-      silent: true,
-      fallbackToGetOnError: true
-    });
-    if (res && res.ok) {
-      broadcastSync('schedules');
-    }
+    const res = await callGasApi('saveSchedule', item, 'POST', { silent: true, fallbackToGetOnError: true });
+    if (res && res.ok) broadcastSync('schedules');
     return res && res.ok ? res : { ok: true, schedule: item, fromCache: true };
   }
 
   async function deleteSchedule(id) {
     const cached = readCache('schedules_ALL', []);
-    if (Array.isArray(cached)) {
-      writeCache('schedules_ALL', cached.filter((x) => x.id !== id));
-    }
+    if (Array.isArray(cached)) writeCache('schedules_ALL', cached.filter((x) => x.id !== id));
     broadcastSync('schedules');
     return callGasApi('deleteSchedule', { id }, 'GET');
   }
@@ -1355,9 +1247,7 @@
       linkedQuestionsByDate: extra.linkedQuestionsByDate,
       roundLabel
     }, extra), 'POST', { fallbackToGetOnError: true });
-    if (res && res.ok) {
-      broadcastSync('all');
-    }
+    if (res && res.ok) broadcastSync('all');
     return res;
   }
 
@@ -1368,9 +1258,7 @@
       targetDate,
       occurrenceDate: targetDate
     }, 'GET');
-    if (res && res.ok) {
-      broadcastSync('all');
-    }
+    if (res && res.ok) broadcastSync('all');
     return res;
   }
 
@@ -1378,15 +1266,10 @@
     if (typeof window.refreshAllData === 'function') {
       await window.refreshAllData(true);
     } else {
-      await Promise.allSettled([
-        listPosts('ALL'),
-        listSchedules()
-      ]);
+      await Promise.allSettled([listPosts('ALL'), listSchedules()]);
       hidePageLoadingOverlay();
     }
-    if (!hasUserScrolled()) {
-      restoreSavedScrollPosition();
-    }
+    if (!hasUserScrolled()) restoreSavedScrollPosition();
     broadcastSync('all');
     showNotice('동기화가 완료되었습니다.', 'success');
   }
@@ -1405,46 +1288,36 @@
   }
 
   async function uploadFileToMyboxStudy(file, meta = {}) {
-    if (!isGasConfigured()) {
-      throw new Error('GAS 웹 앱 URL이 설정되지 않았습니다.');
-    }
-
+    if (!isGasConfigured()) throw new Error('GAS 웹 앱 URL이 설정되지 않았습니다.');
     const s = getSession();
-    if (!s || !s.token) {
-      return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
-    }
-
+    if (!s || !s.token) return handleAuthExpiredAndAbort({ error: '로그인 세션이 없습니다.' });
     const folderPath = meta.folderPath || MYBOX_FOLDER_PATH;
     showLoadingNotice(`${folderPath} 폴더로 "${file.name}" 업로드 중...`);
-
     try {
       const base64Data = await fileToBase64(file);
-
       const res = await callGasApi('proxyMyboxUpload', {
         fileName: file.name,
         mimeType: file.type || 'application/octet-stream',
-        base64Data: base64Data,
-        folderPath: folderPath,
+        base64Data,
+        folderPath,
         parentId: meta.parentId || '',
         isOverwrite: true,
         isAnonymous: Boolean(meta.isAnonymous),
         category: meta.category || '스터디',
         slot: meta.slot || ''
       }, 'POST', { silent: true });
-
       if (!res || !res.ok || !res.resourceId) {
         throw new Error((res && res.error) || '네이버 마이박스 파일 업로드에 실패했습니다.');
       }
-
       const resourceId = String(res.resourceId || res.fileId || res.id).trim();
       const fileRecord = Object.assign({
         id: resourceId,
-        resourceId: resourceId,
+        resourceId,
         fileId: resourceId,
         name: file.name,
         size: Number(file.size || 0),
         mimeType: file.type || 'application/octet-stream',
-        folderPath: folderPath,
+        folderPath,
         path: res.path || `${folderPath.replace(/\/$/, '')}/${file.name}`,
         storage: 'naver_mybox',
         uploadedBy: (s && s.name) || meta.author || '스터디원',
@@ -1454,23 +1327,13 @@
         category: meta.category || '스터디',
         slot: meta.slot || '',
         createdAt: formatNow()
-      }, res, {
-        id: resourceId,
-        resourceId: resourceId,
-        fileId: resourceId
-      });
-
-      try {
-        localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`);
-      } catch (_) {}
-
+      }, res, { id: resourceId, resourceId, fileId: resourceId });
+      try { localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`); } catch (_) {}
       hideLoadingNotice();
       showNotice(`"${file.name}" 업로드 완료 (${folderPath})`, 'success');
       return fileRecord;
     } catch (err) {
-      if (isRedirectingToLogin) {
-        return new Promise(() => {});
-      }
+      if (isRedirectingToLogin) return new Promise(() => {});
       hideLoadingNotice();
       showNotice(`업로드 실패: ${err && err.message ? err.message : String(err)}`, 'error');
       throw err;
@@ -1478,46 +1341,32 @@
   }
 
   async function getMyboxDownloadUrl(fileObj) {
-    const fileId = String(
-      (fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || ''
-    ).trim();
+    const fileId = String((fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || '').trim();
     if (!fileId || !isGasConfigured()) return '';
-
     const res = await callGasApi('proxyMyboxDownloadUrl', {
-      fileId: fileId,
+      fileId,
       resourceId: fileId,
       fileName: (fileObj && fileObj.name) || '',
       path: (fileObj && fileObj.path) || ''
     }, 'GET');
-
-    if (res && res.ok && res.downloadUrl) {
-      return String(res.downloadUrl).trim();
-    }
-    return '';
+    return (res && res.ok && res.downloadUrl) ? String(res.downloadUrl).trim() : '';
   }
 
   async function getMyboxFileBlob(fileObj) {
-    const fileId = String(
-      (fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || ''
-    ).trim();
+    const fileId = String((fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || '').trim();
     if (!fileId || !isGasConfigured()) return null;
-
     const res = await callGasApi('proxyMyboxFileContent', {
-      fileId: fileId,
+      fileId,
       resourceId: fileId,
       fileName: (fileObj && fileObj.name) || '',
       path: (fileObj && fileObj.path) || ''
     }, 'GET');
-
     if (!res || !res.ok || !res.base64Data) return null;
     const cleanBase64 = String(res.base64Data).replace(/^data:[^;]+;base64,/, '').trim();
     if (!cleanBase64) return null;
-
     const bin = atob(cleanBase64);
     const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) {
-      bytes[i] = bin.charCodeAt(i);
-    }
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return {
       blob: new Blob([bytes], { type: res.mimeType || 'application/octet-stream' }),
       downloadUrl: res.downloadUrl || ''
@@ -1525,50 +1374,23 @@
   }
 
   async function renameMyboxResource(fileObj, newName) {
-    const resourceId = String(
-      (fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || ''
-    ).trim();
+    const resourceId = String((fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || '').trim();
     const cleanName = String(newName || '').trim();
     if (!resourceId || !cleanName || !isGasConfigured()) {
       return { ok: false, error: '대상 파일 ID와 새 이름이 필요합니다.' };
     }
-
-    const res = await callGasApi('proxyMyboxRename', {
-      resourceId: resourceId,
-      name: cleanName
-    }, 'GET');
-
-    if (!res || !res.ok) {
-      return { ok: false, error: (res && res.error) || '이름 변경 실패' };
-    }
-
-    try {
-      localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`);
-    } catch (_) {}
-
+    const res = await callGasApi('proxyMyboxRename', { resourceId, name: cleanName }, 'GET');
+    if (!res || !res.ok) return { ok: false, error: (res && res.error) || '이름 변경 실패' };
+    try { localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`); } catch (_) {}
     return { ok: true, name: cleanName };
   }
 
   async function deleteMyboxResource(fileObj) {
-    const resourceId = String(
-      (fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || ''
-    ).trim();
-    if (!resourceId || !isGasConfigured()) {
-      return { ok: false, error: '대상 파일 ID가 필요합니다.' };
-    }
-
-    const res = await callGasApi('proxyMyboxDelete', {
-      resourceId: resourceId
-    }, 'GET');
-
-    if (!res || !res.ok) {
-      return { ok: false, error: (res && res.error) || '삭제 실패' };
-    }
-
-    try {
-      localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`);
-    } catch (_) {}
-
+    const resourceId = String((fileObj && (fileObj.resourceId || fileObj.fileId || fileObj.id)) || '').trim();
+    if (!resourceId || !isGasConfigured()) return { ok: false, error: '대상 파일 ID가 필요합니다.' };
+    const res = await callGasApi('proxyMyboxDelete', { resourceId }, 'GET');
+    if (!res || !res.ok) return { ok: false, error: (res && res.error) || '삭제 실패' };
+    try { localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${MYBOX_INDEX_DATA_KEY}`); } catch (_) {}
     return { ok: true };
   }
 
@@ -1597,18 +1419,12 @@
       const now = new Date();
       return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     }
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
   function formatNow() {
     const d = new Date();
-    const ymd = toDateYmd(d);
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return `${ymd} ${hh}:${mm}`;
+    return `${toDateYmd(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
   function ensureToastHost() {
@@ -1652,7 +1468,6 @@
     toast.className = `lib-toast ${type}`;
     toast.textContent = isFrogMode() ? transformFrogText(message) : message;
     host.appendChild(toast);
-
     setTimeout(() => {
       toast.style.opacity = '0';
       toast.style.transition = 'opacity 0.2s ease';
@@ -1664,26 +1479,16 @@
     if (typeof window.runBackgroundRefresh === 'function') {
       window.runBackgroundRefresh(true);
     } else if (typeof window.refreshAllData === 'function') {
-      window.refreshAllData(false, {
-        skipCacheApply: true,
-        skipSavedView: true,
-        silentBackground: true
-      });
+      window.refreshAllData(false, { skipCacheApply: true, skipSavedView: true, silentBackground: true });
     }
   }
 
-  if (syncChannel) {
-    syncChannel.onmessage = handleExternalSyncEvent;
-  }
+  if (syncChannel) syncChannel.onmessage = handleExternalSyncEvent;
 
   window.addEventListener('storage', (e) => {
-    if (e.key === `${LOCAL_CACHE_PREFIX}__last_sync__`) {
-      handleExternalSyncEvent();
-    } else if (e.key === THEME_STORAGE_KEY) {
-      applyThemeMode(isDarkMode());
-    } else if (e.key === FROG_STORAGE_KEY) {
-      setFrogMode(isFrogMode());
-    }
+    if (e.key === `${LOCAL_CACHE_PREFIX}__last_sync__`) handleExternalSyncEvent();
+    else if (e.key === THEME_STORAGE_KEY) applyThemeMode(isDarkMode());
+    else if (e.key === FROG_STORAGE_KEY) setFrogMode(isFrogMode());
   });
 
   if (document.readyState === 'loading') {
@@ -1697,8 +1502,13 @@
   }
 
   const apiObj = {
+    apiUrl: GAS_WEBAPP_URL,
+    gasUrl: GAS_WEBAPP_URL,
+    endpoint: GAS_WEBAPP_URL,
+    studyApiUrl: GAS_WEBAPP_URL,
     getSession,
     saveSession,
+    setSession: saveSession,
     clearSession,
     requireSessionOrRedirect,
     requireSession,
@@ -1707,7 +1517,9 @@
     isRedirecting: () => isRedirectingToLogin,
     isGasConfigured,
     callGasApi,
+    callApi: (action, payload) => callGasApi(action, payload, 'POST', { silent: true, fallbackToGetOnError: true }),
     loginStudyUser,
+    setInitialPassword,
     verifySessionWithServer,
     logout,
     changeMyPassword,
